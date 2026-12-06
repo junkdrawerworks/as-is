@@ -197,9 +197,15 @@ function card(G, l) {
       <div class="addr">${esc(h.address)} <span>${hd.name}</span></div>
       <div class="meta">${facts(h)}</div>
       <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.remark)}</i></div>
-      ${planned(l) ? `<div class="meta draft">Your plan: ${$(planCost(h, h.levels, l.draft.plan, l.draft.contractor))} of work</div>` : ''}
+      ${planned(l) ? planLine(G, l) : ''}
     </div>
   </button>`;
+}
+
+// What the plan costs and what it would make at the asking price, worded and coloured as the offer sheet does it.
+function planLine(G, l) {
+  const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, 'hard'), o = outlook(p, l.asking);
+  return `<div class="meta draft">Your plan: ${$(p.cost)} of work · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}</div>`;
 }
 
 function comps(G, hid) {

@@ -945,6 +945,24 @@ test('past runs read as one line each, and money says $1M', () => {
   assert.equal(S.money(1200000, { short: true }), '$1.2M');
 });
 
+// A planned listing's card says what the plan would make at the asking price, coloured the way the offer sheet colours
+// it (green within the 70% rule, amber when thin, red for a loss), so planned houses can be compared at a glance.
+test('a planned listing\'s card says what the plan makes or loses at the asking price', () => {
+  const { G, l, at } = planned(3);
+  const cards = () => V.town(G, {}).map(p => p[1]).join('');
+  const line = p => {
+    const o = V.outlook(p, l.asking);
+    return `Your plan: ${S.money(p.cost)} of work · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${S.money(M.round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}</div>`;
+  };
+  assert.ok(at(l.asking).profit > 0);
+  assert.ok(cards().includes(line(at(l.asking))), 'the card doesn\'t say what the plan makes');
+  // Everything high-end: a loss, in red.
+  for (const a of AREA_IDS) l.draft.plan[a] = M.tierUseful(l.house.levels, a, 3) ? 3 : 0;
+  assert.ok(at(l.asking).profit < 0);
+  assert.ok(cards().includes(line(at(l.asking))) && cards().includes('<b class="down">loses about'), 'the card doesn\'t say what the plan loses');
+  assert.equal(cards().match(/Your plan:/g).length, 1, 'a card with no plan shows one');
+});
+
 // A house you planned that sells to another buyer while you wait goes on the list of houses that got away, with what
 // it was asking; one you only looked at, or never opened, doesn't. (Hot listings sell four months in five.)
 test('a house you planned that sells to someone else says so; one you didn\'t plan doesn\'t', () => {
