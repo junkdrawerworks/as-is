@@ -607,7 +607,7 @@ export function resolve(G, choice) {
         if (choice === 'redo') {
           t.redone = true; t.complete = false; t.total += p.weeks; t.cost += p.redo; t.extra += p.redo;
           d.ledger.surprises.push({ label: `Redoing sloppy ${AREAS[p.area].name.toLowerCase()} work`, amount: p.redo, kind: 'crew' });
-          note(d, G.week, `Redoing the ${AREAS[p.area].name.toLowerCase()}: ${money(p.redo)} and ${p.weeks} more weeks of work.`, 'money');
+          note(d, G.week, `Redoing the ${AREAS[p.area].name.toLowerCase()}: ${money(p.redo)}, plus ${weeks(p.weeks)} of work.`, 'money');
         } else {
           d.levels[p.area] = Math.max(d.levels[p.area], TIER_TARGET[t.tier] - 1);
           d.sloppyKept = [...(d.sloppyKept || []), p.area];
@@ -616,11 +616,9 @@ export function resolve(G, choice) {
         break;
       }
       case 'walkoff': {
-        const now = d.workers;
         const to = choice === 'gc' ? 'gc' : 'budget';
-        const mult = (CONTRACTORS[to].cost / CONTRACTORS[now].cost) * 1.1;
         let total = 0;
-        for (const t of d.tasks) if (!t.complete) { const up = round((t.cost - t.spent) * (mult - 1), 10); t.cost += up; t.extra += up; total += up; }
+        for (const t of d.tasks) if (!t.complete) { const up = crewUp(d, t, to); t.cost += up; t.extra += up; total += up; }
         d.workers = to;
         d.crewStart = G.week + (to === 'gc' ? 3 : 2);
         d.ledger.surprises.push({ label: 'A new crew\'s prices for the rest of the job', amount: total, kind: 'crew' });
@@ -666,6 +664,11 @@ export function resolve(G, choice) {
     checkDone(G, d);
   });
 }
+
+// A new crew after a walk-off charges for what's left of a task at its own prices against the old crew's, and 10% more
+// for taking over someone else's job. newCrewExtra is the whole job's, for the decision's buttons.
+const crewUp = (d, t, to) => round((t.cost - t.spent) * ((CONTRACTORS[to].cost / CONTRACTORS[d.workers].cost) * 1.1 - 1), 10);
+export const newCrewExtra = (d, to) => d.tasks.reduce((s, t) => s + (t.complete ? 0 : crewUp(d, t, to)), 0);
 
 // ---------- Selling ----------
 export function saleValue(G, d, hidden = true) {
@@ -1525,6 +1528,13 @@ export function money(n, opts = {}) {
   return `${neg ? '−' : ''}$${s}`;
 }
 const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+// Weeks in words, half weeks included: 'half a week', 'a week', 'a week and a half', '3 weeks', '2 and a half weeks'.
+export function weeks(n) {
+  const whole = Math.floor(n), half = n - whole >= 0.25;
+  if (!whole) return half ? 'half a week' : '0 weeks';
+  if (whole === 1) return half ? 'a week and a half' : 'a week';
+  return half ? `${whole} and a half weeks` : `${whole} weeks`;
+}
 
 export function projections(G, house, levels, plan, contractor, price, financing) {
   const cost = planCost(house, levels, plan, contractor);

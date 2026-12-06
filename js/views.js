@@ -23,6 +23,15 @@ const FORCES = {
   plumbing: [null, 'plumbing repairs', 'replacing the plumbing'],
   foundation: [null, 'foundation repairs', 'waterproofing and bracing the foundation'],
 };
+// What rushed work looks like, by area (the ones a crew can rush: the finishes and the roof).
+const SLOPPY = {
+  kitchen: 'Crooked tile, gaps in the trim, paint on the hardware.',
+  baths: 'Crooked tile, gaps in the trim, paint on the hardware.',
+  paint: 'Gaps in the trim, drips on the floor, paint on the hardware.',
+  floors: 'Seams that don\'t meet, gaps along the walls, a board that squeaks.',
+  curb: 'A patchy lawn, a crooked walk, mulch dumped over the weeds.',
+  roof: 'Lifted shingles, missing flashing around the vents, nails showing.',
+};
 const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>',
@@ -605,10 +614,11 @@ function rentLine(rt) {
 function saleLine(G, d, price, stage) {
   const weeks = S.sellWeeks(d.house), credits = S.expectedCredits(d);
   const net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? S.STAGING.upfront + S.STAGING.weekly * weeks : 0);
-  return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip, if it sells and closes in about ${plural(weeks, 'week')}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
+  const result = !round(net, 500) ? 'At this price the flip about breaks even' : `At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip`;
+  return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">${result}, if it sells and closes in about ${plural(weeks, 'week')}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
 }
 // A choice's result, for the selling decisions: 'about +$1,200', or 'a loss of about $3,400'.
-const gain = n => (n >= 0 ? `about +${$(round(n, 100))}` : `a loss of about ${$(round(-n, 100))}`);
+const gain = n => (!round(n, 100) ? 'about break even' : n > 0 ? `about +${$(round(n, 100))}` : `a loss of about ${$(round(-n, 100))}`);
 // The credits a buyer's inspector will want, by name: 'the failing roof and the root-choked sewer line (disclosed)'.
 function creditNames(d) {
   const names = SYSTEMS.filter(a => d.levels[a] <= 1).map(a => `the ${levelName(a, d.levels[a]).toLowerCase()} ${AREAS[a].name.toLowerCase()}`)
@@ -715,11 +725,13 @@ export function decision(G, ui) {
         + opt('leave', 'Leave it and disclose it', is.safety ? 'FHA buyers can\'t close; others want the full cost' : 'buyers will want a credit');
       break;
     }
-    case 'sloppy': head = `Sloppy work on the ${AREAS[p.area].name.toLowerCase()}`; body = `<p>The crew rushed it. Crooked tile, gaps in the trim, paint on the hardware. It won't fool a buyer.</p>`;
-      opts = opt('redo', 'Make them redo it', `${$(p.redo)} in materials, ${p.weeks} more weeks of work`, true) + opt('keep', 'Live with it', 'it counts as one level worse'); break;
+    case 'sloppy': head = `Sloppy work on the ${AREAS[p.area].name.toLowerCase()}`; body = `<p>The crew rushed it. ${SLOPPY[p.area] || SLOPPY.paint} It won't fool a buyer.</p>`;
+      opts = opt('redo', 'Make them redo it', `${$(p.redo)} in materials, plus ${S.weeks(p.weeks)} of work`, true) + opt('keep', 'Live with it', 'it counts as one level worse'); break;
     case 'walkoff': head = 'The crew walked off the job';
       body = `<p>${CONTRACTORS.budget.name} took the deposit and stopped answering. ${$(p.lost)} is gone, and ${$(p.left)} of work is left.</p>`;
-      opts = opt('gc', 'Hire Northgate Builders', 'licensed, starts in 3 weeks, their prices', true) + opt('another', 'Find another handyman', 'starts in 2 weeks, same risks'); break;
+      // What a new crew adds to the rest of the job, as resolve charges it.
+      opts = opt('gc', 'Hire Northgate Builders', `about ${$(round(S.newCrewExtra(d, 'gc'), 100))} more for the rest · licensed, starts in 3 weeks`, true)
+        + opt('another', 'Find another handyman', `about ${$(round(S.newCrewExtra(d, 'budget'), 100))} more for the rest · starts in 2 weeks, same risks`); break;
     case 'done': {
       // The payoff: the house as you bought it against as it is now, then the job's weeks and money and what the agent
       // would put it at.
@@ -736,9 +748,14 @@ export function decision(G, ui) {
         </div>`;
       opts = opt('ok', 'Get it ready to list', '', true); break;
     }
-    case 'crisis': head = 'You\'re out of cash';
-      body = `<p>The bills don't stop: interest, taxes, the crew. You're ${$(-G.cash)} short.</p>`;
-      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, '15% interest and 3 points', true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow); break;
+    case 'crisis': {
+      head = 'You\'re out of cash';
+      // The bills that ran it out, for where the house is: interest only on a loan.
+      const bills = d.phase === 'reno' ? [d.loan && 'interest', 'taxes', 'the crew'] : d.phase === 'renting' ? [d.loan && 'the mortgage', 'taxes', 'insurance', 'upkeep'] : [d.loan && 'interest', 'taxes', 'insurance', 'utilities'];
+      body = `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>`;
+      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, `15% and 3 points: ${$(round(p.amount * 0.03, 10))} now, then about ${$(p.amount * 0.15 / 52)} a week`, true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow);
+      break;
+    }
     case 'wholesale': head = 'An investor\'s offer';
       body = `<p>An investor will pay <b>${$(p.offer)}</b> for it as it stands, closing in two weeks with no commission.</p><p class="small muted">They'll do their own math, and it includes their profit.</p>`;
       opts = opt('keep', 'No thanks') + opt('sell', `Sell for ${$(p.offer)}`, `${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, true); break;
@@ -777,7 +794,8 @@ export function decision(G, ui) {
           + opt('match', `Drop to ${$(p.appraised)}`, `${gain(at(p.appraised))} on this flip`, true);
       }
       break;
-    case 'news': head = 'Back on the market'; body = `<p>${esc(p.text)}</p>`; opts = opt('ok', 'OK', '', true); break;
+    case 'news': head = 'The deal fell through';
+      body = `<p>${esc(p.text)}</p>${/Back on the market\.$/.test(p.text) || !d.sale ? '' : `<p class="small muted">It's back on the market at ${$(d.sale.price)}.</p>`}`; opts = opt('ok', 'OK', '', true); break;
     default: head = 'Something happened'; opts = opt('ok', 'OK', '', true);
   }
   return sheet(`decision:${p.kind}:${idOf(p)}`, head, [
@@ -799,7 +817,9 @@ export function ledger(G, ui, sum, fresh) {
     <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
       // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
       sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
-        : `${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.`}</small></div></div>`]);
+        : sum.profit >= 0 ? `A ${Math.round(sum.roi * 100)}% return on the ${$(sum.invested, { short: true })} of your cash it tied up.`
+          // A loss says what came back of the cash put in (a percentage of a loss read 100% whenever none did).
+          : `You put ${$(sum.invested, { short: true })} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${$(sum.invested + sum.profit, { short: true })} back`}.`}</small></div></div>`]);
   // The house as you bought it against as you sold it, outside or in: on the inside when nothing outside changed (curb
   // appeal, the roof). Sold furnished if it was staged, otherwise empty; an investor's sale has no sign. The choice is
   // this ledger's own, kept while it's open.

@@ -1509,7 +1509,7 @@ test('running out of cash says when, what was left and what the private loan cos
   assert.ok(s.endCash < 0 && s.endCash === Math.round(G.cash));
   const head = sum => V.ledger(G, {}, sum, false)[0][1];
   assert.ok(head(s).includes(`Sold as-is. You lost the ${S.money(s.invested, { short: true })} you started with and came out ${S.money(-s.endCash, { short: true })} short.`), head(s));
-  assert.ok(head({ ...s, endCash: 4000 }).includes('of your cash it tied up') && !head({ ...s, endCash: undefined }).includes('came out'));
+  assert.ok(head({ ...s, endCash: 4000 }).includes(`You put ${S.money(s.invested, { short: true })} of your cash into it and`) && !head({ ...s, endCash: undefined }).includes('came out'));
   // The rows: what the investor paid for each part, none for work that cost nothing, and half-done work marked.
   assert.equal(s.worthBy, 'investor');
   const inv = lv => M.investorPrice(d.house, lv, G.market, 0.72);
@@ -1959,4 +1959,86 @@ test('issue flags sit on the problem, with their names', async () => {
     }
   }
   assert.ok(flagsIn(A.detail(h, lv, 'floors', { issues: [{ area: 'floors', name: 'One' }] }))[0].at[1] > 190, 'the floor\'s flag isn\'t on the floor');
+});
+
+// The decision sheets put a number or a plain word on each choice: what a new crew adds to the rest of the job (as it's
+// charged), what the private loan costs, half weeks in words, 'about break even' rather than a red $0, which bills ran
+// the cash out, what rushed work looks like in each area, and a heading the fell-through card doesn't repeat. The
+// ledger's line on a loss says what came back of the cash put in.
+test('decision sheets say what each choice costs, in words', () => {
+  assert.deepEqual([0.5, 1, 1.5, 2, 2.5].map(S.weeks), ['half a week', 'a week', 'a week and a half', '2 weeks', '2 and a half weeks']);
+  const sheet = G => V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside' }));
+  const sub = (h, c) => h.match(new RegExp(`data-c="${c}"><span>[^<]*</span><small>([^<]*)</small>`))?.[1];
+
+  // A budget crew walks off partway: each answer says what the new crew adds, and that's what it charges.
+  const G = S.newGame(21);
+  G.cash = 1e6;
+  const l = G.listings.slice().sort((a, b) => b.asking - a.asking).find(x => x.kind !== 'hot');
+  l.draft = { plan: M.bestPlan(l.house, l.house.levels, G.market), contractor: 'budget' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.15 / 500) * 500, 'hard', 'none');
+  const d = G.deal;
+  S.startWork(G);
+  for (let i = 0; i < 60 && !d.tasks.some(t => t.done > 0 && !t.complete); i++) { if (d.pending) S.resolve(G, { sloppy: 'keep', walkoff: 'gc' }[d.pending.kind] || 'fix'); else S.tick(G); }
+  while (d.pending) S.resolve(G, { sloppy: 'keep', walkoff: 'gc' }[d.pending.kind] || 'fix');
+  d.workers = 'budget';
+  d.pending = { kind: 'walkoff', lost: 1500, left: d.tasks.reduce((s, t) => s + (t.complete ? 0 : t.cost - t.spent), 0) };
+  const walk = sheet(G);
+  for (const [c, rest] of [['gc', ' more for the rest · licensed, starts in 3 weeks'], ['another', ' more for the rest · starts in 2 weeks, same risks']]) {
+    const g = JSON.parse(JSON.stringify(G));
+    S.resolve(g, c);
+    const charged = g.deal.ledger.surprises.find(x => x.label === 'A new crew\'s prices for the rest of the job').amount;
+    assert.equal(sub(walk, c), `about ${S.money(M.round(charged, 100))}${rest}`, `${c}: the button doesn't say what the new crew charges`);
+    assert.ok(charged > 0);
+  }
+
+  // Out of cash during the job (a saved run): the bills are the job's, and borrowing says what it costs.
+  const C = JSON.parse(readFileSync(new URL('./fixtures/crisis.json', import.meta.url), 'utf8'));
+  const crisis = sheet(C), p = C.deal.pending;
+  assert.ok(crisis.includes(`The bills don't stop: ${C.deal.loan ? 'interest, ' : ''}taxes, the crew.`), 'the job\'s bills');
+  assert.equal(sub(crisis, 'borrow'), `15% and 3 points: ${S.money(M.round(p.amount * 0.03, 10))} now, then about ${S.money(p.amount * 0.15 / 52)} a week`);
+  // While it's listed, the listing's bills.
+  C.deal.phase = 'listed';
+  assert.ok(sheet(C).includes(`The bills don't stop: ${C.deal.loan ? 'interest, ' : ''}taxes, insurance, utilities.`), 'the listing\'s bills');
+
+  // Sloppy work: what it looks like there, and half weeks in words, on the sheet and in the note.
+  for (const [area, looks] of [['floors', 'Seams that don\'t meet'], ['curb', 'A patchy lawn, a crooked walk'], ['roof', 'Lifted shingles, missing flashing']]) {
+    if (!d.tasks.some(t => t.area === area)) d.tasks.push({ area, tier: 1, total: 1, done: 1, cost: 5000, spent: 5000, base: 5000, extra: 0, complete: true });
+    d.pending = { kind: 'sloppy', area, redo: 1100, weeks: 1.5 };
+    const h = sheet(G);
+    assert.ok(h.includes(looks), `${area}: ${h}`);
+    assert.equal(sub(h, 'redo'), '$1,100 in materials, plus a week and a half of work');
+  }
+  S.resolve(G, 'redo');
+  assert.equal(d.log[d.log.length - 1].text, 'Redoing the roof: $1,100, plus a week and a half of work.');
+
+  // The fell-through card doesn't say 'Back on the market' twice, and says it when the reason doesn't.
+  d.sale = { price: 250000 };
+  d.pending = { kind: 'news', text: 'The buyer\'s financing fell through a week before closing. Back on the market.' };
+  const news = sheet(G);
+  assert.ok(news.includes('<h3>The deal fell through</h3>') && (news.match(/back on the market/gi) || []).length === 1, news);
+  d.pending = { kind: 'news', text: 'You wouldn\'t budge, so the buyer walked.' };
+  assert.ok(sheet(G).includes('It\'s back on the market at $250,000.'));
+
+  // A choice that comes to nothing either way says 'about break even', not a red $0.
+  const R = boughtAndBuilt(3);
+  S.listHouse(R, S.agentRange(R, R.deal).mid, false);
+  const credits = S.expectedCredits(R.deal), net = price => S.flipNetAt(R, price, credits, 3);
+  let lo = 1000, hi = 5e6;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (net(mid) < 0) lo = mid; else hi = mid; }
+  const even = Math.round(hi);
+  R.deal.pending = { kind: 'offer', type: 'cash', amount: even, concession: 0, multiple: false, max: even, weeks: 3 };
+  assert.equal(sub(sheet(R), 'accept'), 'about break even on this flip');
+  const ready = boughtAndBuilt(3), w = S.sellWeeks(ready.deal.house), c2 = S.expectedCredits(ready.deal);
+  lo = 1000; hi = 5e6;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (S.flipNetAt(ready, mid, c2, w) < 0) lo = mid; else hi = mid; }
+  const line = html(V.deal(ready, { screen: 'deal', tab: 'inside', listPrice: Math.round(hi), open: {} }));
+  assert.ok(line.includes('At this price the flip about breaks even, if it sells and closes in about'), 'the list price line at break-even');
+  assert.ok(!/about <b class="(up|down)">\$0<\/b>/.test(line));
+
+  // The ledger on a loss: what came back of the cash put in, not 'a loss of 100%'.
+  const s = { ...playRun(3 * 7919, { style: 'casual', maxWeeks: 200 }).flips[0] };
+  const head = sum => html(V.ledger(G, { tab: 'inside' }, sum, false)).match(/<small>([^<]*)<\/small><\/div>/)[1];
+  assert.equal(head({ ...s, profit: -152228, invested: 152228, endCash: 20000 }), 'You put $152K of your cash into it and none of it came back.');
+  assert.equal(head({ ...s, profit: -15400, invested: 51000, endCash: 90000 }), 'You put $51K of your cash into it and got $36K back.');
+  assert.equal(head({ ...s, profit: 30000, invested: 100000, roi: 0.3, endCash: 140000 }), 'A 30% return on the $100K of your cash it tied up.');
 });
