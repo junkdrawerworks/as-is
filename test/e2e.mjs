@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, dirname, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -773,6 +773,36 @@ net = 'up';
 release = false;
 
 assert.deepEqual(problems.filter(p => !p.startsWith('failed:')), [], 'problems while using it');
+
+// The one-file copy (npm run build) still builds and runs: opened from a file, it starts a run with nothing going
+// wrong, knows it's the one-file copy, and registers no service worker. Skipped, saying so, without esbuild.
+let esbuild = true;
+try { require.resolve('esbuild', { paths: [root] }); } catch { esbuild = false; }
+if (!esbuild) console.log('Skipped the one-file copy: esbuild isn\'t installed (npm install).');
+else {
+  execSync('node scripts/build.mjs', { cwd: root, stdio: 'pipe' });
+  const c = await browser.newContext(phone);
+  await c.addInitScript(() => {
+    const sw = navigator.serviceWorker;
+    if (sw) { const register = sw.register.bind(sw); sw.register = (...a) => { window.__swAsked = true; return register(...a); }; }
+  });
+  const p = await c.newPage();
+  const errors = [], elsewhere = [];
+  p.on('pageerror', e => errors.push(e.message));
+  p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  p.on('request', r => { if (!/^(file|data):/.test(r.url())) elsewhere.push(r.url()); });
+  await p.goto(pathToFileURL(join(root, 'dist/as-is.html')).href);
+  await p.tap('[data-act="new"]');
+  assert.ok((await p.$$('.card')).length >= 5, 'the one-file copy didn\'t start a run');
+  await p.tap('.card');
+  assert.ok((await p.$$('svg.art g.hot')).length >= 9, 'the one-file copy didn\'t open a listing');
+  assert.ok(await p.evaluate(() => document.documentElement.hasAttribute('data-single')), 'the one-file copy doesn\'t know it\'s the one-file copy');
+  assert.equal(await p.evaluate(async () => !!window.__swAsked || (await navigator.serviceWorker?.getRegistrations().catch(() => []))?.length > 0), false, 'the one-file copy registered a service worker');
+  assert.deepEqual(errors, [], 'errors in the one-file copy');
+  assert.deepEqual(elsewhere, [], 'the one-file copy loaded something from elsewhere');
+  await c.close();
+}
+
 await browser.close();
 server.close();
 
