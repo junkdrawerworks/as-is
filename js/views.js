@@ -153,7 +153,7 @@ export function town(G, ui) {
     ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
     <div class="cards">${list.map(l => card(G, l) + (l === firstTagged ? legend : '')).join('')}</div>
     <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
-    ${G.passed.length ? `<details class="passed"><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
+    ${G.passed.length ? `<details class="passed" data-details="passed"${ui.open?.passed ? ' open' : ''}><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
   out.push(['hoods', `<h2 class="h">Neighborhoods</h2><div class="hoods">${HOOD_IDS.map(id => {
     const hd = HOODS[id], open = ui.hood === id;
     return `<div class="hood${open ? ' open' : ''}">

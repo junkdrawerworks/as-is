@@ -257,6 +257,10 @@ await page.tap('[data-act="send-offer"]');
 assert.ok(await page.isVisible('.sheet >> text=went to another buyer'), 'a lost hot offer showed no result');
 await page.tap('.sheet [data-act="go"][data-to="town"]');
 assert.deepEqual(await page.evaluate(id => [window.__asis.ui.screen, window.__asis.ui.offer, window.__asis.G.listings.some(l => l.id === id)], hot), ['town', null, false], 'Back to the listings did not go back to the listings');
+// The houses that got away, opened, stay open when a month goes by and the listings turn over.
+await page.tap('details.passed summary');
+await page.tap('[data-act="wait"]');
+assert.ok(await page.$eval('details.passed', e => e.open), '"Houses that got away" folded up again when the month turned');
 
 // Keep going stops when a listing reaches six weeks with no offer, with the agent's range today, and again when the
 // hard-money loan runs past its term. (A house bought for nothing to do and listed at three times the agent's number.)
