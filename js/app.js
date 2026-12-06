@@ -255,8 +255,9 @@ function go(to) {
 let timer = 0;
 function stop() { if (timer) { clearInterval(timer); timer = 0; } if (ui.running) { ui.running = false; render(); } }
 // Weeks worth stopping for though nothing needs deciding: a listing that reaches six and then twelve weeks with no
-// offer, and a hard-money loan running past its term (each extra quarter costs a point). Says what happened.
-function before() { const d = G.deal; return d && { d, weeks: d.sale?.weeks, ext: d.loan?.ext || 0 }; }
+// offer, a hard-money loan running past its term (each extra quarter costs a point), and a market headline while it's
+// listed (rates move buyers). Says what happened.
+function before() { const d = G.deal; return d && { d, week: G.week, weeks: d.sale?.weeks, ext: d.loan?.ext || 0 }; }
 function milestone(b) {
   const d = G.deal;
   if (!b || d !== b.d) return '';
@@ -267,10 +268,14 @@ function milestone(b) {
   if ((d.loan?.ext || 0) > b.ext) return d.log.slice().reverse().find(e => e.w === G.week && /hard-money loan/.test(e.text))?.text || 'Your hard-money loan is past its term.';
   return '';
 }
+// A market headline that came out this week, whatever the house is doing (it's in its notes too).
+function headline(b) { const n = G.news[0]; return b && n && n.w === G.week && G.week > b.week ? n.text : ''; }
+// A week on the clock: what to say about it, and whether Keep going should stop for it.
 function week() {
   const b = before();
   S.tick(G);
-  return milestone(b);
+  const said = milestone(b), news = headline(b);
+  return { text: [news, said].filter(Boolean).join(' '), stop: !!said || (!!news && G.deal?.phase === 'listed') };
 }
 function run() {
   if (!S.canTick(G)) return;
@@ -280,8 +285,8 @@ function run() {
     if (!G.deal || !S.canTick(G) || G.deal.phase !== phase) { stop(); commit(); return; }
     const said = week();
     const d = G.deal;
-    if (said || !d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
-    if (commit() && said) toast(said);
+    if (said.stop || !d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
+    if (commit() && said.text) toast(said.text);
   };
   tickOnce();
   if (ui.running) timer = setInterval(() => guarded(tickOnce), matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
@@ -380,7 +385,7 @@ const actions = {
   // Walking away can end the run: then the end card says so, not a note about the fee.
   'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text && !G.over) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
   start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
-  step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said) toast(said); } },
+  step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said.text) toast(said.text); } },
   run: () => run(),
   pause: () => stop(),
   resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },

@@ -292,6 +292,25 @@ await page.evaluate(() => { const { G } = window.__asis; G.deal.loan.start = G.w
 await keepGoing();
 assert.equal(await page.evaluate(() => window.__asis.G.deal.loan.ext), 1);
 assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), /hard-money loan hit its one-year term/, 'Keep going ran on past the loan\'s term without saying so');
+// A market headline while it's listed: Keep going stops on it and says it, it's in the notes, and the market line
+// under the agent's range says where rates stand against when it was listed. (The dice are set so the next month
+// brings one.)
+const headline = await page.evaluate(() => {
+  const A = window.__asis, { G, S } = A, end = G.week + 4 - (G.week % 4);
+  for (let r = 1; r < 20000; r++) {
+    const g = JSON.parse(JSON.stringify(G));
+    g.rng = r;
+    while (g.week < end && !g.deal.pending) S.tick(g);
+    if (g.week === end && !g.deal.pending && g.news[0]?.w === end) { G.rng = r; A.commit(); return { week: end, text: g.news[0].text }; }
+  }
+  return null;
+});
+assert.ok(headline, 'no month with a headline found');
+await keepGoing();
+assert.equal(await page.evaluate(() => window.__asis.G.week), headline.week, 'Keep going ran past a market headline while the house was listed');
+assert.equal(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), headline.text, 'the headline wasn\'t said');
+assert.ok(await page.isVisible(`.log >> text=${headline.text}`), 'the headline isn\'t in the notes');
+assert.match(await page.$eval('.market-line', e => e.textContent), /^Market (hot|steady|flat|cooling) · rates \d+\.\d\d%, (unchanged|(up|down) \d\.\d) since you listed$/);
 await page.evaluate(saved => { const A = window.__asis; A.G = JSON.parse(saved); A.ui.screen = 'town'; A.commit(); }, beforeListing);
 
 // The run is saved: a reload offers to continue it.

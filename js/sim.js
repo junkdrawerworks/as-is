@@ -49,8 +49,12 @@ function refill(G, rng, first = false) {
 }
 
 function monthly(G, rng) {
-  stepMarket(G.market, rng, G.week);
-  if (G.market.news) G.news.unshift({ w: G.week, text: G.market.news });
+  const shock = stepMarket(G.market, rng, G.week);
+  if (G.market.news) {
+    G.news.unshift({ w: G.week, text: G.market.news });
+    // A headline reaches the house you're on too, in its notes (the page also says it as the week turns).
+    if (G.deal) note(G.deal, G.week, G.market.news, shock > 0 ? 'bad' : 'good');
+  }
   G.comps = makeComps(rng, G.market);
   for (const l of G.listings.slice()) {
     if (G.deal && G.deal.listingId === l.id) continue;

@@ -1621,3 +1621,46 @@ test('the rent options say what renting makes or loses a month, and the clock sa
   }
   assert.ok(n >= 5, `only ${n} rentals`);
 });
+
+// The market card's mood agrees with the month's headline: never Hot or Steady the month rates jump, Cooling when they
+// jump 0.6 points or more, and at least Steady when they drop. The mood draws nothing from the dice.
+test('the market\'s mood agrees with a rate jump or drop that month', () => {
+  let jumps = 0, big = 0, drops = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const m = M.newMarket(), rng = new M.Rng(seed);
+    for (let mo = 1; mo <= 120; mo++) {
+      const was = m.rate, shock = M.stepMarket(m, rng, mo * 4);
+      if (shock > 0) {
+        jumps++;
+        assert.ok(['Flat', 'Cooling'].includes(m.mood), `seed ${seed} month ${mo}: '${m.mood}' the month rates jumped`);
+        if (m.rate - was >= 0.6) { big++; assert.equal(m.mood, 'Cooling'); }
+        assert.match(m.news, /^Mortgage rates jumped/);
+      } else if (shock < 0) {
+        drops++;
+        assert.ok(['Steady', 'Hot'].includes(m.mood), `seed ${seed} month ${mo}: '${m.mood}' the month rates dropped`);
+        assert.match(m.news, /^Rates dropped/);
+      } else assert.equal(m.news, '');
+    }
+  }
+  assert.ok(jumps > 300 && big > 50 && drops > 300, `${jumps} jumps (${big} big), ${drops} drops`);
+});
+
+// A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop.
+test('a market headline goes in the notes of the house you own', () => {
+  let seen = 0;
+  for (let s = 1; s <= 30; s++) {
+    playRun(s * 7919, {
+      style: 'casual', maxWeeks: 300,
+      stop: G => {
+        const n = G.news[0], d = G.deal;
+        if (!d || n?.w !== G.week) return false;
+        const e = d.log.findLast(x => x.w === G.week && x.text === n.text);
+        assert.ok(e, `seed ${s * 7919} week ${G.week}: '${n.text}' isn't in the house's notes`);
+        assert.equal(e.tone, /^Mortgage rates jumped/.test(n.text) ? 'bad' : 'good');
+        seen++;
+        return false;
+      },
+    });
+  }
+  assert.ok(seen >= 10, `only ${seen} headlines while a house was owned`);
+});

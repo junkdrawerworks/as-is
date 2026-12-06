@@ -549,6 +549,7 @@ function ready(G, d, ui) {
   const rt = S.rentTerms(G);
   return `<div class="page">
     <h3 class="h">List it</h3>
+    ${marketLine(G, d.ownedWeek, 'bought')}
     <p>The agent says <b>${$(a.lo)} to ${$(a.hi)}</b>, most likely about <b>${$(a.mid)}</b>.</p>
     ${comps(G, d.house.hood)}
     ${priceField(price, a.mid)}
@@ -563,6 +564,15 @@ function ready(G, d, ui) {
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`;
+}
+
+// The market in one line, against where rates stood when you bought it or listed it (the rate in force that week):
+// 'Market cooling · rates 7.04%, up 0.6 since you listed'.
+function marketLine(G, since, what) {
+  const m = G.market, then = m.history.filter(x => x.w <= since).pop() || m.history[0];
+  const diff = then ? m.rate - then.r : 0;
+  const move = Math.abs(diff) < 0.05 ? `unchanged since you ${what}` : `${diff > 0 ? 'up' : 'down'} ${Math.abs(diff).toFixed(1)} since you ${what}`;
+  return `<p class="small market-line">Market ${m.mood.toLowerCase()} · rates ${m.rate.toFixed(2)}%, ${move}</p>`;
 }
 
 // What renting would make or lose a month, in the game's own costs: 'Rent $4,575. Mortgage, tax, insurance and upkeep
@@ -608,6 +618,7 @@ function listed(G, d, ui) {
       <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
     </div>
     <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
+    ${marketLine(G, s.week, 'listed')}
     ${KEEP_GOING}
   </div>`],
     ['price', `<div class="page"><details class="alt" data-details="price"${ui.open?.price ? ' open' : ''}><summary>Change the price</summary>
