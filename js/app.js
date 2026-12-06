@@ -36,8 +36,23 @@ function patch(box, parts, tag = 'section') {
   }
   for (const [k, html] of parts) {
     if (last.get(k) === html) continue;
+    const el = box.querySelector(`:scope > [data-k="${k}"]`);
+    // Never replace a field while someone is typing in it: only the bits marked data-live (a percentage, a button
+    // that carries the typed number) follow along, and the rest of the part is redrawn once the field is left.
+    const typing = document.activeElement?.matches?.('input[data-input]') && el.contains(document.activeElement);
+    if (typing) { live(el, html); continue; }
     last.set(k, html);
-    box.querySelector(`:scope > [data-k="${k}"]`).innerHTML = html;
+    el.innerHTML = html;
+  }
+}
+function live(el, html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  for (const n of t.content.querySelectorAll('[data-live]')) {
+    const o = el.querySelector(`[data-live="${n.dataset.live}"]`);
+    if (!o) continue;
+    if (o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML;
+    if ('disabled' in o) o.disabled = n.hasAttribute('disabled');
   }
 }
 
@@ -161,6 +176,14 @@ function recordRun(result) {
 
 // ---------- Actions ----------
 const num = s => Number(String(s).replace(/[^0-9.-]/g, '')) || 0;
+const asAmount = v => Math.max(1000, Math.round(num(v) / 100) * 100);
+const asPrice = v => Math.max(10000, Math.round(num(v) / 100) * 100);
+// A number typed and not yet left: the action that uses it takes it as it stands.
+function typed() {
+  const el = document.activeElement, k = el?.dataset?.input;
+  if (k === 'amount' && ui.offer) ui.offer.amount = asAmount(el.value);
+  if (k === 'listPrice') ui.listPrice = asPrice(el.value);
+}
 const actions = {
   title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
@@ -201,6 +224,7 @@ const actions = {
   insp: el => { ui.offer.inspection = el.dataset.i; render(); },
   'offer-again': () => { ui.offer.result = null; render(); },
   'send-offer': () => {
+    typed();
     const o = ui.offer;
     const r = S.makeOffer(G, ui.listing, o.amount, o.financing, o.inspection);
     afterOffer(r);
@@ -216,8 +240,8 @@ const actions = {
   lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.priceOpen = true; render(); },
   'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.priceOpen = true; render(); },
   'price-open': () => { ui.priceOpen = !ui.priceOpen; },
-  list: () => { const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
-  reprice: () => { if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.priceOpen = false; commit(); },
+  list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
+  reprice: () => { typed(); if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.priceOpen = false; commit(); },
   rent: () => { if (!ui.confirmRent) { ui.confirmRent = true; render(); return; } ui.confirmRent = false; S.rentOut(G); ui.tab = 'outside'; commit(); },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
@@ -257,12 +281,31 @@ document.addEventListener('keydown', e => {
   const hot = e.target.closest?.('g.hot');
   if (hot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.area(hot); }
 });
+// Typing a number updates everything that depends on it as you type. Leaving the field only tidies the number:
+// it doesn't redraw, because the tap that left it (on Send, on List it, on +1K) is about to land on a button that
+// has to still be there.
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.input;
+  if (k === 'amount' && ui.offer) { ui.offer.amount = asAmount(e.target.value); render(); }
+  if (k === 'listPrice') { ui.listPrice = asPrice(e.target.value); ui.priceOpen = true; render(); }
+});
 document.addEventListener('change', e => {
   const k = e.target.dataset?.input;
-  if (k === 'amount') { ui.offer.amount = Math.max(1000, Math.round(num(e.target.value) / 100) * 100); render(); }
-  if (k === 'listPrice') { ui.listPrice = Math.max(10000, Math.round(num(e.target.value) / 100) * 100); ui.priceOpen = true; render(); }
+  if (k === 'amount' && ui.offer) { ui.offer.amount = asAmount(e.target.value); e.target.value = ui.offer.amount.toLocaleString('en-US'); }
+  if (k === 'listPrice') { ui.listPrice = asPrice(e.target.value); e.target.value = ui.listPrice.toLocaleString('en-US'); }
   if (k === 'stage') { ui.stage = e.target.checked; render(); }
 });
+// Tapping into a number selects it, so a new one can be typed straight over it; Done (Enter) puts the keyboard away.
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (!el.matches?.('input[data-input]') || el.type !== 'text') return;
+  el.select();
+  // The tap's own mouseup would drop the selection for a caret.
+  const keep = ev => ev.preventDefault();
+  el.addEventListener('mouseup', keep, { once: true });
+  setTimeout(() => el.removeEventListener('mouseup', keep), 600);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('input[data-input]')) e.target.blur(); });
 
 // ---------- The before/after slider ----------
 let drag = null;

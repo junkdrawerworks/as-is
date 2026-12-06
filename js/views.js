@@ -368,9 +368,9 @@ export function offerSheet(G, ui) {
     parts.push(['result', `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`]);
   } else {
     parts.push(
-      ['amount', `<label class="field"><span>Your offer <em>${pct}% of asking</em></span>
+      ['amount', `<label class="field"><span>Your offer <em data-live="pct">${pct}% of asking</em></span>
       <div class="stepper"><button data-act="amt" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="amt" data-d="-1000" aria-label="One thousand less">−1K</button>
-      <input type="text" inputmode="numeric" data-input="amount" value="${o.amount.toLocaleString('en-US')}" aria-label="Offer amount">
+      <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="amount" value="${o.amount.toLocaleString('en-US')}" aria-label="Offer amount">
       <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>`],
       ['chips', `<div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>`],
       ['financing', `<h4>Paying with</h4>
@@ -411,7 +411,7 @@ export function deal(G, ui) {
   out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, d.levels, ui, { tappable: true, progress, phase: ph, furnish, issues: issueList(d) })}</div>`]);
   if (d.phase === 'reno') out.push(['job', job(G, d)]);
   if (d.phase === 'ready') out.push(['ready', ready(G, d, ui)]);
-  if (d.phase === 'listed') out.push(['listed', listed(G, d, ui)]);
+  if (d.phase === 'listed') out.push(...listed(G, d, ui));
   if (d.phase === 'contract') out.push(['contract', contract(G, d)]);
   if (d.phase === 'renting') out.push(['renting', renting(G, d)]);
   if (d.phase === 'wholesale') out.push(['ws', `<div class="page"><p>Selling to an investor for <b>${$(d.wholesalePrice)}</b>. Closing ${day(d.wholesaleWeek)}.</p></div>`]);
@@ -463,7 +463,7 @@ function ready(G, d, ui) {
     ${comps(G, d.house.hood)}
     ${priceField(price, a.mid)}
     <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</span></label>
-    <div class="actions"><button class="btn primary wide" data-act="list">List it at ${$(price)}</button></div>
+    <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt"${ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${!rt.ok ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
@@ -474,9 +474,9 @@ function ready(G, d, ui) {
 }
 
 function priceField(price, mid) {
-  return `<label class="field"><span>List price <em>${price >= mid ? '+' : '−'}${Math.abs(Math.round((price / mid - 1) * 100))}% vs. the agent</em></span>
+  return `<label class="field"><span>List price <em data-live="lp-pct">${price >= mid ? '+' : '−'}${Math.abs(Math.round((price / mid - 1) * 100))}% vs. the agent</em></span>
     <div class="stepper"><button data-act="lp" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="lp" data-d="-1000" aria-label="One thousand less">−1K</button>
-    <input type="text" inputmode="numeric" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
+    <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
     <button data-act="lp" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="lp" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
     <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => `<button data-act="lp-set" data-v="${round(mid * (1 + k), 1000) - 100}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
 }
@@ -484,22 +484,25 @@ function priceField(price, mid) {
 function listed(G, d, ui) {
   const s = d.sale, a = S.agentRange(G, d);
   const price = ui.listPrice ?? s.price;
-  return `<div class="page">
+  return [
+    ['listed', `<div class="page">
     <div class="stats">
       <div><small>Listed at</small><b>${$(s.price, { short: true })}</b><span>${s.drops ? plural(s.drops, 'price drop') : `started ${$(s.start, { short: true })}`}</span></div>
       <div><small>On market</small><b>${plural(s.weeks, 'wk')}</b><span>${plural(s.offers, 'offer')} so far</span></div>
       <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
     </div>
     <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
-    <details class="alt"${ui.priceOpen ? ' open' : ''}><summary data-act="price-open">Change the price</summary>
+  </div>`],
+    ['price', `<div class="page"><details class="alt"${ui.priceOpen ? ' open' : ''}><summary data-act="price-open">Change the price</summary>
       ${priceField(price, a.mid)}
-      <button class="btn" data-act="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
-    </details>
-    <details class="alt"${ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
+      <button class="btn" data-act="reprice" data-live="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
+    </details></div>`],
+    ['alt', `<div class="page"><details class="alt"${ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>${ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
-  </div>`;
+  </div>`],
+  ];
 }
 
 function contract(G, d) {

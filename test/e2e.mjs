@@ -134,8 +134,17 @@ await page.waitForTimeout(60);
 const offerNow = await stillOpen();
 assert.ok(offerNow.kept && !offerNow.sliding && offerNow.top === offerTop, `tapping an inspection choice rebuilt the offer sheet (${JSON.stringify(offerNow)}, was at ${offerTop})`);
 assert.equal(await page.evaluate(() => window.__asis.ui.offer.inspection), 'full');
-await page.evaluate(() => { const { ui, G } = window.__asis; const l = G.listings.find(x => x.id === ui.listing); ui.offer.amount = Math.round(l.asking * 1.12 / 500) * 500; ui.offer.inspection = 'none'; window.__asis.render(); });
-await page.click('[data-act="send-offer"]');
+// Type an amount, then one tap on +1K adds a thousand to what was typed, and one tap on Send sends it: the tap that
+// leaves the field isn't swallowed. (Well over asking with the inspection waived, so the seller takes it.)
+const typedOffer = await page.evaluate(() => { const { ui, G } = window.__asis; const l = G.listings.find(x => x.id === ui.listing); return Math.round(l.asking * 1.12 / 500) * 500; });
+await page.tap('.sheet [data-act="insp"][data-i="none"]');
+await page.fill('[data-input="amount"]', String(typedOffer - 1000));
+assert.equal(await page.$eval('.sheet [data-live="pct"]', e => e.textContent), await page.evaluate(a => `${Math.round(a / window.__asis.G.listings.find(x => x.id === window.__asis.ui.listing).asking * 100)}% of asking`, typedOffer - 1000), 'the percentage did not follow the typing');
+await page.tap('.sheet [data-act="amt"][data-d="1000"]');
+assert.equal(await page.evaluate(() => window.__asis.ui.offer.amount), typedOffer, 'the first tap on +1K after typing did not add a thousand');
+await page.fill('[data-input="amount"]', typedOffer.toLocaleString('en-US'));
+await page.tap('[data-act="send-offer"]');
+assert.ok(await page.evaluate(() => !!window.__asis.G.deal || window.__asis.ui.offer?.result), 'typing an amount and tapping Send once sent nothing');
 if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take-counter"]');
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal?.owned), 'the offer did not buy the house');
 
@@ -155,7 +164,15 @@ await page.click('[data-act="start"]');
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
   if (state === 'closed:') break;
-  if (state.endsWith(':') && state.startsWith('ready')) { await page.click('[data-act="list"]'); continue; }
+  if (state.endsWith(':') && state.startsWith('ready')) {
+    // Type a list price, then one tap on 'List it' lists it at that price; its label followed the typing.
+    const price = await page.evaluate(() => { const { G, S } = window.__asis; return S.agentRange(G, G.deal).mid + 2000; });
+    await page.fill('[data-input="listPrice"]', String(price));
+    assert.equal(await page.$eval('[data-act="list"]', e => e.textContent), `List it at $${price.toLocaleString('en-US')}`, 'the List it button did not follow the typing');
+    await page.tap('[data-act="list"]');
+    assert.deepEqual(await page.evaluate(() => [window.__asis.G.deal.phase, window.__asis.G.deal.sale?.price]), ['listed', price], 'typing a price and tapping List it once did not list it');
+    continue;
+  }
   const choice = await page.$('.decide .opts .btn.primary');
   if (choice) { await choice.click(); continue; }
   await page.click('[data-act="step"]');

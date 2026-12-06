@@ -218,7 +218,7 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 /* ---------- Sheets ---------- */
 .layer { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 .scrim { position: absolute; inset: 0; background: rgba(15, 12, 8, .5); }
-.sheet { position: relative; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--bg); border-radius: 20px 20px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0, 0, 0, .25); overscroll-behavior: contain; }
+.sheet { position: relative; width: 100%; max-width: 560px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; background: var(--bg); border-radius: 20px 20px 0 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0, 0, 0, .25); overscroll-behavior: contain; }
 .sheet:focus { outline: none; }
 /* Only a sheet that has just opened slides in; one that stays open while you tap in it holds still. */
 .sheet.opening { animation: rise .22s ease-out; }
