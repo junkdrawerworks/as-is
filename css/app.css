@@ -3,7 +3,7 @@
 
 :root {
   --bg: #f3eee4; --card: #fffdf8; --ink: #23211e; --muted: #6d675d; --line: #ded5c5; --soft: #ebe4d6;
-  --accent: #c8532c; --accent-ink: #fff; --up: #2c7a4b; --down: #b23b2b; --info: #2f5d86; --tape: #f2c230;
+  --accent: #c8532c; --accent-ink: #fff; --up: #2c7a4b; --down: #b23b2b; --info: #2f5d86; --tape: #f2c230; --thin: #9a5b12;
   --lv-ink: #fff; --l0: #b23b2b; --l1: #c9772d; --l2: #a58a3e; --l3: #7d7a70; --l4: #2f7d58; --l5: #1f5c6e;
   --shadow: 0 1px 2px rgba(60, 45, 20, .08), 0 6px 18px rgba(60, 45, 20, .07);
   --display: 'Bricolage', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
@@ -13,7 +13,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #191b1d; --card: #222528; --ink: #ece8e0; --muted: #a39d92; --line: #383c40; --soft: #2a2d31;
-    --accent: #e0703f; --accent-ink: #1b1209; --up: #5cbf86; --down: #ef7a66; --info: #7fb0dc; --tape: #f2c230;
+    --accent: #e0703f; --accent-ink: #1b1209; --up: #5cbf86; --down: #ef7a66; --info: #7fb0dc; --tape: #f2c230; --thin: #e0a24f;
     --lv-ink: #16181a; --l0: #e0624f; --l1: #e09a4f; --l2: #c4a85a; --l3: #9a968c; --l4: #5cb98a; --l5: #5fb4c9;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
     color-scheme: dark;
@@ -38,6 +38,7 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .center { text-align: center; }
 .up { color: var(--up); }
 .down { color: var(--down); }
+.thin { color: var(--thin); }
 .h { font-size: 1.15rem; margin: 22px 0 10px; display: flex; align-items: baseline; gap: 8px; }
 .h small { font: 500 .8rem var(--body); color: var(--muted); }
 
@@ -89,6 +90,9 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .prose p { margin: 0 0 14px; }
 .prose h2 { margin: 6px 0 14px; font-size: 1.6rem; }
 .fine { color: var(--muted); font-size: .85rem; }
+.words { margin: 0 0 18px; }
+.words dt { font-weight: 700; margin-top: 10px; }
+.words dd { margin: 2px 0 0; }
 
 /* ---------- Art ---------- */
 .art { display: block; width: 100%; height: auto; }
@@ -197,9 +201,11 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .cond-row > span:first-child { flex: 1; font-weight: 600; font-size: .92rem; }
 .to { color: var(--muted); }
 .proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.proj .up b, .proj .down b { color: inherit; }
+.proj .up b, .proj .down b, .proj .thin b { color: inherit; }
 .good { background: color-mix(in srgb, var(--up) 12%, var(--card)); border-left: 4px solid var(--up); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 .warn { background: color-mix(in srgb, var(--down) 12%, var(--card)); border-left: 4px solid var(--down); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
+/* Makes money, but past the 70% rule: little room for what goes wrong. */
+p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(--card)); border-left: 4px solid var(--thin); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 
 /* ---------- Plan ---------- */
 .rows { display: grid; gap: 6px; }

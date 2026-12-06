@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit } from './model.js';
+import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit, HM } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -80,6 +80,17 @@ export function help() {
     <p><b>Build.</b> Cheap crews start sooner and cut corners. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
+    <h3 class="h">Words you'll see</h3>
+    <dl class="words">
+      <dt>Hard money</dt><dd>A short loan from a lender who lends on the house, not on you. Here: ${Math.round(HM.ltv * 100)}% of the price at ${Math.round(HM.rate * 100)}% and ${+(HM.points * 100).toFixed(2)} points, plus most of the work if the house will be worth it, for one year. Each quarter past the year costs another point.</dd>
+      <dt>Points</dt><dd>A lender's fee, paid up front. One point is 1% of the loan.</dd>
+      <dt>The 70% rule</dt><dd>Pay no more than 70% of what it will sell for fixed up, less the work. The other 30% covers buying, holding and selling it, the surprises, and your profit.</dd>
+      <dt>Comps</dt><dd>Recent sales of similar houses in the neighborhood. The agent prices from them, and so do buyers and appraisers.</dd>
+      <dt>FHA buyers</dt><dd>Buyers with a loan insured by the Federal Housing Administration and a small down payment. Their appraiser can require safety repairs before the loan closes.</dd>
+      <dt>Appraisal</dt><dd>The buyer's lender's own estimate of what the house is worth. If it comes in under the price you agreed, the lender won't lend on the gap.</dd>
+      <dt>Staging</dt><dd>Renting furniture so the house shows like a home: ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</dd>
+      <dt>Selling as-is</dt><dd>Selling to an investor without finishing or listing it. Fast and cheap to close, at the investor's price, which leaves room for their profit.</dd>
+    </dl>
     <p class="fine">The town, the streets and the people are made up. The numbers are a model, close enough to real life to teach the shape of it, and not advice.</p>
   </div>`]];
 }
@@ -222,9 +233,9 @@ function projBox(p, price, label) {
     <div><small>Work</small><b>${$(p.cost)}</b><span>about ${plural(p.weeks, 'week')}</span></div>
     <div><small>Could sell for</small><b>${$(p.lo, { short: true })}–${$(p.hi, { short: true })}</b><span>the agent's range</span></div>
     <div><small>Carrying and selling</small><b>${$(p.costs)}</b><span>${$(p.perWeek)} a week, ${plural(p.holdWeeks, 'week')}</span></div>
-    <div class="${p.profit >= 0 ? 'up' : 'down'}"><small>You'd make</small><b>${$(round(p.profit, 1000))}</b><span>${label}</span></div>
+    <div class="${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', thin' : ''}</span></div>
   </div>
-  <p class="small muted">The 70% rule says pay no more than <b>${$(round(p.max70, 1000))}</b> for this plan. Surprises, delays and a soft market aren't in these numbers.</p>`;
+  <p class="small muted">${RULE70} For this plan that's <b>${$(round(p.max70, 1000))}</b>. Surprises, delays and a soft market aren't in these numbers.</p>`;
 }
 
 // ---------- Planning ----------
@@ -351,6 +362,20 @@ function arvDelta(G, t, a) {
 }
 
 // ---------- Offer ----------
+// What the plan makes at a price, said plainly: green only within the 70% rule, amber ('Thin') between that and
+// breaking even, red for a loss. The rule is the game's own: 70% of what it will sell for fixed up, less the work.
+export const RULE70 = 'The 70% rule: pay no more than 70% of what it will sell for, less the work.';
+export const outlook = (p, price) => (p.profit < 0 ? 'loss' : price <= p.max70 ? 'good' : 'thin');
+function verdict(p, price) {
+  const make = $(round(Math.abs(p.profit), 1000)), rule = $(round(p.max70, 1000));
+  const text = {
+    good: `At ${$(price)} your plan would make about <b>${make}</b> if nothing goes wrong, and you're within the 70% rule (${rule}), which leaves room for surprises.`,
+    thin: `<b>Thin.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong. The 70% rule (${rule}) leaves room for surprises, a slow sale and a buyer's credits.`,
+    loss: `At ${$(price)} your plan would lose about <b>${make}</b>, before any surprises. The 70% rule says ${rule}.`,
+  }[outlook(p, price)];
+  return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p><p class="small muted">${RULE70}</p>`;
+}
+
 export function offerSheet(G, ui) {
   const l = G.listings.find(x => x.id === ui.listing);
   const o = ui.offer;
@@ -389,10 +414,8 @@ export function offerSheet(G, ui) {
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
-      ['verdict', `${l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? (() => {
-        const p = S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing);
-        return `<p class="${p.profit >= 0 ? 'good' : 'warn'}">At ${$(o.amount)}, your plan would make about <b>${$(round(p.profit, 1000))}</b> if nothing goes wrong. The 70% rule says offer no more than ${$(round(p.max70, 1000))}.</p>`;
-      })() : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
+      ['verdict', `${l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? verdict(S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing), o.amount)
+        : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
       ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
       ['actions', `<div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],

@@ -564,3 +564,52 @@ test('a second lowball is turned down again, and the seller can still be asked',
   const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
   assert.ok(['accepted', 'countered'].includes(r.status), `a fair offer after two lowballs was ${r.status}`);
 });
+
+// A listing with a plan, for the screens that show what a plan makes.
+function planned(seed) {
+  const G = S.newGame(seed);
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking)[0];
+  const plan = M.bestPlan(l.house, l.house.levels, G.market);
+  for (const a of AREA_IDS) if (plan[a] && !M.tierUseful(l.house.levels, a, plan[a])) plan[a] = 0;
+  l.draft = { plan, contractor: 'gc' };
+  const at = price => S.projections(G, l.house, l.house.levels, plan, 'gc', price, 'hard');
+  // Where the plan breaks even: profit falls as the price rises.
+  let lo = 1000, hi = l.asking * 3;
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (at(mid).profit >= 0) lo = mid; else hi = mid; }
+  return { G, l, at, even: lo, max70: at(l.asking).max70 };
+}
+
+test('the offer sheet is green only within the 70% rule, thin past it, and says lose for a loss', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 20 && checked < 5; seed++) {
+    const { G, l, even, max70 } = planned(seed);
+    if (!(even - max70 > 6000) || max70 < 20000) continue;
+    const sheetAt = amount => V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount, financing: 'hard', inspection: 'general', result: null } }));
+    const at70 = Math.floor(max70 / 500) * 500, thin = Math.round((max70 + even) / 2 / 500) * 500, loss = Math.round((even + 10000) / 500) * 500;
+    assert.match(sheetAt(at70), /data-verdict="good"/, `seed ${seed}: an offer at the 70% line isn't green`);
+    assert.match(sheetAt(thin), /data-verdict="thin"[^>]*><b>Thin\.<\/b>/, `seed ${seed}: an offer between the 70% line and break-even isn't thin`);
+    const lose = sheetAt(loss);
+    assert.match(lose, /data-verdict="loss"[^>]*>At \$[\d,]+ your plan would lose about <b>\$[\d,]+<\/b>/, `seed ${seed}: a losing offer doesn't say lose`);
+    for (const html of [sheetAt(at70), sheetAt(thin), lose]) {
+      assert.ok(!/make about <b>−/.test(html), 'a loss written as making a negative amount');
+      assert.ok(html.includes('The 70% rule: pay no more than 70% of what it will sell for, less the work.'), 'the rule is not defined');
+    }
+    checked++;
+  }
+  assert.ok(checked >= 3, `only ${checked} listings checked`);
+});
+
+test('the numbers box says what you\'d lose, not that you\'d make a negative amount', () => {
+  const { G, l, even } = planned(3);
+  l.asking = Math.round((even + 30000) / 1000) * 1000;
+  const html = V.listing(G, { listing: l.id, tab: 'inside' }).map(p => p[1]).join('');
+  assert.match(html, /<small>You'd lose<\/small><b>\$[\d,]+<\/b>/);
+  assert.ok(!/You'd make<\/small><b>−/.test(html));
+});
+
+test('How it works defines the words the game uses', () => {
+  const html = V.help()[0][1];
+  for (const w of ['Hard money', 'Points', 'The 70% rule', 'Comps', 'FHA buyers', 'Appraisal', 'Staging', 'Selling as-is']) assert.ok(html.includes(`<dt>${w}</dt>`), `no ${w}`);
+  assert.ok(html.includes('One point is 1% of the loan.'));
+  assert.ok(html.includes('85% of the price at 11% and 1.5 points'));
+});
