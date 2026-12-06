@@ -950,7 +950,23 @@ export function rentTerms(G) {
   const costs = round(refi * 0.02, 10);
   const cashNeeded = Math.max(0, owed - refi) + costs;
   const rent = round(v * hood.rentYield / 12, 25);
-  return { value: v, owed, refi, costs, cashNeeded, rent, rate: round(G.market.rate + 0.9, 0.05), ok: cashNeeded <= G.cash };
+  const rate = round(G.market.rate + 0.9, 0.05);
+  // A month of renting, as rentingWeek charges it: the new mortgage's interest (none on a house bought with cash), tax,
+  // insurance at 0.5%, and upkeep at 16% of the rent. The odd repair isn't in it.
+  const interest = d.loan ? refi * rate / 100 / 12 : 0;
+  const monthly = { interest, tax: d.price * hood.tax / 12, insurance: d.price * 0.005 / 12, upkeep: rent * 0.16 };
+  monthly.total = sumObj(monthly);
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate, monthly, net: rent - monthly.total, ok: cashNeeded <= G.cash };
+}
+
+// A week of the rental as rentingWeek will charge the next one: the rent (none while it's empty) against the costs.
+export function rentWeek(G) {
+  const d = G.deal, r = d?.rental;
+  if (d?.phase !== 'renting' || !r) return null;
+  const rent = G.week + 1 >= r.vacantUntil ? r.rent * 12 / 52 : 0;
+  const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0;
+  const costs = d.price * HOODS[d.house.hood].tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
+  return { rent, costs, net: rent - costs };
 }
 
 export function rentOut(G) {

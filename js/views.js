@@ -508,9 +508,11 @@ export function deal(G, ui) {
 }
 
 function clock(G, ui) {
-  const w = S.weeklyBurn(G);
+  // Rented out: what the coming week nets after the rent, or what it costs while there's no tenant.
+  const r = S.rentWeek(G);
+  const cost = !r ? `${$(S.weeklyBurn(G))}/wk to hold` : r.rent ? `${r.net >= 0 ? '+' : ''}${$(r.net)}/wk after rent` : `${$(r.costs)}/wk, no tenant`;
   return `<div class="clock">
-    <div class="clock-info"><b>${day(G.week)}</b><span>${$(w)}/wk to hold</span></div>
+    <div class="clock-info"><b>${day(G.week)}</b><span>${cost}</span></div>
     ${ui.running
       ? `<button class="btn primary" data-act="pause">${ICON.pause}<span>Pause</span></button>`
       : `<button class="btn" data-act="step">${ICON.step}<span>Next week</span></button><button class="btn primary" data-act="run">${ICON.play}<span>Keep going</span></button>`}
@@ -555,11 +557,20 @@ function ready(G, d, ui) {
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
+      ${rentLine(rt)}
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${!rt.ok ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`;
+}
+
+// What renting would make or lose a month, in the game's own costs: 'Rent $4,575. Mortgage, tax, insurance and upkeep
+// about $6,200. You'd lose about $1,600 a month.'
+function rentLine(rt) {
+  const net = round(rt.net, 100);
+  const result = net < 0 ? `You'd lose about <b class="down">${$(-net)}</b> a month.` : net > 0 ? `You'd clear about <b class="up">${$(net)}</b> a month.` : 'It about breaks even.';
+  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance and upkeep about ${$(round(rt.monthly.total, 100))}. ${result}</p>`;
 }
 
 // What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after
@@ -605,6 +616,7 @@ function listed(G, d, ui) {
       <button class="btn" data-act="reprice" data-live="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
     </details></div>`],
     ['alt', `<div class="page"><details class="alt" data-details="other"${ui.open?.other || ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
+      ${rentLine(S.rentTerms(G))}
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>${ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>

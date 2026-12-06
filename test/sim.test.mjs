@@ -1582,3 +1582,42 @@ test('an offer says what kind of buyer made it, with the right article', () => {
   }
   assert.equal(seen, 3);
 });
+
+// Renting says what it makes or loses a month, in the costs a rented week charges (rentingWeek): both rent options
+// say it, and while it's rented the clock says what the coming week nets after the rent.
+test('the rent options say what renting makes or loses a month, and the clock says it while rented', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  let n = 0;
+  for (let seed = 1; seed <= 60 && n < 6; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const t = S.rentTerms(G), m = t.monthly;
+    assert.ok(Math.abs(m.interest + m.tax + m.insurance + m.upkeep - m.total) < 0.01 && Math.abs(t.rent - m.total - t.net) < 0.01);
+    const said = `Rent ${S.money(t.rent)}. ${G.deal.loan ? 'Mortgage, tax' : 'Tax'}, insurance and upkeep about ${S.money(M.round(m.total, 100))}. `
+      + (t.net < -50 ? `You'd lose about ${S.money(M.round(-t.net, 100))} a month.` : t.net >= 50 ? `You'd clear about ${S.money(M.round(t.net, 100))} a month.` : 'It about breaks even.');
+    const ui = { tab: 'inside', open: {} };
+    assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(said), `seed ${seed}: the ready screen doesn't say ${said}`);
+    S.listHouse(G, S.agentRange(G, G.deal).mid, false);
+    assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(said), `seed ${seed}: the listed screen doesn't say ${said}`);
+    S.rentOut(G);
+    const d = G.deal;
+    assert.match(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]), /\$[\d,]+\/wk, no tenant/, 'the clock while it sits empty');
+    let checked = false;
+    for (let i = 0; i < 30 && !checked; i++) {
+      const before = d.ledger.rentCosts, rentIn = d.ledger.rent, logged = d.log.length, w = S.rentWeek(G);
+      S.tick(G);
+      if (d.pending || d.log.length > logged) continue; // a repair, a tenant leaving, a shortfall
+      const charged = d.ledger.rentCosts - before;
+      assert.ok(Math.abs(charged * 52 / 12 - m.total) <= 5, `seed ${seed}: a rented week charged ${charged * 52 / 12} a month; the line said ${m.total}`);
+      assert.ok(Math.abs(charged - w.costs) < 0.01 && Math.abs(d.ledger.rent - rentIn - w.rent) < 0.01, 'the clock\'s week isn\'t the week charged');
+      if (w.rent) {
+        const net = S.rentWeek(G).net;
+        assert.ok(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]).includes(`${net >= 0 ? '+' : ''}${S.money(net)}/wk after rent`), 'the clock doesn\'t say what the week nets');
+        checked = true;
+      }
+    }
+    assert.ok(checked, `seed ${seed}: never saw a rented week`);
+    n++;
+  }
+  assert.ok(n >= 5, `only ${n} rentals`);
+});
