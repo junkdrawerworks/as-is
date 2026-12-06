@@ -605,7 +605,6 @@ export function resolve(G, choice) {
       case 'fha': fhaChoice(G, d, p, choice); return;
       case 'appraisal': appraisalChoice(G, d, p, choice, rng); return;
       case 'news': break;
-      case 'rentDone': break;
     }
     next(d);
     checkDone(G, d);
