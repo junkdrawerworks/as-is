@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
-import { AREA_IDS, FINISHES, HOODS, ISSUES } from '../js/data.js';
+import { AREA_IDS, AREAS, FINISHES, HOODS, ISSUES } from '../js/data.js';
 import { playRun } from './bot.mjs';
 import * as V from '../js/views.js';
 
@@ -766,4 +766,106 @@ test('the listings come before the neighborhoods, with a first line until the fi
   // After the first offer (here one the seller turned down), the first line goes.
   G.listings[1].lowballs = 1;
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
+});
+
+// Every closing in a few careers of each style, with the deal as it closed.
+function closings(styles = ['sensible', 'casual', 'overbuild'], seeds = 24) {
+  const out = [];
+  for (const style of styles) for (let s = 1; s <= seeds; s++) {
+    playRun(s * 7919, { style, maxWeeks: 520, stop: G => { const d = G.deal; if (d?.phase === 'closed' && !out.some(x => x.d === d)) out.push({ d, under: S.soldUnder(G, d) }); return false; } });
+  }
+  return out;
+}
+
+test('a sale well under the agent\'s number says why, and blames the comps only when buyers did pay less for that house', () => {
+  const all = closings();
+  let comps = 0, appraisal = 0;
+  for (const { d, under } of all) {
+    const L = d.ledger, mid = d.sale?.agentMid, f = d.house.factor;
+    if (L.how !== 'sold') { assert.equal(under, null); continue; }
+    assert.ok(mid, 'the agent\'s number wasn\'t kept when it was listed');
+    if (L.sale < 0.97 * mid && f < 0.98) {
+      assert.ok(under && d.summary.lessons.includes(under.text), `${d.house.address}: sold ${L.sale} against ${mid} (factor ${f.toFixed(3)}), no lesson`);
+      assert.ok(under.text.startsWith(`It sold for ${S.money(L.sale)}, `) && under.text.includes(`% under the agent's ${S.money(mid)}. Buyers here paid about `) && under.text.includes('less for this house than the comps suggested'), under.text);
+      comps++;
+    }
+    if (f >= 1) assert.ok(!d.summary.lessons.some(t => /than the comps suggested/.test(t)), `${d.house.address}: factor ${f.toFixed(3)}, yet the ledger blames the comps`);
+    if (under && /^The appraiser/.test(under.text)) {
+      const a = d.contract.appraisal;
+      assert.ok(a && a.price > a.appraised && L.sale < a.price, 'an appraisal lesson with no appraisal cut');
+      appraisal++;
+    }
+    if (L.sale >= 0.97 * mid) assert.equal(under, null, 'a lesson for an ordinary sale');
+  }
+  assert.ok(comps > 30 && appraisal > 5, `only ${comps} sales blamed on the comps and ${appraisal} on an appraisal`);
+});
+
+test('a sale under the agent\'s number with no hidden cause says what got it there, and only when well under', () => {
+  const G = S.newGame(1);
+  const mk = (sale, extra = {}) => ({
+    house: { factor: 1.01 }, contract: { price: sale, ...extra.contract },
+    sale: { agentMid: 300000, price: 300000, start: 300000, week: 0, weeks: 3, drops: 0, ...extra.sale },
+    ledger: { how: 'sold', sale },
+  });
+  assert.equal(S.soldUnder(G, mk(288000)), null, 'an offer 4% under is ordinary spread');
+  assert.match(S.soldUnder(G, mk(280000)).text, /^It sold for \$280,000, 7% under the agent's \$300,000\. You took an offer \$20,000 under your list price\.$/);
+  assert.match(S.soldUnder(G, mk(280000, { sale: { price: 282000, start: 282000 } })).text, /You listed it at \$282,000\.$/);
+  assert.equal(S.soldUnder(G, mk(280000, { sale: { drops: 2, price: 284000 } })), null, 'your own price drops are the time-on-market lesson\'s to tell');
+  assert.match(S.soldUnder(G, mk(285000, { contract: { appraisal: { appraised: 285000, price: 300000 } } })).text, /^The appraiser came in at \$285,000, \$15,000 under the contract, and you dropped to it\.$/);
+  assert.match(S.soldUnder(G, mk(285000, { contract: { appraisal: { appraised: 270000, price: 300000 } } })).text, /you met the buyer halfway at \$285,000\.$/);
+  // A save from before the agent's number was kept goes without.
+  const old = mk(250000); delete old.sale.agentMid;
+  assert.equal(S.soldUnder(G, old), null);
+});
+
+test('the 70% rule never lectures an as-is sale, and on a flip that made money is only a note on a thin margin', () => {
+  let asIs = 0, thin = 0;
+  for (const { d } of closings()) {
+    const s = d.summary;
+    if (s.how === 'wholesale') {
+      asIs++;
+      assert.ok(!s.lessons.some(t => /70% rule/.test(t)), `${s.address}: the 70% rule on an as-is sale`);
+      const done = !!d.workDone;
+      assert.ok(s.lessons.some(t => (done ? /^Sold as-is to an investor once the work was done/ : /^Sold as-is to an investor, who will (finish|do) the work\.$/).test(t)), `${s.address}: the as-is lesson doesn't match the work (done: ${done})`);
+    }
+    if (s.profit >= 0) assert.ok(!s.lessons.some(t => /^Paid .*70% rule/.test(t)), `${s.address}: made ${s.profit} and still got the 70% scold`);
+    if (s.lessons.some(t => /^A thin margin/.test(t))) { thin++; assert.ok(s.profit >= 0 && s.profit < 0.05 * s.sold); }
+    // Renovation by area, in the order used everywhere else.
+    const reno = s.lines.find(l => l.label === 'Renovation');
+    if (reno) {
+      const ix = reno.areas.map(([n]) => AREA_IDS.findIndex(a => AREAS[a].name === n));
+      assert.deepEqual(ix, ix.slice().sort((a, b) => a - b), `${s.address}: renovation out of order`);
+    }
+  }
+  assert.ok(asIs > 10 && thin > 10, `only ${asIs} as-is sales and ${thin} thin margins`);
+});
+
+test('the 70% rule is worked on the price after the seller\'s credit, and credits name what you disclosed', () => {
+  let named = 0, net = 0;
+  for (let seed = 1; seed <= 200 && (named < 3 || net < 2); seed++) {
+    const G = boughtAndBuilt(seed * 19 + 2);
+    if (!G) continue;
+    const d = G.deal, h = d.house;
+    // Leave the costliest of its hidden problems in place, disclosed, and say the seller gave a credit when it was bought.
+    const iid = h.issues.slice().sort((a, b) => M.issueCost(h, b) - M.issueCost(h, a))[0];
+    if (iid) d.issues[iid].state = 'known';
+    d.ledger.sellerCredit = 5000; d.price -= 5000;
+    S.listHouse(G, S.agentRange(G, d).mid, false);
+    for (let i = 0; i < 200 && d.phase !== 'closed'; i++) {
+      const q = d.pending;
+      if (q) { S.resolve(G, { offer: 'accept', final: 'accept', buyerInspection: 'credit', fha: 'walk', appraisal: 'match', crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'leave' }[q.kind] || 'ok'); continue; }
+      if (!S.canTick(G)) break;
+      S.tick(G);
+    }
+    if (d.phase !== 'closed') continue;
+    const s = d.summary;
+    const rule = s.lessons.find(t => /70% rule/.test(t));
+    if (rule) { assert.ok(rule.includes(`${S.money(d.ledger.price - 5000)} (after the seller's $5,000 credit)`), rule); net++; }
+    const cr = s.lessons.find(t => /^Credits to the buyer/.test(t));
+    if (iid && cr && d.issues[iid].state === 'known' && d.ledger.credits.some(c => /inspection/.test(c.label))) {
+      assert.ok(cr.includes(`the ${ISSUES[iid].name.toLowerCase()} you disclosed`), cr);
+      named++;
+    }
+  }
+  assert.ok(named >= 3 && net >= 2, `only ${named} credit lessons and ${net} 70% lessons checked`);
 });

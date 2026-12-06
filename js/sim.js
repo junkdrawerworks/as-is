@@ -629,7 +629,8 @@ export function listHouse(G, price, staged) {
   const d = G.deal;
   if (!d || !['ready', 'listed'].includes(d.phase)) return;
   if (d.phase === 'ready') {
-    d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0 };
+    // agentMid: the agent's number when it was listed, for the ledger (saves from before it was kept go without).
+    d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0, agentMid: agentRange(G, d).mid };
     d.staged = !!staged;
     if (staged) pay(G, d, STAGING.upfront, 'staging');
     d.phase = 'listed';
@@ -789,9 +790,10 @@ function fhaChoice(G, d, p, choice) {
 
 function appraisalChoice(G, d, p, choice, rng) {
   const k = d.contract;
-  if (choice === 'match') { k.price = p.appraised; note(d, G.week, `Dropped the price to the appraisal, ${money(p.appraised)}.`, 'money'); return next(d); }
+  // A price cut to the appraisal is kept on the contract (appraisal: { appraised, price }), for the ledger.
+  if (choice === 'match') { k.price = p.appraised; k.appraisal = { appraised: p.appraised, price: p.price }; note(d, G.week, `Dropped the price to the appraisal, ${money(p.appraised)}.`, 'money'); return next(d); }
   if (choice === 'split') {
-    if (rng.chance(0.6)) { k.price = round((p.price + p.appraised) / 2, 500); note(d, G.week, `Met the buyer halfway at ${money(k.price)}.`, 'info'); return next(d); }
+    if (rng.chance(0.6)) { k.price = round((p.price + p.appraised) / 2, 500); k.appraisal = { appraised: p.appraised, price: p.price }; note(d, G.week, `Met the buyer halfway at ${money(k.price)}.`, 'info'); return next(d); }
     next(d); return backOnMarket(d, G.week, 'The buyer couldn\'t cover the gap and walked.');
   }
   if (rng.chance(0.3)) { note(d, G.week, 'The buyer brought extra cash to cover the gap.', 'good'); return next(d); }
@@ -951,7 +953,7 @@ export function ledgerLines(d) {
   add('Property tax', -L.tax);
   add('Insurance', -L.insurance);
   add('Utilities', -L.utilities);
-  add('Renovation', -sum(L.reno), { areas: Object.entries(L.reno).map(([a, v]) => [AREAS[a].name, Math.round(v)]) });
+  add('Renovation', -sum(L.reno), { areas: Object.entries(L.reno).sort(([a], [b]) => AREA_IDS.indexOf(a) - AREA_IDS.indexOf(b)).map(([a, v]) => [AREAS[a].name, Math.round(v)]) });
   add('Surprises', -sum(L.surprise), { items: L.surprises.filter(s => s.amount).map(s => [s.label, Math.round(s.amount)]) });
   add('Other costs', -L.events.reduce((s, e) => s + e.amount, 0), { items: L.events.map(e => [e.label, -Math.round(e.amount)]) });
   add('Staging', -L.staging);
@@ -961,6 +963,34 @@ export function ledgerLines(d) {
   add('Closing costs to sell', -L.sellClosing);
   add('Credits to the buyer', -L.credits.reduce((s, c) => s + c.amount, 0), { items: L.credits.map(c => [c.label, -Math.round(c.amount)]) });
   return lines;
+}
+
+// A profit under this share of the sale price is a thin margin.
+const THIN = 0.05;
+
+// A house that sold well under the agent's number when it was listed, and why. The likeliest cause first: buyers who
+// liked this house less than its comps (its hidden factor, which no estimate sees), then an appraisal that cut the
+// price. When your own price drops got it there, the lesson about how long it sat says so. Otherwise only well
+// under (offers arrive a little under value by design), with what got it there. Saves from before the number was kept
+// go without.
+export function soldUnder(G, d) {
+  const L = d.ledger, s = d.sale, k = d.contract, h = d.house;
+  const mid = s?.agentMid;
+  if (!mid || L.how !== 'sold' || L.sale >= 0.97 * mid) return null;
+  const v = mid - L.sale, head = `It sold for ${money(L.sale)}, ${Math.round(100 * (1 - L.sale / mid))}% under the agent's ${money(mid)}.`;
+  if (h.factor < 0.98) return { v, text: `${head} Buyers here paid about ${Math.round(100 * (1 - h.factor))}% less for this house than the comps suggested: something no estimate catches.` };
+  if (k?.appraisal && k.appraisal.price >= 0.97 * mid) {
+    const a = k.appraisal;
+    return { v, text: `The appraiser came in at ${money(a.appraised)}, ${money(a.price - a.appraised)} under the contract, and ${L.sale === a.appraised ? 'you dropped to it' : `you met the buyer halfway at ${money(L.sale)}`}.` };
+  }
+  if (s.drops || L.sale >= 0.95 * mid) return null;
+  const listedAt = G.market.history.find(x => x.w >= s.week)?.i, fell = listedAt ? 1 - G.market.index / listedAt : 0;
+  const offered = k?.appraisal?.price ?? k?.price;
+  const cause = s.price < 0.97 * mid ? `You listed it at ${money(s.price)}.`
+    : offered && offered < 0.97 * s.price ? `You took an offer ${money(s.price - offered)} under your list price.`
+      : fell > 0.02 ? `The market fell ${Math.round(fell * 100)}% while it was listed.`
+        : s.weeks > 5 ? `It sat ${s.weeks} weeks, and a listing that's gone stale draws lower offers.` : 'The offers came in under it.';
+  return { v, text: `${head} ${cause}` };
 }
 
 function summarize(G, d) {
@@ -1000,9 +1030,17 @@ function summarize(G, d) {
       if (best && best.gain > 4000) lessons.push({ v: best.gain, text: `Left money on the table: a ${tierName(a, best.t).toLowerCase()} of the ${AREAS[a].name.toLowerCase()} would have cost about ${money(best.cost)} and paid back about ${money(best.cost + best.gain)}.` });
     }
   }
-  // Paying too much.
-  const rule = 0.7 * L.sale - reno - surprises;
-  if (L.price > rule * 1.04 && L.how !== 'rental') lessons.push({ v: L.price - rule, text: `Paid ${money(L.price)}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.` });
+  // Paying too much, by the 70% rule (on what was paid after the seller's credit). Only on a house that sold the usual
+  // way: an investor's or a landlord's price says nothing about what to pay. On a flip that made money it's a note on
+  // a thin margin, not a scold, and only when the margin was thin.
+  const paid = L.price - L.sellerCredit, rule = 0.7 * L.sale - reno - surprises;
+  const over = L.how === 'sold' && paid > rule * 1.04;
+  const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;
+  if (over && profit < 0) lessons.push({ v: paid - rule, text: `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.` });
+  else if (over && profit < THIN * L.sale) lessons.push({ v: (paid - rule) / 4, text: `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.` });
+  // Sold well under the agent's number.
+  const under = soldUnder(G, d);
+  if (under) lessons.push(under);
   // Surprises.
   const found = Object.entries(d.issues).filter(([, s]) => ['found', 'fixed', 'patched', 'known'].includes(s.state) && !s.preBuy);
   if (surprises > 3000) {
@@ -1012,7 +1050,15 @@ function summarize(G, d) {
   }
   const buyerFound = Object.entries(d.issues).filter(([, s]) => s.buyerFound).map(([iid]) => ISSUES[iid].name.toLowerCase());
   const credits = L.credits.reduce((s, c) => s + c.amount, 0);
-  if (credits > 0.02 * L.sale) lessons.push({ v: credits, text: `Credits to the buyer came to ${money(credits)}${buyerFound.length ? `: their inspector found the ${listify(buyerFound)}` : ''}.` });
+  // What the buyer's inspector asked credits for that you knew about: failing systems left as they were, and problems
+  // left and disclosed. Named only when there was an inspection credit.
+  const inspected = L.credits.some(c => /inspection/.test(c.label));
+  const knew = !inspected ? [] : [
+    ...SYSTEMS.filter(a => d.levels[a] <= 1).map(a => `the ${levelName(a, d.levels[a]).toLowerCase()} ${AREAS[a].name.toLowerCase()}`),
+    ...Object.entries(d.issues).filter(([, s]) => s.state === 'known').map(([iid]) => `the ${ISSUES[iid].name.toLowerCase()} you disclosed`),
+  ];
+  const why = buyerFound.length ? `: their inspector found the ${listify(buyerFound)}${knew.length ? `, and asked for ${listify(knew)} too` : ''}` : knew.length ? `, for ${listify(knew)}` : '';
+  if (credits > 0.02 * L.sale) lessons.push({ v: credits, text: `Credits to the buyer came to ${money(credits)}${why}.` });
   // Time.
   if (d.estimate && d.workDone) {
     const over = (d.workDone - d.renoStart) - d.estimate.weeks;
@@ -1023,8 +1069,11 @@ function summarize(G, d) {
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
   if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
-  if (L.how === 'wholesale') lessons.push({ v: 1e9, text: 'Sold as-is to an investor, who will do the flip you couldn\'t finish.' });
-  if (profit > 0 && L.price < 0.62 * L.sale && !(L.price > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * L.price / L.sale)}% of what it sold for.` });
+  if (L.how === 'wholesale') {
+    lessons.push({ v: 1e9, text: d.workDone ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
+      : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.` });
+  }
+  if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.` });
   lessons.sort((a, b) => b.v - a.v);
   return {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,

@@ -711,8 +711,10 @@ export function ledger(G, ui, sum, fresh) {
   out.push(['head', `<div class="page"><div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
     <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.</small></div></div>`]);
   out.push(['art', `<div class="art-wrap">${slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: 'sold' }), 'Bought', 'Sold', 42)}</div>`]);
+  const order = AREA_IDS.map(a => AREAS[a].name);
   const lines = sum.lines.map(l => {
-    const sub = l.areas || l.items;
+    // Renovation by area in the order used everywhere else (Inside, Outside, Systems), older ledgers included.
+    const sub = l.areas ? l.areas.slice().sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)) : l.items;
     // Items show without a sign, except one that goes against the rest (a fix not finished before an as-is sale).
     const subSum = sub ? sub.reduce((a, [, v]) => a + v, 0) : 0;
     return `<li class="${l.strong ? 'strong' : ''}"><div><span>${esc(l.label)}</span><b class="${l.amount < 0 ? 'down' : 'up'}">${l.amount < 0 ? '−' : '+'}${$(Math.abs(l.amount)).replace('−', '')}</b></div>${sub?.length ? `<ul>${sub.map(([n, v]) => `<li><span>${esc(n)}</span><b>${v * subSum < 0 ? '−' : ''}${$(Math.abs(v))}</b></li>`).join('')}</ul>` : ''}</li>`;
@@ -720,7 +722,7 @@ export function ledger(G, ui, sum, fresh) {
   out.push(['lines', `<div class="page"><h3 class="h">Where the money went</h3><ul class="ledger">${lines}<li class="total"><div><span>${sum.profit >= 0 ? 'Profit' : 'Loss'}</span><b class="${tone}">${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b></div></li></ul></div>`]);
   if (sum.perArea.length) {
     const max = Math.max(...sum.perArea.map(p => Math.max(p.spent, p.added, 1)));
-    out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">What each part of the job cost, against what it added to the sale price.</p>
+    out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">What each part of the job cost, against what it added in the agent's estimate.</p>
       <div class="worth">${sum.perArea.map(p => `<div class="w-row"><span>${AREAS[p.area].name}<small>${p.tier ? tierName(p.area, p.tier) : 'Required fix'}</small></span>
         <div class="bars"><i class="spent" style="width:${(100 * p.spent / max).toFixed(1)}%"></i><i class="added" style="width:${(100 * Math.max(0, p.added) / max).toFixed(1)}%"></i></div>
         <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${$(Math.abs(p.added - p.spent), { short: true }).replace('−', '')}</em></div>`).join('')}
