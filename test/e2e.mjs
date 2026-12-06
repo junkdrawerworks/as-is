@@ -159,6 +159,8 @@ await page.tap('[data-act="send-offer"]');
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal || window.__asis.ui.offer?.result), 'typing an amount and tapping Send once sent nothing');
 if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take-counter"]');
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal?.owned), 'the offer did not buy the house');
+// With the inspection waived it closes at once, and says so.
+assert.match(await page.$eval('#toast', t => t.textContent), /^Accepted at \$[\d,]+ and closed\. You own it\.$/);
 
 // Once it's yours, the plan is still open: a row opens the sheet with its tiers, and a choice shows in the list.
 await page.click('.row[data-area="baths"]');

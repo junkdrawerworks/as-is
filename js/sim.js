@@ -150,7 +150,8 @@ function accept(G, l, amount, financing, inspection, rng) {
   const fee = INSPECTIONS[inspection].fee;
   pay(G, d, fee, 'inspection');
   note(d, G.week, `Offer accepted at ${money(amount)}.`, 'good');
-  if (inspection === 'none') { proceed(G, d, rng); return { status: 'accepted', text: `Accepted at ${money(amount)}. Closing in ${closeWeeks(d)} weeks.` }; }
+  // With no inspection, nothing stands between the offer and the closing: it closes now (the closing weeks pass).
+  if (inspection === 'none') { proceed(G, d, rng); return { status: 'accepted', text: `Accepted at ${money(amount)} and closed. You own it.` }; }
   // The inspection takes a week, on the clock like any other (the month can turn). Nothing is owed on the house yet,
   // and the offer left cash for the fee, so the week costs nothing and can't run you short.
   tick(G, rng);

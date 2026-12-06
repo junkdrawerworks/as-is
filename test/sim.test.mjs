@@ -940,3 +940,13 @@ test('text on coloured badges reads in dark mode too, and notes don\'t borrow th
   const html = V.deal(G, { screen: 'deal', tab: 'inside', open: {} }).map(p => p[1]).join('');
   assert.ok(/<li class="t-(good|bad|money|info)">/.test(html) && !/<li class="(good|bad|money|info)">/.test(html), 'notes still carry a bare tone class');
 });
+
+test('an offer with the inspection waived says it closed, because it did', () => {
+  const G = S.newGame(5);
+  const l = G.listings.find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+  const amount = Math.round(l.asking * 1.1 / 500) * 500;
+  const r = S.makeOffer(G, l.id, amount, 'hard', 'none');
+  assert.equal(r.status, 'accepted');
+  assert.ok(G.deal.owned && G.deal.phase === 'plan', 'the house should be yours');
+  assert.equal(r.text, `Accepted at ${S.money(amount)} and closed. You own it.`);
+});
