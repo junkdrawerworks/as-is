@@ -333,6 +333,18 @@ assert.equal(await page.evaluate(() => window.__asis.G.week), headline.week, 'Ke
 assert.equal(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), headline.text, 'the headline wasn\'t said');
 assert.ok(await page.isVisible(`.log >> text=${headline.text}`), 'the headline isn\'t in the notes');
 assert.match(await page.$eval('.market-line', e => e.textContent), /^Market (hot|steady|flat|cooling) · rates \d+\.\d\d%, (unchanged|(up|down) \d\.\d) since you listed$/);
+// Keep going stops again thirteen weeks after the last offer (one turned down ten weeks ago, here), and every thirteen
+// weeks after twelve with none at all, so a listing priced over what buyers pay doesn't run on for years.
+const quiet = async (setup, want) => {
+  const target = await page.evaluate(setup);
+  for (let i = 0; i < 3 && await page.evaluate(() => window.__asis.G.deal.sale.weeks) < target; i++) await keepGoing();
+  assert.equal(await page.evaluate(() => window.__asis.G.deal.sale.weeks), target, `Keep going didn't stop at week ${target} of the listing`);
+  assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), want);
+};
+await quiet(() => { const A = window.__asis, s = A.G.deal.sale; s.offers = 1; s.lastOfferWeek = s.weeks - 10; A.commit(); return s.weeks + 3; },
+  /Thirteen weeks since the last offer\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
+await quiet(() => { const A = window.__asis, s = A.G.deal.sale; s.offers = 0; delete s.lastOfferWeek; s.weeks = 22; A.commit(); return 25; },
+  /25 weeks, no offers\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
 await page.evaluate(saved => { const A = window.__asis; A.G = JSON.parse(saved); A.ui.screen = 'town'; A.commit(); }, beforeListing);
 
 // The run is saved: a reload offers to continue it.

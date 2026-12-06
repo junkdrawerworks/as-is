@@ -526,6 +526,27 @@ test('an offer never comes in a week with no showings', () => {
   assert.ok(offers > 30, `only ${offers} offers seen`);
 });
 
+// What buyers will pay for a listing falls the longer it sits. It went to zero at week 255 and negative after, which
+// made a five-year-old listing look like a bargain: 30 showings and an offer over asking every week.
+test('a listing left at its price for years never floods with offers', () => {
+  const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
+  const d = G.deal, s = d.sale;
+  const late = [];
+  for (let i = 0; i < 400 && s.weeks < 300; i++) {
+    G.cash = Math.max(G.cash, 1e6); // never short, so it stays listed
+    if (d.pending) { S.resolve(G, { offer: 'decline', final: 'decline', issue: 'leave' }[d.pending.kind] || 'ok'); continue; }
+    assert.equal(d.phase, 'listed');
+    const n = s.offers;
+    S.tick(G);
+    if (s.offers > n && s.weeks > 250) late.push(s.weeks);
+    assert.ok(S.listedValue(G, d) > 0, `week ${s.weeks}: what buyers will pay is ${Math.round(S.listedValue(G, d))}`);
+  }
+  assert.equal(s.weeks, 300);
+  assert.equal(s.price, 310000, 'the price moved');
+  assert.deepEqual(late, [], `offers in weeks ${late.join(', ')} on a listing that sat for years`);
+  assert.ok(S.listedValue(G, d) >= S.STALE_FLOOR * S.saleValue(G, d) - 1);
+});
+
 test('a problem that shows itself while the house is listed says what happened, and that the fix is paid now', () => {
   // The sensible player's run on seed 15 has its sewer line back up while the first house is listed.
   const G = playRun(15 * 7919, { stop: g => g.deal?.pending?.kind === 'issue' && g.deal.pending.late });

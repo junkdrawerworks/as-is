@@ -687,10 +687,17 @@ export function listHouse(G, price, staged) {
   }
 }
 
+// What buyers will pay for a listing, which falls the longer it sits: 0.4% a week after the first five. It stops at 5%
+// of the house's value, only so it never reaches zero (at week 255 it went negative, and a five-year-old listing then
+// drew an offer over asking every week). Whether it should stop much higher, at 80% (a stale listing still sells near
+// its comps), is an open question for Mark.
+export const STALE_FLOOR = 0.05;
+export const listedValue = (G, d) => saleValue(G, d) * Math.max(STALE_FLOOR, 1 - 0.004 * Math.max(0, d.sale.weeks - 5));
+
 function listedWeek(G, d, rng) {
   const s = d.sale, hood = HOODS[d.house.hood];
   s.weeks++;
-  const P = saleValue(G, d) * (1 - 0.004 * Math.max(0, s.weeks - 5));
+  const P = listedValue(G, d);
   const ratio = s.price / P;
   const heat = hood.heat * demand(G.market) * (d.staged ? 1.15 : 1) * (([11, 0].includes(monthOf(G.week))) ? 0.7 : 1);
   const shows = clamp(rng.poisson(4.5 * heat * Math.exp(-6 * (ratio - 1))), 0, 30);
@@ -710,6 +717,7 @@ function listedWeek(G, d, rng) {
   const concession = type === 'fha' && rng.chance(0.6) ? round(amt * 0.03, 100) : type === 'conventional' && rng.chance(0.22) ? round(amt * 0.02, 100) : 0;
   const max = Math.max(amt, P * rng.normal(1.0, 0.015) + (multiple ? 0.02 * P : 0));
   s.offers++;
+  s.lastOfferWeek = s.weeks; // for Keep going, which stops when one hasn't come in a while (older saves go without)
   if (early) early.offers++;
   ask(d, { kind: 'offer', type, amount: amt, concession, multiple, max: round(max, 500), weeks: { cash: 3, conventional: 5, fha: 6 }[type] });
   note(d, G.week, `An offer: ${money(amt)} from ${buyerLabel(type)}${multiple ? ', one of several' : ''}.`, 'good');

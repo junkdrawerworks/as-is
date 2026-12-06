@@ -255,15 +255,21 @@ function go(to) {
 let timer = 0;
 function stop() { if (timer) { clearInterval(timer); timer = 0; } if (ui.running) { ui.running = false; render(); } }
 // Weeks worth stopping for though nothing needs deciding: a listing that reaches six and then twelve weeks with no
-// offer, a hard-money loan running past its term (each extra quarter costs a point), and a market headline while it's
-// listed (rates move buyers). Says what happened.
+// offer (and every thirteen weeks after that), or thirteen weeks since its last offer (and every thirteen after); a
+// hard-money loan running past its term (each extra quarter costs a point); and a market headline while it's listed
+// (rates move buyers). Says what happened. Without these, Keep going on a listing priced over what buyers pay ran on
+// for years.
 function before() { const d = G.deal; return d && { d, week: G.week, weeks: d.sale?.weeks, ext: d.loan?.ext || 0 }; }
 function milestone(b) {
   const d = G.deal;
   if (!b || d !== b.d) return '';
-  if (d.phase === 'listed' && !d.sale.offers && d.sale.weeks !== b.weeks && [6, 12].includes(d.sale.weeks)) {
-    const a = S.agentRange(G, d);
-    return `${d.sale.weeks === 6 ? 'Six' : 'Twelve'} weeks, no offers. The agent's range today is ${S.money(a.lo)}–${S.money(a.hi)}.`;
+  if (d.phase === 'listed' && d.sale.weeks !== b.weeks) {
+    const s = d.sale, a = S.agentRange(G, d), range = `The agent's range today is ${S.money(a.lo)}–${S.money(a.hi)}.`;
+    if (!s.offers && [6, 12].includes(s.weeks)) return `${s.weeks === 6 ? 'Six' : 'Twelve'} weeks, no offers. ${range}`;
+    if (!s.offers && s.weeks > 12 && (s.weeks - 12) % 13 === 0) return `${s.weeks} weeks, no offers. ${range}`;
+    // A save from before the week of the last offer was kept counts from the listing.
+    const since = s.weeks - (s.lastOfferWeek ?? 0);
+    if (s.offers && since > 0 && since % 13 === 0) return `${since === 13 ? 'Thirteen' : since} weeks since the last offer. ${range}`;
   }
   if ((d.loan?.ext || 0) > b.ext) return d.log.slice().reverse().find(e => e.w === G.week && /hard-money loan/.test(e.text))?.text || 'Your hard-money loan is past its term.';
   return '';
