@@ -904,9 +904,9 @@ test('the 70% rule never lectures an as-is sale, and on a flip that made money i
     if (s.how === 'wholesale') {
       asIs++;
       assert.ok(!s.lessons.some(t => /70% rule/.test(t)), `${s.address}: the 70% rule on an as-is sale`);
-      const done = !!d.workDone && d.tasks.length > 0;
-      const want = d.forcedSale ? new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. (The agent|Finished, the agent) put it at about \\$[\\d,]+\\.$`)
-        : done ? /^Sold as-is to an investor once the work was done/ : /^Sold as-is to an investor, who will (finish|do) the work\.$/;
+      const done = !!d.workDone && d.tasks.length > 0, half = '( \\$[\\d,]+ of the work was half done when you sold, and an investor pays nothing for half a job\\.)?$';
+      const want = d.forcedSale ? new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. (The agent|Finished, the agent) put it at about \\$[\\d,]+\\.${half}`)
+        : done ? /^Sold as-is to an investor once the work was done/ : new RegExp(`^Sold as-is to an investor, who will (finish|do) the work\\.${half}`);
       assert.ok(s.lessons.some(t => want.test(t)), `${s.address}: the as-is lesson doesn't match how it went (done: ${done}, forced: ${!!d.forcedSale}): ${s.lessons.join(' | ')}`);
     }
     if (s.profit >= 0) assert.ok(!s.lessons.some(t => /^Paid .*70% rule/.test(t)), `${s.address}: made ${s.profit} and still got the 70% scold`);
@@ -1232,7 +1232,7 @@ test('the credits lesson says what each credit was for, and only for the buyer w
 // The overbuilt Maple Heights house from the cash-crisis test: it runs out of cash mid-job, borrows, runs out again
 // and goes to an investor, ending below zero. The ledger says when the money ran out, what was left to pay, what the
 // private loan cost (its points and every week's interest), what the investor paid against the agent's number finished,
-// and that you lost all you started with and more.
+// and that you lost all you started with and more; the rows say what the investor paid for each part of the work.
 test('running out of cash says when, what was left and what the private loan cost; ending below zero says how short', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.house.hood === 'maple') || G.listings[0];
@@ -1253,7 +1253,7 @@ test('running out of cash says when, what was left and what the private loan cos
   const cost = 0.03 * borrowed.amount + borrowed.amount * 0.15 / 52 * (ticks - borrowed.at);
   assert.ok(Math.abs(L.privCost - cost) < 0.01, `the private loan cost ${L.privCost}, not ${cost}`);
   assert.ok(adds(s) && !s.lines.some(l => /private/i.test(l.label)), 'the private loan\'s cost is only for the lesson; its points and interest are in their lines');
-  assert.match(s.lessons[0], new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. Finished, the agent put it at about \\$[\\d,]+\\.$`));
+  assert.match(s.lessons[0], new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. Finished, the agent put it at about \\$[\\d,]+\\. \\$[\\d,]+ of the work was half done when you sold, and an investor pays nothing for half a job\\.$`));
   const e = d.estimate, c = d.crisis;
   assert.equal(s.lessons[1], `You ran out of cash in week ${c.into} of the job, with ${S.money(c.left)} of work still to pay for. You'd planned ${S.money(M.round(e.cost, 100))} of work: ${S.money(M.round(c.holdback, 100))} from the lender and ${S.money(M.round(e.cost - c.holdback, 100))} from your ${S.money(M.round(e.cash, 100))} in cash. The private loan cost ${S.money(M.round(cost, 10))} in points and interest.`);
   // What it tied up is your cash, not the debt; and below zero at the end, the verdict says how far.
@@ -1262,6 +1262,17 @@ test('running out of cash says when, what was left and what the private loan cos
   const head = sum => V.ledger(G, {}, sum, false)[0][1];
   assert.ok(head(s).includes(`Sold as-is. You lost the ${S.money(s.invested, { short: true })} you started with and came out ${S.money(-s.endCash, { short: true })} short.`), head(s));
   assert.ok(head({ ...s, endCash: 4000 }).includes('of your cash it tied up') && !head({ ...s, endCash: undefined }).includes('came out'));
+  // The rows: what the investor paid for each part, none for work that cost nothing, and half-done work marked.
+  assert.equal(s.worthBy, 'investor');
+  const inv = lv => M.investorPrice(d.house, lv, G.market, 0.72);
+  for (const p of s.perArea) {
+    assert.ok(p.spent >= 1, `${p.area}: a row for work that cost nothing`);
+    assert.equal(p.added, Math.round(inv(d.levels) - inv({ ...d.levels, [p.area]: d.startLevels[p.area] })), p.area);
+    assert.equal(!!p.half, d.tasks.some(t => t.area === p.area && !t.complete), p.area);
+  }
+  assert.ok(s.perArea.some(p => p.half) && s.perArea.some(p => !p.half));
+  const html = V.ledger(G, {}, s, false).map(p => p[1]).join('');
+  assert.ok(html.includes('against what the investor paid for it. Investors pay for finished work, not started work.') && html.includes('<p class="w-note">Half done</p>'));
 });
 
 // The best offer you let go is named when the house sold for clearly less, later; an offer you accepted whose buyer
@@ -1309,4 +1320,43 @@ test('an offer you turned down that beat the sale is named; one you accepted tha
     fell++;
   }
   assert.ok(declined >= 3 && countered >= 2 && fell >= 3, `only ${declined} declined, ${countered} countered, ${fell} fell through`);
+});
+
+// A furnace repair that a cracked heat exchanger turned into a replacement: the row for heating counts the replacement,
+// says how it came about, and isn't called waste. A failing system put right counts the credit a buyer would have asked.
+test('work a problem forced on its area counts in that area\'s row, and a failing system put right counts the credit it saved', () => {
+  const G = S.newGame(1);
+  const l = G.listings.find(x => x.house.levels.hvac === 2 && S.offerTerms(G, x, M.round(x.asking * 1.1, 500), 'hard', 'none').ok);
+  const plan = M.bestPlan(l.house, l.house.levels, G.market);
+  plan.hvac = 1;
+  for (const a of AREA_IDS) if (plan[a] && !M.tierUseful(l.house.levels, a, plan[a])) plan[a] = 0;
+  l.draft = { plan, contractor: 'gc' };
+  S.makeOffer(G, l.id, M.round(l.asking * 1.1, 500), 'hard', 'none');
+  G.deal.issues = { hx: { state: 'known', preBuy: true } };
+  S.startWork(G);
+  const s = sell(G), d = G.deal;
+  const row = s.perArea.find(p => p.area === 'hvac'), fix = d.ledger.surprises.find(x => x.iid === 'hx');
+  assert.equal(fix.forced, fix.amount - M.issueCost(d.house, 'hx'));
+  assert.ok(fix.forced > 5000, 'the replacement should be most of the fix');
+  assert.equal(row.spent, Math.round(d.ledger.reno.hvac + fix.forced));
+  assert.deepEqual([row.label, row.forcedBy], ['Repair, then Replace', 'hx']);
+  assert.ok(row.added < row.spent && !s.lessons.some(t => /furnace that worked/.test(t)));
+  const rowHtml = V.ledger(G, {}, s, false).map(p => p[1]).join('');
+  assert.ok(rowHtml.includes('<small>Repair, then Replace</small>') && rowHtml.includes('<p class="w-note">because of the cracked heat exchanger</p>'), rowHtml);
+  assert.ok(adds(s));
+  // Failing systems put right, across the careers: the credit saved is in what the row added, and said under it.
+  let saved = 0;
+  for (const { d: x } of closings()) {
+    for (const p of x.summary.perArea.filter(q => q.saved)) {
+      const a = p.area, start = x.startLevels[a];
+      assert.ok(x.ledger.how === 'sold' && start <= 1 && x.levels[a] >= 2, `${x.house.address} ${a}`);
+      assert.equal(p.saved, M.round(0.8 * M.tierCost(x.house, a, 2, start), 100));
+      saved++;
+    }
+  }
+  assert.ok(saved > 10, `only ${saved} rows with a credit saved`);
+  const one = closings().find(x => x.d.summary.perArea.some(p => p.saved)).d.summary;
+  const html = V.ledger(G, {}, one, false).map(p => p[1]).join('');
+  const p = one.perArea.find(q => q.saved);
+  assert.ok(html.includes(', or saved at the buyer\'s inspection.') && html.includes(`<p class="w-note">incl. ${S.money(p.saved)} a buyer would have asked off</p>`));
 });

@@ -361,6 +361,7 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .spent { background: var(--l1); }
 .added { background: var(--l4); }
 .w-row em { font-style: normal; text-align: right; font-weight: 700; }
+.w-row .w-note { grid-column: 1 / -1; margin: -4px 0 0; color: var(--muted); font-size: .72rem; }
 .legend { display: flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--muted); margin: 8px 0 0; }
 .legend i { width: 18px; display: inline-block; margin-left: 8px; }
 .lessons { padding-left: 20px; margin: 0; }

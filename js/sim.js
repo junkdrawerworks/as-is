@@ -540,8 +540,8 @@ export function resolve(G, choice) {
     switch (p.kind) {
       case 'issue': {
         const is = ISSUES[p.iid], s = d.issues[p.iid];
-        // Each fix is kept as known (in the report before you bought) or found, for the ledger.
-        const entry = { label: is.name, amount: p.cost, kind: s.preBuy ? 'known' : 'found', iid: p.iid };
+        // Each fix is kept as known (in the report before you bought) or found, with the work it forced on its area.
+        const entry = { label: is.name, amount: p.cost, kind: s.preBuy ? 'known' : 'found', iid: p.iid, forced: Math.max(0, p.cost - issueCost(h, p.iid)) };
         if (choice === 'fix' && d.phase !== 'reno') {
           s.state = 'fixed';
           if (is.needs) d.levels[is.area] = Math.max(d.levels[is.area], TIER_TARGET[is.needs]);
@@ -1192,21 +1192,62 @@ function summarize(G, d) {
   const lessons = [];
   const say = (kind, v, text) => lessons.push({ kind, v, text });
   const m = G.market;
+  const whole = L.how === 'wholesale';
   const val = lv => value(h, lv, m, { hidden: false });
-  const final = d.levels, base = val(final);
+  // On a sale to an investor, the work is worth what the investor paid for it, and half-done work earns nothing.
+  const worth = whole ? lv => investorPrice(h, lv, m, 0.72) : val;
+  const final = d.levels, base = worth(final);
+
+  // The work a problem forced on its area (knob-and-tube means a rewire), counted with that area's work: as much of it
+  // as was paid (all of a fix made with no job under way; on the job, the share of the task's extras paid so far).
+  const forced = {};
+  for (const x of L.surprises) {
+    const iid = issueOf(x), is = ISSUES[iid];
+    if (!is?.needs || !(x.amount > 0) || !['known', 'found'].includes(surpriseKind(d, x))) continue;
+    const f = x.forced ?? Math.max(0, x.amount - issueCost(h, iid));
+    if (f < 1) continue;
+    const t = d.tasks.find(y => y.area === is.area);
+    const paid = t && t.extra > 0 ? Math.min(1, (t.extraSpent || 0) / t.extra) : 1;
+    forced[is.area] = { cost: (forced[is.area]?.cost || 0) + f * paid, needs: is.needs, iid };
+  }
   const perArea = [];
   for (const a of AREA_IDS) {
-    const t = d.tasks.find(x => x.area === a && x.tier && !x.fix);
-    const spent = L.reno[a] || 0;
-    const added = base - val({ ...final, [a]: d.startLevels[a] });
-    if (t || spent) perArea.push({ area: a, tier: t ? t.tier : 0, spent: Math.round(spent), added: Math.round(added) });
+    const t = d.tasks.find(x => x.area === a && x.tier && !x.fix), fw = forced[a];
+    const spent = (L.reno[a] || 0) + (fw ? fw.cost : 0);
+    if (whole ? spent < 1 : !(t || spent)) continue;
+    const start = d.startLevels[a];
+    let added = base - worth({ ...final, [a]: start });
+    const row = { area: a, tier: t ? t.tier : fw ? fw.needs : 0, spent: Math.round(spent) };
+    if (fw) {
+      const planned = d.plan[a] && tierUseful(d.startLevels, a, d.plan[a]) ? d.plan[a] : 0;
+      row.label = `${planned ? `${tierName(a, planned)}, then ` : ''}${tierName(a, fw.needs)}`;
+      row.forcedBy = fw.iid;
+    }
+    // A failing system put right also saved the credit a buyer's inspector would have asked for it.
+    if (L.how === 'sold' && isSystem(a) && start <= 1 && final[a] >= 2) { row.saved = round(0.8 * tierCost(h, a, 2, start), 100); added += row.saved; }
+    if (whole && d.tasks.some(x => x.area === a && !x.complete)) row.half = true;
+    row.added = Math.round(added);
+    perArea.push(row);
   }
-  if (L.how !== 'wholesale') {
+
+  if (!whole) {
     // Over-improving: the work cost more than buyers here paid for it.
     for (const pa of perArea) {
       if (pa.spent - pa.added > 5000 && pa.spent > 1.3 * pa.added && !isSystem(pa.area)) {
         lessons.push({ v: pa.spent - pa.added, text: `Over-improved the ${AREAS[pa.area].name.toLowerCase()}: it cost ${money(pa.spent)} and added about ${money(Math.max(0, pa.added))}. ${hood.name} buyers expect ${levelName(pa.area, Math.round(hood.expect)).toLowerCase()}, not ${levelName(pa.area, TIER_TARGET[pa.tier]).toLowerCase()}.` });
       }
+    }
+    // Replacing a system that worked: buyers barely pay for what they can't see. Not when a problem forced it.
+    const waste = perArea.filter(p => isSystem(p.area) && d.startLevels[p.area] >= 2 && !forced[p.area] && p.tier && p.spent - p.added > 5000).sort((a, b) => (b.spent - b.added) - (a.spent - a.added))[0];
+    if (waste) {
+      const did = {
+        roof: ['Patched a roof with years left in it', 'Replaced a roof with years left in it', 'Put a metal roof on a house whose roof had years left'],
+        hvac: ['Overhauled a furnace that worked', 'Replaced a furnace that worked', 'Put in a heat pump where the furnace worked'],
+        electric: ['Updated wiring that worked', 'Rewired a house whose wiring worked', 'Rewired a house whose wiring worked, top of the line'],
+        plumbing: ['Redid plumbing that worked', 'Repiped a house whose pipes worked', 'Repiped a house whose pipes worked, top of the line'],
+        foundation: ['Sealed a foundation that was dry enough', 'Waterproofed a basement that was dry enough', 'Waterproofed and finished a basement that was dry enough'],
+      }[waste.area][waste.tier - 1];
+      say('system', waste.spent - waste.added, `${did}: it cost ${money(waste.spent)} and added about ${money(Math.max(0, waste.added))}. Buyers don't pay for systems they can't see.`);
     }
     // Leaving money on the table.
     for (const a of FINISHES) {
@@ -1282,18 +1323,21 @@ function summarize(G, d) {
   // Running out of cash.
   const cash = cashLesson(d);
   if (cash) say('cash', cash.v, cash.text);
-  if (L.how === 'wholesale') {
+  if (whole) {
+    // Work started and not finished: an investor pays nothing for half a job.
+    const half = perArea.filter(p => p.half).reduce((s, p) => s + p.spent, 0);
+    const halfText = half > 5000 ? ` ${money(round(half, 100))} of the work was half done when you sold, and an investor pays nothing for half a job.` : '';
     // A forced sale says what it was forced from: what the agent would have put it at, finished.
     const forcedSale = d.forcedSale ?? d.log.some(x => /^Out of cash\. Selling as-is/.test(x.text));
     if (forcedSale) {
       const plan = { ...d.plan };
       for (const t of d.tasks) plan[t.area] = Math.max(plan[t.area] || 0, t.tier);
       const finished = round(val(levelsAfter(d.levels, plan)), 1000), done = d.tasks.every(t => t.complete);
-      say('asis', 1e9, `Out of cash, you sold to an investor for ${money(L.sale)}. ${done ? 'The agent put it at' : 'Finished, the agent put it at'} about ${money(finished)}.`);
+      say('asis', 1e9, `Out of cash, you sold to an investor for ${money(L.sale)}. ${done ? 'The agent put it at' : 'Finished, the agent put it at'} about ${money(finished)}.${halfText}`);
     } else {
       // Skipping the work also counts as done (workDone is set), but then there was no work to speak of.
-      say('asis', 1e9, d.workDone && d.tasks.length ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
-        : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.`);
+      say('asis', 1e9, (d.workDone && d.tasks.length ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
+        : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.`) + halfText);
     }
   }
   if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.` });
@@ -1302,7 +1346,7 @@ function summarize(G, d) {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
     startLevels: d.startLevels, levels: d.levels, how: L.how,
     bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
-    weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea,
+    weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea, ...(whole ? { worthBy: 'investor' } : {}),
     lessons: lessons.slice(0, 4).map(l => l.text),
     verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',
   };

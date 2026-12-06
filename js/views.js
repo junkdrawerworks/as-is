@@ -757,11 +757,17 @@ export function ledger(G, ui, sum, fresh) {
   out.push(['lines', `<div class="page"><h3 class="h">Where the money went</h3><ul class="ledger">${lines}<li class="total"><div><span>${sum.profit >= 0 ? 'Profit' : 'Loss'}</span><b class="${tone}">${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b></div></li></ul></div>`]);
   if (sum.perArea.length) {
     const max = Math.max(...sum.perArea.map(p => Math.max(p.spent, p.added, 1)));
-    out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">What each part of the job cost, against what it added in the agent's estimate.</p>
-      <div class="worth">${sum.perArea.map(p => `<div class="w-row"><span>${AREAS[p.area].name}<small>${p.tier ? tierName(p.area, p.tier) : 'Required fix'}</small></span>
+    // On a sale to an investor the rows say what the investor paid for the work; otherwise what it added in the agent's
+    // estimate, or saved at the buyer's inspection (a failing system put right). Older ledgers keep the agent's caption.
+    const investor = sum.worthBy === 'investor';
+    const caption = investor ? 'What each part of the work cost, against what the investor paid for it. Investors pay for finished work, not started work.'
+      : `What each part of the job cost, against what it added in the agent's estimate${sum.perArea.some(p => p.saved) ? ', or saved at the buyer\'s inspection' : ''}.`;
+    const note = p => [p.half && 'Half done', ISSUES[p.forcedBy] && `because of the ${ISSUES[p.forcedBy].name.toLowerCase()}`, p.saved && `incl. ${$(p.saved)} a buyer would have asked off`].filter(Boolean).join(' · ');
+    out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">${caption}</p>
+      <div class="worth">${sum.perArea.map(p => `<div class="w-row"><span>${AREAS[p.area].name}<small>${esc(p.label || (p.tier ? tierName(p.area, p.tier) : 'Required fix'))}</small></span>
         <div class="bars"><i class="spent" style="width:${(100 * p.spent / max).toFixed(1)}%"></i><i class="added" style="width:${(100 * Math.max(0, p.added) / max).toFixed(1)}%"></i></div>
-        <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${thousands(p.added - p.spent)}</em></div>`).join('')}
-      <p class="legend"><i class="spent"></i>Cost <i class="added"></i>Added to the price</p></div></div>`]);
+        <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${thousands(p.added - p.spent)}</em>${note(p) ? `<p class="w-note">${note(p)}</p>` : ''}</div>`).join('')}
+      <p class="legend"><i class="spent"></i>Cost <i class="added"></i>${investor ? 'What the investor paid for it' : 'Added to the price'}</p></div></div>`]);
   }
   if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
   out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
