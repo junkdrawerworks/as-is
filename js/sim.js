@@ -151,8 +151,9 @@ function accept(G, l, amount, financing, inspection, rng) {
   pay(G, d, fee, 'inspection');
   note(d, G.week, `Offer accepted at ${money(amount)}.`, 'good');
   if (inspection === 'none') { proceed(G, d, rng); return { status: 'accepted', text: `Accepted at ${money(amount)}. Closing in ${closeWeeks(d)} weeks.` }; }
-  // The inspection takes a week.
-  G.week++;
+  // The inspection takes a week, on the clock like any other (the month can turn). Nothing is owed on the house yet,
+  // and the offer left cash for the fee, so the week costs nothing and can't run you short.
+  tick(G, rng);
   const found = [];
   for (const iid of h.issues) {
     const is = ISSUES[iid];

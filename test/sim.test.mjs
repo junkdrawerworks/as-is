@@ -272,3 +272,20 @@ test('a private loan taken while the house is rented out costs its interest', ()
   assert.ok(Math.abs(B.deal.ledger.rentCosts - A.deal.ledger.rentCosts - weekly) < 0.01, 'a week of the private loan cost nothing');
   assert.ok(Math.abs(S.weeklyBurn(B) - S.weeklyBurn(A) - weekly) <= 1, 'the weekly figure leaves the private loan out');
 });
+
+test('the week of the inspection runs on the clock: the market still moves that month', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 40 && checked < 10; seed++) {
+    const G = S.newGame(seed);
+    for (let i = 0; i < 3; i++) S.tick(G);
+    const l = G.listings.find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'general').ok);
+    if (!l) continue;
+    const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
+    if (r.status !== 'accepted') continue;
+    checked++;
+    assert.equal(G.week, 4);
+    assert.ok(G.market.history.some(x => x.w === 4), 'the month turned during the inspection with no market step');
+    assert.ok(G.history.some(x => x.w === 4), 'no point on the cash chart for the inspection week');
+  }
+  assert.ok(checked >= 5, `only ${checked} inspected offers`);
+});
