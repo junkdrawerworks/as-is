@@ -382,6 +382,42 @@ for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}']
   await c.close();
 }
 
+// Two tabs on one run (or the installed app beside a browser tab): a month waited in one shows in the other without a
+// reload, and a tap in a tab that missed it (asleep in the background) takes up the other's run instead of writing
+// its old one over it.
+{
+  const c = await browser.newContext(phone);
+  const a = await c.newPage(), b = await c.newPage();
+  const errors = [];
+  for (const p of [a, b]) p.on('pageerror', e => errors.push(e.message));
+  await a.goto(base);
+  await a.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.ui.screen = 'town'; A.commit(); }, SEED);
+  await b.goto(base);
+  assert.ok((await b.$$('.card')).length >= 5, 'the second tab did not open the run');
+  const weekOf = p => p.evaluate(() => window.__asis.G.week);
+  const savedWeek = () => a.evaluate(() => JSON.parse(localStorage.getItem('as-is.v1')).week);
+  await a.tap('[data-act="wait"]');
+  const month = await weekOf(a);
+  assert.ok(month > 0, 'Wait a month did not move the first tab on');
+  await until(async () => await weekOf(b) === month, 3000, 'the second tab did not show the month the first one waited');
+  assert.equal(await b.$eval('#toast', t => t.textContent), 'This run moved on in another tab. Here\'s where it stands.');
+  assert.ok(await b.isVisible(`.when >> text=${await a.$eval('.when', e => e.textContent)}`), 'the second tab\'s screen still shows the old month');
+  // The run moves on two more months without the second tab hearing about it (a page isn't told about its own writes,
+  // so the second tab writes the later save itself, the way a sleeping tab would miss another's).
+  const laterSave = await a.evaluate(() => { const A = window.__asis, g = A.S.loadSave(JSON.stringify(A.G)); A.S.waitMonth(g); A.S.waitMonth(g); return JSON.stringify(g); });
+  await b.evaluate(t => localStorage.setItem('as-is.v1', t), laterSave);
+  const later = JSON.parse(laterSave).week;
+  await b.waitForTimeout(300);
+  assert.equal(await weekOf(b), month, 'the second tab heard about the month after all (the check below would prove nothing)');
+  await until(async () => await weekOf(a) === later, 3000, 'the first tab did not take up the later month');
+  await b.tap('[data-act="wait"]');
+  assert.equal(await savedWeek(), later, 'a tap in a tab that was behind wrote its old run over the other tab\'s');
+  assert.equal(await weekOf(b), later, 'the tab that was behind did not take up the run as it stands');
+  assert.equal(await b.$eval('#toast', t => t.textContent), 'This run moved on in another tab. Here\'s where it stands.');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
 await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });

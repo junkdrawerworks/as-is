@@ -168,13 +168,47 @@ function draw() {
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
 
+// Saving checks first that the save is still the one this page last read or wrote. Another tab (or the installed app
+// beside a browser tab) may have moved the run on: then this page takes that run up instead of writing over it, and
+// what it was about to save is dropped. Returns false when it did that.
 function save() {
-  if (!G) return;
+  if (!G) return true;
   const text = JSON.stringify(G);
+  if (caughtUp(text)) return false;
   committed = text;
   if (store.put(KEY, text)) lastText = text;
+  return true;
 }
-function commit() { save(); render(); }
+function commit() { const saved = save(); render(); return saved; }
+
+const MOVED = 'This run moved on in another tab. Here\'s where it stands.';
+function caughtUp(text) {
+  const now = store.raw(KEY);
+  if (!now || now === lastText || now === text) return false;
+  const other = S.loadSave(now);
+  // A save this version can't read (a newer version, in another tab) is kept like any other before it's written over.
+  if (!other) { if (!store.raw(UNREADABLE)) store.put(UNREADABLE, now); return false; }
+  adopt(other, now);
+  return true;
+}
+// Take up the run as another tab left it: the clock stops, open sheets and half-made choices go, and the screen is
+// that run's house or the listings (the title, help and the record stay where they are).
+function adopt(next, text) {
+  if (timer) { clearInterval(timer); timer = 0; }
+  ui.running = false;
+  G = next; lastText = committed = text;
+  Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, listPrice: null });
+  if (!['title', 'help', 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
+  render();
+  toast(MOVED);
+}
+window.addEventListener('storage', e => {
+  if (e.key === KEY) {
+    if (!e.newValue || e.newValue === lastText) return;
+    const next = S.loadSave(e.newValue);
+    if (next) adopt(next, e.newValue);
+  } else if (e.key === RUNS && ui.screen === 'title') render();
+});
 
 // An action (or a week on the clock) that throws partway could leave the run half-changed: it goes back to the run as
 // last saved, so nothing half-done is kept.
@@ -232,8 +266,7 @@ function run() {
     const said = week();
     const d = G.deal;
     if (said || !d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
-    commit();
-    if (said) toast(said);
+    if (commit() && said) toast(said);
   };
   tickOnce();
   if (ui.running) timer = setInterval(() => guarded(tickOnce), matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
@@ -241,6 +274,8 @@ function run() {
 
 // ---------- Runs ----------
 function newRun() {
+  // A run another tab has moved on is taken up, not ended from an old copy of it.
+  if (caughtUp()) return;
   if (G && !G.over && !G.won && G.flips.length + (G.deal ? 1 : 0) > 0) recordRun('quit');
   G = S.newGame();
   Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
@@ -318,7 +353,7 @@ const actions = {
   'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
   'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
   start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
-  step: () => { stop(); if (S.canTick(G)) { const said = week(); commit(); if (said) toast(said); } },
+  step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said) toast(said); } },
   run: () => run(),
   pause: () => stop(),
   resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },
