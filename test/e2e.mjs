@@ -597,6 +597,51 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// A choice whose outcome is only a note says it: a counter the buyer walks away from leaves the listed screen as it
+// was, so the toast tells you. A buyer who turns down half the credit brings back the same sheet without that choice,
+// and it says they turned it down. (From the saved listing, with the dice set so each goes that way.)
+{
+  const { c, p, errors } = await fresh({ 'as-is.v1': listedSave });
+  // Plays the saved run on a copy with the generator at r: offers taken until stop(G) says so, anything else answered.
+  const search = (want) => p.evaluate(kind => {
+    const A = window.__asis, S = A.S, base = JSON.stringify(A.G);
+    for (let r = 1; r < 400; r++) {
+      const G = JSON.parse(base);
+      G.rng = r;
+      for (let i = 0; i < 60 && G.deal && ['listed', 'contract'].includes(G.deal.phase); i++) {
+        const q = G.deal.pending;
+        const t = q && JSON.parse(JSON.stringify(G));
+        if (kind === 'counter' && q?.kind === 'offer' && q.amount < G.deal.sale.price) {
+          S.resolve(t, 'list');
+          if (!t.deal.pending && /^The buyer walked away from the counter\.$/.test(t.deal.log[t.deal.log.length - 1].text)) { A.G = G; A.ui.screen = 'deal'; A.commit(); return q.amount; }
+          break;
+        }
+        if (kind === 'half' && q?.kind === 'buyerInspection') {
+          S.resolve(t, 'half');
+          if (t.deal.pending?.halfTried) { A.G = G; A.ui.screen = 'deal'; A.commit(); return q.amount; }
+          break;
+        }
+        if (q) { S.resolve(G, { offer: 'accept', final: 'accept', issue: 'leave' }[q.kind] || 'ok'); continue; }
+        S.tick(G);
+      }
+    }
+    return null;
+  }, want);
+  assert.ok(await search('counter'), 'no offer found whose buyer walks from a counter');
+  await p.tap('.sheet [data-act="resolve"][data-c="list"]');
+  assert.ok(await p.$eval('#layer', l => l.hidden), 'a sheet stayed up after the buyer walked');
+  assert.equal(await p.$eval('#toast', t => (t.hidden ? '' : t.textContent)), 'The buyer walked away from the counter.', 'the buyer walked away without a word');
+  await p.evaluate(text => { const A = window.__asis; A.G = A.S.loadSave(text); A.commit(); }, listedSave);
+  const asked = await search('half');
+  assert.ok(asked, 'no buyer\'s inspection found that turns down half');
+  const dollars = n => `$${n.toLocaleString('en-US')}`;
+  await p.tap('.sheet [data-act="resolve"][data-c="half"]');
+  assert.ok(await p.isVisible(`.sheet .warn >> text=They turned down ${dollars(Math.round(asked / 200) * 100)}. They want the full ${dollars(asked)}.`), 'the sheet came back without saying the buyer turned down half');
+  assert.ok(!await p.$('.sheet [data-c="half"]'), 'the sheet still offers half');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Looking at a room on a listing, or opening its plan without choosing anything, makes no plan: no 'Your plan: $0 of
 // work' on its card. Choosing a tier does.
 {

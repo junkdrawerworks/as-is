@@ -757,7 +757,9 @@ export function decision(G, ui) {
       break;
     }
     case 'buyerInspection': head = 'The buyer\'s inspection';
-      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`;
+      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`
+        // Offered half and turned down: the sheet comes back without that choice, and says why.
+        + (p.halfTried ? `<p class="warn">They turned down ${$(round(p.amount / 2, 100))}. They want the full ${$(p.amount)}.</p>` : '');
       {
         const k = d.contract, left = Math.max(0, k.close - G.week), at = c => S.flipNetAt(G, k.price, c, left);
         opts = opt('refuse', 'Refuse', `they may walk · ${gain(at(0))} if they let it go`) + (p.halfTried ? '' : opt('half', `Offer ${$(round(p.amount / 2, 100))}`, `half · ${gain(at(round(p.amount / 2, 100)))} if they take it`))

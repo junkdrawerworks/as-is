@@ -396,7 +396,16 @@ const actions = {
   step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said.text) toast(said.text); } },
   run: () => run(),
   pause: () => stop(),
-  resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },
+  // A choice whose outcome is only a note (the buyer walked away from the counter, took half the credit, let it go; the
+  // private lender paid out) says it, unless another sheet comes up to say what happened. The work-done card and the
+  // news card are what happened.
+  resolve: el => {
+    const d = G.deal, kind = d?.pending?.kind, last = d?.log[d.log.length - 1];
+    S.resolve(G, el.dataset.c);
+    if (G.deal?.phase === 'ready') { ui.listPrice = null; }
+    const said = d && G.deal === d && d.phase !== 'closed' && !d.pending && !['done', 'news'].includes(kind) ? d.log.slice(d.log.lastIndexOf(last) + 1).pop() : null;
+    if (commit() && said) toast(said.text);
+  },
   lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.open.price = true; render(); },
   'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.open.price = true; render(); },
   list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
