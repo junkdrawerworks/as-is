@@ -66,7 +66,7 @@ export function title(G, ui, runs) {
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
-    ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><span>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</span><span>${plural(r.flips, 'flip')}</span><span>${(r.weeks / 52).toFixed(1)} yrs</span><span>${$(r.cash, { short: true })}</span></li>`).join('')}</ul>` : ''}
+    ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><b>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${(r.weeks / 52).toFixed(1)} yrs · ended with ${$(r.cash, { short: true })}</li>`).join('')}</ul>` : ''}
   </div>`]];
 }
 
@@ -137,7 +137,10 @@ export function town(G, ui) {
   out.push(['market', `<div class="market">
     <div><small>Market</small><b>${m.mood}</b></div>
     <div><small>Mortgage rates</small><b>${m.rate.toFixed(2)}%</b></div>
-    <div><small>Prices since you started</small><b class="${m.index >= 1 ? 'up' : 'down'}">${m.index >= 1 ? '+' : '−'}${Math.abs((m.index - 1) * 100).toFixed(1)}%</b></div>
+    <div><small>Prices since you started</small>${(() => {
+      const pct = (m.index - 1) * 100, flat = Math.abs(pct) < 0.05;
+      return `<b class="${flat ? 'muted' : pct > 0 ? 'up' : 'down'}">${flat ? '' : pct > 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%</b>`;
+    })()}</div>
   </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}`]);
   if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
@@ -703,6 +706,8 @@ export function decision(G, ui) {
 }
 
 // ---------- The ledger ----------
+// In thousands, with one decimal under $10K: $0.4K, $9.8K, $22K.
+const thousands = n => { const a = Math.abs(n); return a < 50 ? '$0' : a < 9950 ? `$${(a / 1000).toFixed(1)}K` : `$${Math.round(a / 1000)}K`; };
 export function ledger(G, ui, sum, fresh) {
   if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
   const h = sum.house;
@@ -725,7 +730,7 @@ export function ledger(G, ui, sum, fresh) {
     out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">What each part of the job cost, against what it added in the agent's estimate.</p>
       <div class="worth">${sum.perArea.map(p => `<div class="w-row"><span>${AREAS[p.area].name}<small>${p.tier ? tierName(p.area, p.tier) : 'Required fix'}</small></span>
         <div class="bars"><i class="spent" style="width:${(100 * p.spent / max).toFixed(1)}%"></i><i class="added" style="width:${(100 * Math.max(0, p.added) / max).toFixed(1)}%"></i></div>
-        <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${$(Math.abs(p.added - p.spent), { short: true }).replace('−', '')}</em></div>`).join('')}
+        <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${thousands(p.added - p.spent)}</em></div>`).join('')}
       <p class="legend"><i class="spent"></i>Cost <i class="added"></i>Added to the price</p></div></div>`]);
   }
   if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
@@ -738,27 +743,44 @@ export function record(G) {
   const f = G.flips;
   const won = f.filter(x => x.profit > 2000).length, lost = f.filter(x => x.profit < -2000).length;
   const total = f.reduce((s, x) => s + x.profit, 0);
+  // Inspection fees lost on houses you walked away from belong to no flip. Cash moves only with a house or with them,
+  // so they're what's left of the start plus every flip once the cash (or, with a house open, the cash before it) is
+  // taken away.
+  const before = G.deal ? G.deal.cashStart : G.cash;
+  const fees = round(START_CASH + total - before, 10);
+  const sumUp = fees >= 50 ? `<ul class="sum-up">
+      <li><span>Started with</span><b>${$(START_CASH)}</b></li>
+      <li><span>Net from your flips</span><b>${total >= 0 ? '+' : ''}${$(total)}</b></li>
+      <li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>
+      <li class="total"><span>${G.deal ? 'Cash before the house you own now' : 'Cash now'}</span><b>${$(before)}</b></li>
+    </ul>` : '';
   return [['rec', `<div class="page">
     <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · started with ${$(START_CASH)}</p></div>
     ${chart(G)}
     <div class="stats"><div><small>Made money</small><b>${won}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
+    ${sumUp}
     ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${x.how !== 'sold' ? ` · ${x.how === 'rental' ? 'rented' : 'as-is'}` : ''}</small></span><em class="${x.profit > 2000 ? 'up' : x.profit < -2000 ? 'down' : ''}">${x.profit >= 0 ? '+' : ''}${$(x.profit, { short: true })}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
     <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
   </div>`]];
 }
 
+// Cash over the run. The stored points are every other week; the line ends at today's cash (drawn only, not saved), so
+// a sale just made is on it, and today's date sits under that end.
 function chart(G) {
-  const pts = G.history;
+  const last = G.history[G.history.length - 1];
+  const pts = last && last.w === G.week ? G.history.slice(0, -1).concat({ w: G.week, c: Math.round(G.cash) }) : G.history.concat({ w: G.week, c: Math.round(G.cash) });
   if (pts.length < 2) return '';
-  const W = 340, H = 120, maxW = Math.max(52, pts[pts.length - 1].w), maxC = Math.max(GOAL * 0.25, ...pts.map(p => p.c)), minC = Math.min(0, ...pts.map(p => p.c));
-  const x = w => 4 + (W - 8) * w / maxW, y = c => H - 14 - (H - 24) * (c - minC) / (maxC - minC);
+  const W = 340, H = 132, maxW = Math.max(52, G.week), maxC = Math.max(GOAL * 0.25, ...pts.map(p => p.c)), minC = Math.min(0, ...pts.map(p => p.c));
+  const x = w => 4 + (W - 8) * w / maxW, y = c => H - 20 - (H - 32) * (c - minC) / (maxC - minC);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(p.c).toFixed(1)}`).join(' ');
   const goalY = y(Math.min(maxC, GOAL));
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time">
+  const endX = x(G.week), labelX = Math.max(endX, 110);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time, ${$(START_CASH)} to ${$(G.cash)}">
     <line x1="4" x2="${W - 4}" y1="${y(START_CASH)}" y2="${y(START_CASH)}" class="ref"/>
-    ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/><text x="${W - 6}" y="${goalY - 3}" text-anchor="end">$1M</text>` : ''}
+    ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/><text x="${W - 6}" y="${goalY - 4}" text-anchor="end">$1M</text>` : ''}
     <path d="${line}" class="cash-line"/>
-    <text x="6" y="${H - 2}">${when(0)}</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${when(G.week)}</text>
+    <circle cx="${endX.toFixed(1)}" cy="${y(Math.round(G.cash)).toFixed(1)}" r="3" class="cash-dot"/>
+    <text x="6" y="${H - 4}">${when(0)}</text><text x="${Math.min(W - 6, labelX).toFixed(1)}" y="${H - 4}" text-anchor="end">${when(G.week)}</text>
   </svg>`;
 }
 

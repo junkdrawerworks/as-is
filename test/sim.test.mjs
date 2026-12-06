@@ -869,3 +869,53 @@ test('the 70% rule is worked on the price after the seller\'s credit, and credit
   }
   assert.ok(named >= 3 && net >= 2, `only ${named} credit lessons and ${net} 70% lessons checked`);
 });
+
+test('the record\'s chart ends at today\'s cash, the sale just made included', () => {
+  const G = playRun(7919, { stop: g => g.flips.length >= 1 && !g.deal });
+  const last = G.history[G.history.length - 1];
+  assert.ok(last.w < G.week || last.c !== Math.round(G.cash), 'this run happens to have today stored already');
+  const svg = V.record(G)[0][1];
+  const path = svg.match(/<path d="([^"]+)" class="cash-line"/)[1].trim().split(/[ML]/).filter(Boolean).map(p => p.trim().split(' ').map(Number));
+  const dot = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)"/).slice(1).map(Number);
+  assert.deepEqual(path[path.length - 1], dot, 'the line doesn\'t end at the dot');
+  assert.ok(Math.abs(dot[0] - (4 + 332 * G.week / Math.max(52, G.week))) < 0.1, 'the line doesn\'t end at today');
+  assert.ok(svg.includes(`aria-label="Cash over time, $110,000 to ${S.money(G.cash)}"`));
+  assert.equal(G.history[G.history.length - 1], last, 'drawing the chart changed the save');
+});
+
+test('inspection fees on houses you walked away from get their own line, so the record adds up to the cash', () => {
+  const G = S.newGame(9);
+  for (let i = 0; i < 40 && !G.passed.length; i++) {
+    const l = G.listings.find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'general').ok);
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
+    if (G.deal?.pending?.kind === 'inspection') S.inspectionChoice(G, 'walk');
+  }
+  playRun(0, { game: G, stop: g => g.flips.length >= 1 && !g.deal });
+  const html = V.record(G)[0][1];
+  const total = G.flips.reduce((s, f) => s + f.profit, 0);
+  assert.ok(html.includes('<li><span>Inspection fees on houses you walked away from</span><b>−$450</b></li>'), 'no line for the walk-away fee');
+  assert.ok(Math.abs(110000 + total - 450 - G.cash) < 5, `start ${110000} + net ${total} − 450 is not the cash ${G.cash}`);
+  assert.ok(html.includes(`<li class="total"><span>Cash now</span><b>${S.money(G.cash)}</b></li>`));
+});
+
+test('past runs read as one line each, and money says $1M', () => {
+  const runs = [{ result: 'won', flips: 9, weeks: 260, cash: 1184606 }, { result: 'broke', flips: 1, weeks: 16, cash: 12345 }];
+  const html = V.title(null, {}, runs)[0][1];
+  assert.ok(html.includes('<li><b>Made $1M</b> · 9 flips · 5.0 yrs · ended with $1.18M</li>'), 'the won run');
+  assert.ok(html.includes('<li><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</li>'), 'the broke run');
+  assert.equal(S.money(1000000, { short: true }), '$1M');
+  assert.equal(S.money(1250000, { short: true }), '$1.25M');
+  assert.equal(S.money(1200000, { short: true }), '$1.2M');
+});
+
+test('what the work was worth rounds the same way on every row, and the market reads 0.0% until it moves', () => {
+  const G = playRun(7919, { stop: g => g.deal?.phase === 'closed' });
+  const sum = { ...G.deal.summary, perArea: [{ area: 'kitchen', tier: 1, spent: 10000, added: 32000 }, { area: 'baths', tier: 1, spent: 5000, added: 14840 }, { area: 'hvac', tier: 1, spent: 2500, added: 2100 }] };
+  const html = V.ledger(G, {}, sum, false).map(p => p[1]).join('');
+  for (const t of ['+$22K', '+$9.8K', '−$0.4K']) assert.ok(html.includes(`>${t}</em>`), `no ${t}`);
+  assert.ok(html.includes('against what it added in the agent\'s estimate'));
+  const fresh = S.newGame(3);
+  assert.match(V.town(fresh, {})[0][1], /<b class="muted">0\.0%<\/b>/);
+  fresh.market.index = 1.012;
+  assert.match(V.town(fresh, {})[0][1], /<b class="up">\+1\.2%<\/b>/);
+});

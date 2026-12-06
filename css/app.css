@@ -85,7 +85,8 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .confirm p { margin: 0; font-weight: 600; }
 .confirm .actions { margin: 12px 0 0; }
 .runs { list-style: none; padding: 0; margin: 8px 0; text-align: left; font-size: .9rem; }
-.runs li { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.runs li { padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.runs li b { color: var(--ink); font-weight: 650; }
 .title h3 { margin-top: 26px; text-align: left; }
 .prose p { margin: 0 0 14px; }
 .prose h2 { margin: 6px 0 14px; font-size: 1.6rem; }
@@ -367,7 +368,12 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .chart .cash-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; }
 .chart .ref { stroke: var(--line); stroke-dasharray: 3 3; }
 .chart .goal-line { stroke: var(--up); stroke-dasharray: 4 3; }
-.chart text { font-size: 8px; fill: var(--muted); font-family: var(--body); }
+.chart text { font-size: 11px; fill: var(--muted); font-family: var(--body); }
+.chart .cash-dot { fill: var(--accent); }
+.sum-up { list-style: none; padding: 10px 14px; margin: 10px 0 0; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); font-size: .88rem; }
+.sum-up li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.sum-up li b { white-space: nowrap; font-weight: 650; }
+.sum-up li.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; font-weight: 700; }
 .flips { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 6px; }
 .flips button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; background: var(--card); border-radius: 12px; padding: 10px 12px; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
 .flips span { display: grid; }

@@ -1103,7 +1103,8 @@ function checkBroke(G) {
 function note(d, w, text, tone = 'info') { d.log.push({ w, text, tone }); if (d.log.length > 200) d.log.shift(); }
 export function money(n, opts = {}) {
   const neg = n < 0, a = Math.abs(Math.round(n));
-  const s = opts.short && a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M` : opts.short && a >= 1e4 ? `${Math.round(a / 1000)}K` : a.toLocaleString('en-US');
+  // Short: $19K, $1.18M, and $1M rather than $1.00M.
+  const s = opts.short && a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace(/\.?0+$/, '')}M` : opts.short && a >= 1e4 ? `${Math.round(a / 1000)}K` : a.toLocaleString('en-US');
   return `${neg ? '−' : ''}$${s}`;
 }
 const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
