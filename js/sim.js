@@ -1093,7 +1093,7 @@ export function finishDeal(G) {
   if (d?.phase !== 'closed') return;
   G.flips.push(d.summary);
   G.deal = null;
-  if (G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length };
+  if (G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length, cash: Math.round(G.cash) };
   checkBroke(G);
 }
 
@@ -1125,6 +1125,35 @@ export function loadSave(text) {
   if (!Array.isArray(G.history)) G.history = [{ w: G.week, c: Math.round(G.cash) }];
   return G;
 }
+
+// What a run is worth now: its cash, plus a house it owns at the agent's middle number (or the investor's price, once
+// that sale is agreed) less what's owed on it.
+export function worth(G) {
+  const d = G.deal;
+  if (!d?.owned || d.phase === 'closed') return Math.round(G.cash);
+  const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
+  return Math.round(G.cash + (d.phase === 'wholesale' ? d.wholesalePrice : agentRange(G, d).mid) - owed);
+}
+
+// Past runs: one row per run, found by its seed. The first fields say how it went: for a run that made $1M, the win
+// (when, in how many flips, with what cash), otherwise how it ended. end says where it finished, for a run that kept
+// going after the win or stopped with a house: why it ended (null while a winning run plays on), its weeks, flips and
+// cash, and its worth. Rows saved before end was kept read as they always did. The list keeps the 20 newest runs and
+// the fastest win. Returns the new list, or null when there's nothing new (a run's end is recorded once).
+export function recordRun(runs, G, result, at = 0) {
+  const i = runs.findIndex(r => r.seed === G.seed);
+  const old = runs[i];
+  if (old && (old.end ? old.end.result : old.result !== 'won')) return null;
+  const end = { result: result === 'won' ? null : result, weeks: G.week, flips: G.flips.length, cash: Math.round(G.cash), worth: worth(G) };
+  const row = old ? { ...old, end }
+    : G.won ? { seed: G.seed, result: 'won', weeks: G.won.week, flips: G.won.flips, cash: G.won.cash ?? end.cash, at, end }
+    : { seed: G.seed, result, weeks: G.week, flips: end.flips, cash: end.cash, at, end };
+  const list = [row, ...runs.filter((_, j) => j !== i)];
+  const best = bestRun(list), kept = list.slice(0, 20);
+  return best && !kept.includes(best) ? kept.concat(best) : kept;
+}
+// The fastest run to $1M.
+export const bestRun = runs => runs.filter(r => r.result === 'won' && Number.isFinite(r.weeks)).sort((a, b) => a.weeks - b.weeks || a.flips - b.flips)[0] || null;
 
 // ---------- Bits ----------
 function note(d, w, text, tone = 'info') { d.log.push({ w, text, tone }); if (d.log.length > 200) d.log.shift(); }

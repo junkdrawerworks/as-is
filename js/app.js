@@ -193,7 +193,8 @@ function unsaved() {
   warned = G.seed;
   toast(NO_STORE);
 }
-function commit() { const saved = save(); render(); return saved; }
+// Going broke is recorded here, in one place, however it came about (a sale, walking away after an inspection).
+function commit() { const saved = save(); if (G?.over) recordRun('broke'); render(); return saved; }
 
 const MOVED = 'This run moved on in another tab. Here\'s where it stands.';
 function caughtUp(text) {
@@ -290,7 +291,7 @@ function run() {
 function newRun() {
   // A run another tab has moved on is taken up, not ended from an old copy of it.
   if (caughtUp()) return;
-  if (G && !G.over && !G.won && G.flips.length + (G.deal ? 1 : 0) > 0) recordRun('quit');
+  if (G && !G.over && G.flips.length + (G.deal ? 1 : 0) > 0) recordRun('quit');
   G = S.newGame();
   Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
   commit();
@@ -302,10 +303,8 @@ let memRuns = null;
 function getRuns() { const r = memRuns ?? store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
 function putRuns(list) { memRuns = list; store.set(RUNS, list); }
 function recordRun(result) {
-  const runs = getRuns();
-  if (runs.some(r => r.seed === G.seed && r.result === result)) return;
-  runs.unshift({ seed: G.seed, result, weeks: result === 'won' ? G.won.week : G.week, flips: G.flips.length, cash: Math.round(G.cash), at: Date.now() });
-  putRuns(runs.slice(0, 20));
+  const runs = S.recordRun(getRuns(), G, result, Date.now());
+  if (runs) putRuns(runs);
 }
 
 // ---------- Actions ----------
@@ -323,7 +322,7 @@ const actions = {
   continue: () => go(G.deal ? 'deal' : 'town'),
   new: () => { if (G && !G.over && (G.flips.length || G.deal) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } ui.confirmNew = false; newRun(); },
   'keep-run': () => { ui.confirmNew = false; render(); },
-  'new-now': () => { if (G?.won) recordRun('won'); newRun(); },
+  'new-now': () => newRun(),
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
   back: () => go(G ? (ui.prev && ui.prev !== 'help' && ui.prev !== 'title' ? ui.prev : 'title') : 'title'),
   go: el => { if (el.dataset.to === 'help') ui.prev = ui.screen; go(el.dataset.to); },
@@ -368,7 +367,8 @@ const actions = {
   },
   'take-counter': () => afterOffer(S.takeCounter(G, ui.listing)),
   'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
-  'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
+  // Walking away can end the run: then the end card says so, not a note about the fee.
+  'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text && !G.over) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
   start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
   step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said) toast(said); } },
   run: () => run(),
@@ -382,7 +382,6 @@ const actions = {
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
     S.finishDeal(G);
-    if (G.over) recordRun('broke');
     ui.tab = 'inside'; ui.screen = 'town'; ui.listing = null;
     commit(); window.scrollTo(0, 0);
   },
@@ -408,7 +407,6 @@ document.addEventListener('click', e => {
   if (!a) return;
   e.preventDefault();
   guarded(() => a(el));
-  if (ui.screen === 'deal' && G?.over && !G.deal) recordRun('broke');
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && (ui.area || ui.offer)) { guarded(actions.close); return; }

@@ -460,6 +460,76 @@ const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when t
   await c.close();
 }
 
+// Plays the house you own through to its ledger (buying the cheapest one first, for cash with the inspection waived,
+// if you own none): no work, listed at the agent's number, taking whatever comes.
+const sellIt = p => p.evaluate(() => {
+  const A = window.__asis, { G, S } = A;
+  if (!G.deal) {
+    const l = G.listings.slice().sort((x, y) => x.asking - y.asking).find(x => x.kind !== 'hot');
+    if (S.makeOffer(G, l.id, Math.round(l.asking * 1.15 / 500) * 500, 'cash', 'none').status === 'countered') S.takeCounter(G, l.id);
+  }
+  const answer = { offer: 'accept', final: 'accept', buyerInspection: 'credit', fha: 'fix', appraisal: 'match', issue: 'leave', crisis: 'sell', wholesale: 'sell' };
+  for (let i = 0; i < 500 && G.deal?.phase !== 'closed'; i++) {
+    const d = G.deal;
+    if (d.pending) S.resolve(G, answer[d.pending.kind] || 'ok');
+    else if (d.phase === 'plan') S.startWork(G);
+    else if (d.phase === 'ready') S.listHouse(G, S.agentRange(G, d).mid, false);
+    else S.tick(G);
+  }
+  A.ui.screen = 'deal'; A.commit();
+  return G.deal?.phase;
+});
+const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs') || '[]'));
+
+// Past runs keep the whole career: a run that makes $1M, keeps flipping and is started over later is one row, with
+// the win and where it ended, and the fastest win is shown first.
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.G.cash = 1500000; A.ui.screen = 'town'; A.commit(); }, SEED);
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  await p.tap('.sheet [data-act="keep-going"]');
+  let runs = await runsIn(p);
+  assert.deepEqual(runs.map(r => [r.seed, r.result, r.flips, r.end?.result]), [[SEED, 'won', 1, null]], 'Keep flipping did not record the win');
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  await p.tap('.confirm [data-act="new"]');
+  runs = await runsIn(p);
+  assert.deepEqual(runs.map(r => [r.seed, r.result, r.flips, r.end?.result, r.end?.flips]), [[SEED, 'won', 1, 'quit', 2]], 'Start over after a win did not finish its row');
+  await p.tap('[data-act="title"]');
+  assert.ok(await p.isVisible('.runs >> text=kept going: 2 flips, ended with'), 'past runs don\'t show the flips after the win');
+  assert.ok(await p.isVisible('.best >> text=Best:'), 'no Best line over past runs');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
+// Going broke by walking away after an inspection reaches past runs, and the end card says it, not a note on the fee.
+{
+  const { c, p, errors } = await fresh();
+  const seed = await p.evaluate(() => {
+    const A = window.__asis, S = A.S;
+    for (let s = 1; s < 300; s++) {
+      const G = S.newGame(s);
+      G.flips.push({ address: '1 Test St', hood: 'maple', weeks: 20, profit: -5000, how: 'sold' });
+      G.cash = 21000;
+      const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, x.asking, 'hard', 'full').ok);
+      if (!l) continue;
+      S.makeOffer(G, l.id, l.asking, 'hard', 'full');
+      if (G.deal?.pending?.kind === 'inspection') { A.G = G; A.ui.screen = 'deal'; A.commit(); return s; }
+    }
+    return null;
+  });
+  assert.ok(seed, 'no house found to walk away from');
+  await p.tap('.sheet [data-act="insp-choice"][data-c="walk"]');
+  assert.ok(await p.isVisible('.sheet >> text=Out of the business'), 'walking away into broke showed no end card');
+  assert.ok(!/inspection fee is gone/.test(await p.$eval('#toast', t => (t.hidden ? '' : t.textContent))), 'a note about the fee over the end card');
+  assert.ok((await runsIn(p)).some(r => r.seed === seed && r.result === 'broke'), 'going broke by walking away never reached past runs');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
 await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });

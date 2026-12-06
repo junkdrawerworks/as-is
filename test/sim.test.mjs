@@ -945,6 +945,47 @@ test('past runs read as one line each, and money says $1M', () => {
   assert.equal(S.money(1200000, { short: true }), '$1.2M');
 });
 
+// A run is one row in past runs, found by its seed, however many times it's recorded: the win stays as it was, and
+// where the run ended (after Keep flipping, Start over, or going broke) is added to it. A run that stops with a house
+// is worth its cash plus the house at the agent's number, less what's owed. The fastest win is kept, and shown first.
+test('past runs keep one row per run: the whole career after a win, a house in hand, and the fastest win', () => {
+  const title = runs => V.title(null, {}, runs)[0][1];
+  const G = S.newGame(7);
+  const flip = { address: '1 Test St', hood: 'maple', weeks: 20, profit: 90000, how: 'sold' };
+  G.flips = Array(9).fill(flip); G.week = 250; G.cash = 1178833; G.won = { week: 250, flips: 9, cash: 1178833 };
+  let runs = S.recordRun([], G, 'won', 1);
+  assert.deepEqual(runs, [{ seed: 7, result: 'won', weeks: 250, flips: 9, cash: 1178833, at: 1, end: { result: null, weeks: 250, flips: 9, cash: 1178833, worth: 1178833 } }]);
+  assert.ok(title(runs).includes('<li><b>Made $1M</b> · 9 flips · 4.8 yrs · ended with $1.18M</li>'), 'a win just kept going reads as the win');
+  // Ten more years of Keep flipping, then Start over.
+  G.flips = Array(28).fill(flip); G.week = 770; G.cash = 4863303;
+  runs = S.recordRun(runs, G, 'quit', 2);
+  assert.equal(runs.length, 1, 'a second row for the same run');
+  assert.deepEqual([runs[0].result, runs[0].weeks, runs[0].flips, runs[0].cash, runs[0].at], ['won', 250, 9, 1178833, 1], 'the win changed');
+  assert.deepEqual(runs[0].end, { result: 'quit', weeks: 770, flips: 28, cash: 4863303, worth: 4863303 });
+  assert.equal(S.recordRun(runs, G, 'broke', 3), null, 'a run that ended was recorded again');
+  const html = title(runs);
+  assert.ok(html.includes('<li><b>Made $1M</b> in 4.8 yrs, kept going: 28 flips, ended with $4.86M</li>'), 'the career after the win');
+  assert.ok(html.includes('<p class="best"><b>Best:</b> $1M in 4.8 years, 9 flips</p>'), 'no Best line');
+  // Started over with a house listed: its worth counts the house at the agent's number, less what's owed.
+  const H = boughtAndBuilt(11), d = H.deal;
+  H.flips = Array(4).fill(flip);
+  const owed = d.loan.purchase + d.loan.reno + d.loan.priv, worth = Math.round(H.cash + S.agentRange(H, d).mid - owed);
+  const quit = S.recordRun([], H, 'quit', 4);
+  assert.equal(quit[0].end.worth, worth);
+  assert.ok(title(quit).includes(`<li><b>Started over</b> · 4 flips · ${(H.week / 52).toFixed(1)} yrs · worth ${S.money(worth, { short: true })}</li>`), 'a run started over with a house doesn\'t say what it was worth');
+  // Going broke is recorded once, however many times it's asked.
+  const B = S.newGame(9);
+  B.over = { week: 40, reason: 'broke' }; B.cash = 12000;
+  const broke = S.recordRun([], B, 'broke', 5);
+  assert.equal(broke[0].result, 'broke');
+  assert.equal(S.recordRun(broke, B, 'broke', 6), null);
+  // Twenty newer runs don't push the fastest win off the list.
+  let many = runs;
+  for (let i = 0; i < 25; i++) many = S.recordRun(many, { ...S.newGame(100 + i), flips: [flip] }, 'quit', 10 + i);
+  assert.equal(many.length, 21);
+  assert.equal(many[20].seed, 7, 'the fastest win fell off');
+});
+
 test('what the work was worth rounds the same way on every row, and the market reads 0.0% until it moves', () => {
   const G = playRun(7919, { stop: g => g.deal?.phase === 'closed' });
   const sum = { ...G.deal.summary, perArea: [{ area: 'kitchen', tier: 1, spent: 10000, added: 32000 }, { area: 'baths', tier: 1, spent: 5000, added: 14840 }, { area: 'hvac', tier: 1, spent: 2500, added: 2100 }] };

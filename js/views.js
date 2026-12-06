@@ -53,7 +53,7 @@ export function header(G, ui) {
 export function title(G, ui, runs) {
   const demo = { id: 5, style: 'bungalow', stories: 1, address: '23 Coal Row', colors: { siding: '#9fb3a6', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
   const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
-  const live = G && !G.over;
+  const live = G && !G.over, best = S.bestRun(runs);
   return [['title', `<div class="title">
     <h1>As-Is</h1>
     <p class="tagline">Buy it, fix it, sell it, and see what's left.</p>
@@ -68,8 +68,22 @@ export function title(G, ui, runs) {
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
-    ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><b>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${(r.weeks / 52).toFixed(1)} yrs · ended with ${$(r.cash, { short: true })}</li>`).join('')}</ul>` : ''}
+    ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}</p>` : ''}
+      <ul class="runs">${runs.slice(0, 8).map(r => `<li>${runLine(r)}</li>`).join('')}</ul>` : ''}
   </div>`]];
+}
+
+// One past run. A run that made $1M and kept going says how far it went; one that stopped with a house says what it
+// was worth, the house counted at the agent's number less what was owed.
+function runLine(r) {
+  const short = n => $(n, { short: true }), yrs = w => (w / 52).toFixed(1), e = r.end;
+  const housed = e && Number.isFinite(e.worth) && e.worth !== e.cash;
+  const ended = e?.result === 'broke' ? 'then went broke' : housed ? `worth ${short(e.worth)}` : `ended with ${short(e ? e.cash : r.cash)}`;
+  if (r.result === 'won') {
+    return e && (e.flips > r.flips || e.weeks > r.weeks) ? `<b>Made ${short(GOAL)}</b> in ${yrs(r.weeks)} yrs, kept going: ${plural(e.flips, 'flip')}, ${ended}`
+      : `<b>Made ${short(GOAL)}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ended with ${short(r.cash)}`;
+  }
+  return `<b>${r.result === 'quit' ? 'Started over' : 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ${r.result === 'quit' && housed ? `worth ${short(e.worth)}` : `ended with ${short(r.cash)}`}`;
 }
 
 export function help() {
