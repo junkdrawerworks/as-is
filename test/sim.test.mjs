@@ -235,3 +235,11 @@ test('running short a few weeks before closing does not force a sale to an inves
   }
   assert.ok(checked >= 3, `only ${checked} contracts checked`);
 });
+
+test('asking the investor again the same week gets the same offer', () => {
+  const G = boughtAndBuilt(11);
+  assert.ok(G);
+  const offers = new Set();
+  for (let i = 0; i < 8; i++) { S.offerAsIs(G); offers.add(G.deal.pending.offer); S.resolve(G, 'keep'); }
+  assert.equal(offers.size, 1, `eight asks, ${offers.size} different offers: ${[...offers].join(', ')}`);
+});

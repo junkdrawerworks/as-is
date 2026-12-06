@@ -802,7 +802,12 @@ function closeSale(G, d, price, rng) {
 export function offerAsIs(G) {
   const d = G.deal;
   if (!d || !['plan', 'reno', 'ready', 'listed'].includes(d.phase) || d.pending) return;
-  withRng(G, rng => ask(d, { kind: 'wholesale', offer: round(asIsOffer(G, d) * rng.normal(1, 0.03), 500) }));
+  withRng(G, rng => {
+    // The investor's own read on the house holds for the month: asking again isn't a fresh roll of the dice.
+    const month = Math.floor(G.week / 4);
+    if (d.investor?.month !== month) d.investor = { month, mult: rng.normal(1, 0.03) };
+    ask(d, { kind: 'wholesale', offer: round(asIsOffer(G, d) * d.investor.mult, 500) });
+  });
 }
 
 // ---------- Renting it out instead ----------
