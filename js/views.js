@@ -16,6 +16,13 @@ const chip = (a, lv) => `<span class="lv l${Math.max(0, Math.min(5, Math.round(l
 const styleName = { ranch: 'Ranch', colonial: 'Colonial', bungalow: 'Bungalow', cape: 'Cape Cod' };
 const facts = h => `${h.beds} bd · ${h.baths} ba · ${h.sqft.toLocaleString()} sq ft · ${styleName[h.style]}, ${h.year}`;
 const GROUPS = [['Inside', ['kitchen', 'baths', 'floors', 'paint']], ['Outside', ['curb', 'roof']], ['Systems', ['hvac', 'electric', 'plumbing', 'foundation']]];
+// The work a problem forces, by area and the tier it needs (knob-and-tube needs the electrical replaced: a rewire).
+const FORCES = {
+  hvac: [null, 'heating repairs', 'a new furnace and central air'],
+  electric: [null, 'electrical repairs', 'a rewire with a new panel'],
+  plumbing: [null, 'plumbing repairs', 'replacing the plumbing'],
+  foundation: [null, 'foundation repairs', 'waterproofing and bracing the foundation'],
+};
 const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>',
@@ -314,7 +321,7 @@ export function areaSheet(G, ui) {
     ${art}
     <p class="now"><b>Now:</b> ${chip(a, lv)} ${LOOKS[a][lv]}</p>
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
-    ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}</p>`).join('')}
+    ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}
     ${t ? `<div class="tiers">${tiers}</div>
       <p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>` : ''}
     ${!t && d ? '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>' : ''}
@@ -520,7 +527,11 @@ export function decision(G, ui) {
     case 'inspection': {
       head = 'The inspection report';
       body = p.found.length
-        ? `<p>The inspector found:</p><ul class="items">${p.found.map(f => `<li><span>${esc(f.name)}</span><b>${$(f.cost)}</b></li>`).join('')}</ul><p class="small muted">Inspections never find everything.</p>`
+        ? `<p>The inspector found:</p><ul class="items">${p.found.map(f => {
+          // Some fixes force more work (a rewire, a repipe): say what fixing it would come to with the plan as it stands.
+          const full = S.estimateFix(d, f.iid), is = ISSUES[f.iid];
+          return `<li><span>${esc(f.name)}${full > f.cost ? `<br><span class="small muted">plus ${FORCES[is.area]?.[is.needs] || 'the work it forces'}: about ${$(full)} in all</span>` : ''}</span><b>${$(f.cost)}</b></li>`;
+        }).join('')}</ul><p class="small muted">Inspections never find everything.</p>`
         : '<p>Nothing major turned up. That doesn\'t mean nothing is there.</p>';
       if (p.refused) body += '<p class="warn">The seller won\'t give a credit.</p>';
       opts = `<button class="btn" data-act="insp-choice" data-c="walk"><span>Walk away</span><small>lose the ${$(d.ledger.inspection)} fee</small></button>
@@ -533,7 +544,7 @@ export function decision(G, ui) {
       head = p.known ? `As expected: ${is.name.toLowerCase()}` : `Found: ${is.name.toLowerCase()}`;
       body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ name: is.name }] })}</div><p>${esc(is.text)}</p>`;
       opts = opt('fix', 'Fix it properly', `${$(p.cost)} and more time`, true)
-        + (is.safety ? '' : opt('patch', 'Patch it', `${$(round(Math.max(500, p.cost * 0.3), 100))}; a buyer's inspector may still find it`))
+        + (is.safety ? '' : opt('patch', 'Patch it', `${$(S.patchCost(h, p.iid))}; a buyer's inspector may still find it`))
         + opt('leave', 'Leave it and disclose it', is.safety ? 'FHA buyers can\'t close; others want the full cost' : 'buyers will want a credit');
       break;
     }

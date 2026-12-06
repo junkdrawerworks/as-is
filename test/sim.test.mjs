@@ -383,3 +383,39 @@ test('a problem the inspection found comes up as a decision even when no planned
   }
   assert.ok(none >= 4 && some >= 4, `only ${none} houses with no work and ${some} with other work`);
 });
+
+test('a patch costs what its button says, and the estimate before work starts is what fixing it costs', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 300 && checked < 12; seed++) {
+    const G = S.newGame(seed);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'full').ok);
+    if (!l) continue;
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'full');
+    const forced = G.deal?.pending?.found?.filter(f => ISSUES[f.iid].needs) || [];
+    if (!forced.length) continue;
+    S.inspectionChoice(G, 'proceed');
+    const d = G.deal;
+    const est = Object.fromEntries(forced.map(f => [f.iid, S.estimateFix(d, f.iid)]));
+    S.startWork(G);
+    // The first of them to come up is priced as estimated, whether the crew reaches it or it comes up at once (fixing
+    // one can take care of the work another forces, so only the first is checked).
+    for (let i = 0; i < 300 && ['reno', 'ready'].includes(d.phase) && Object.keys(est).length; i++) {
+      const q = d.pending;
+      if (q?.kind === 'issue' && est[q.iid] != null) {
+        assert.equal(q.cost, est[q.iid], `${q.iid}: estimated ${est[q.iid]}, priced ${q.cost}`);
+        for (const k in est) delete est[k];
+        if (!ISSUES[q.iid].safety) {
+          const before = G.cash, patch = S.patchCost(d.house, q.iid);
+          S.resolve(G, 'patch');
+          assert.ok(Math.abs(before - G.cash - patch) < 1, `${q.iid}: patching charged ${before - G.cash}, not ${patch}`);
+        } else S.resolve(G, 'fix');
+        checked++;
+        continue;
+      }
+      if (q) { S.resolve(G, { crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix', sloppy: 'keep', walkoff: 'gc' }[q.kind] || 'ok'); continue; }
+      if (!S.canTick(G)) break;
+      S.tick(G);
+    }
+  }
+  assert.ok(checked >= 8, `only ${checked} problems checked`);
+});

@@ -449,15 +449,25 @@ function foundIssue(G, d, iid) {
 
 // Fixing an issue: its own cost, plus the work it forces (knob-and-tube means a rewire, whatever you'd planned).
 export function fixCost(d, iid) {
+  const t = d.tasks.find(x => x.area === ISSUES[iid].area);
+  return withForcedWork(d, iid, t ? t.tier : 0, d.workers);
+}
+
+// The same before the work starts, from the plan as it stands: what the decision will ask when it comes up.
+export function estimateFix(d, iid) {
+  const a = ISSUES[iid].area, tier = d.plan[a] || 0;
+  return withForcedWork(d, iid, tier && tierUseful(d.levels, a, tier) ? tier : 0, d.workers || d.contractor);
+}
+
+function withForcedWork(d, iid, have, crew) {
   const is = ISSUES[iid], h = d.house;
   let c = issueCost(h, iid);
-  if (is.needs) {
-    const t = d.tasks.find(x => x.area === is.area);
-    const have = t ? t.tier : 0;
-    if (have < is.needs) c += round((tierCost(h, is.area, is.needs, d.startLevels[is.area]) - (t ? tierCost(h, is.area, have, d.startLevels[is.area]) : 0)) * CONTRACTORS[d.workers].cost, 100);
-  }
+  if (is.needs && have < is.needs) c += round((tierCost(h, is.area, is.needs, d.startLevels[is.area]) - tierCost(h, is.area, have, d.startLevels[is.area])) * CONTRACTORS[crew].cost, 100);
   return c;
 }
+
+// Patching a problem: a third of its own cost, at least $500. It doesn't do the work a proper fix would force.
+export const patchCost = (h, iid) => round(Math.max(500, issueCost(h, iid) * 0.3), 100);
 
 function finishTask(G, d, t, rng) {
   const c = CONTRACTORS[d.workers];
@@ -531,7 +541,7 @@ export function resolve(G, choice) {
           note(d, G.week, `Fixing the ${is.name.toLowerCase()}: ${money(cost)}.`, 'money');
         } else if (choice === 'patch') {
           s.state = 'patched';
-          const cost = round(Math.max(500, issueCost(h, p.iid) * 0.3), 100);
+          const cost = patchCost(h, p.iid);
           pay(G, d, cost, 'event', `Patched: ${is.name.toLowerCase()}`);
           note(d, G.week, `Patched the ${is.name.toLowerCase()} for ${money(cost)}. A good inspector may still find it.`, 'money');
         } else {
