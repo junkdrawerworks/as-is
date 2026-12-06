@@ -665,3 +665,90 @@ test('the plan for a house you own gives the weekly cost the job site will show'
   const html = V.plan(G, { screen: 'deal', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
   assert.ok(html.includes(`The clock is running: ${S.money(S.weeklyBurn(G))} a week to hold it`), 'the plan\'s weekly figure isn\'t the one the job site uses');
 });
+
+test('what a sale would leave you with, worked out the week before it closes, is what the ledger says it made', () => {
+  let checked = 0;
+  for (const style of ['sensible', 'casual']) {
+    for (let seed = 1; seed <= 10; seed++) {
+      let want = null;
+      playRun(seed * 104729, {
+        style, maxWeeks: 260,
+        stop: G => {
+          const d = G.deal, k = d?.contract;
+          // The week before closing, with the inspection, appraisal and loan check behind it: the next week closes.
+          if (d?.phase === 'contract' && !d.pending && k.inspected && k.appraised && (k.type === 'cash' || k.financingChecked) && G.week === k.close - 1) {
+            want = { d, net: S.flipNetAt(G, k.price, 0, 1), ext: d.loan?.ext };
+          }
+          if (d?.phase === 'closed' && want?.d === d) {
+            if (d.loan?.ext === want.ext) {
+              assert.ok(Math.abs(want.net - d.summary.profit) <= 5, `${d.house.address}: worked out ${Math.round(want.net)}, the ledger says ${d.summary.profit}`);
+              checked++;
+            }
+            want = null;
+          }
+          return false;
+        },
+      });
+    }
+  }
+  assert.ok(checked >= 40, `only ${checked} sales checked`);
+});
+
+test('what selling to the investor would leave you with is what it made', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 30 && checked < 8; seed++) {
+    const G = boughtAndBuilt(seed * 37 + 1);
+    if (!G) continue;
+    S.offerAsIs(G);
+    const offer = G.deal.pending.offer, net = S.flipNetAt(G, offer, 0, 2, true);
+    assert.ok(V.sheetHTML(V.decision(G, {})).includes(`${S.money(Math.round(net / 100) * 100).replace('−', '')}`), 'the investor\'s offer doesn\'t show what you\'d make');
+    S.resolve(G, 'sell');
+    for (let i = 0; i < 5 && G.deal.phase !== 'closed'; i++) S.tick(G);
+    assert.equal(G.deal.phase, 'closed');
+    assert.ok(Math.abs(net - G.deal.summary.profit) <= 5, `worked out ${Math.round(net)}, made ${G.deal.summary.profit}`);
+    checked++;
+  }
+  assert.ok(checked >= 5, `only ${checked} checked`);
+});
+
+test('a buyer\'s offer says what each answer would leave you with', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 40 && checked < 5; seed++) {
+    const G = boughtAndBuilt(seed * 41 + 3);
+    if (!G) continue;
+    S.listHouse(G, S.agentRange(G, G.deal).mid + 20000, false);
+    for (let i = 0; i < 60 && !(G.deal.pending?.kind === 'offer'); i++) { if (G.deal.pending) S.resolve(G, 'ok'); else S.tick(G); }
+    const p = G.deal.pending;
+    if (p?.kind !== 'offer' || p.amount >= G.deal.sale.price) continue;
+    const html = V.sheetHTML(V.decision(G, {}));
+    const credits = S.expectedCredits(G.deal), at = price => S.flipNetAt(G, price, credits + p.concession, p.weeks);
+    const said = n => (n >= 0 ? `about +${S.money(Math.round(n / 100) * 100)}` : `a loss of about ${S.money(Math.round(-n / 100) * 100)}`);
+    assert.ok(html.includes(`${said(at(p.amount))} on this flip`), 'Accept doesn\'t say what it would leave you with');
+    assert.ok(html.includes(`${said(at(G.deal.sale.price))} if they take it`), 'the counter doesn\'t say what it would leave you with');
+    if (credits) assert.ok(html.includes(`about ${S.money(credits)} in credits`), 'the expected credits aren\'t named');
+    checked++;
+  }
+  assert.ok(checked >= 3, `only ${checked} offers checked`);
+});
+
+test('the plan for a house you own says what you\'d make, counting what\'s already in', () => {
+  const G = justBought(7);
+  const html = V.plan(G, { screen: 'deal', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
+  const d = G.deal, p = S.projections(G, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
+  const n = S.ownedNet(G, p);
+  assert.ok(html.includes(`<small>${n < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${S.money(Math.round(Math.abs(n) / 1000) * 1000)}</b>`), 'no You\'d make on your own house\'s plan');
+  // Counting what's already in: the same plan, priced before buying at the price paid, comes out within a few
+  // thousand (the buying costs are the same money, counted once either way).
+  const before = S.projections(G, d.house, d.levels, d.plan, d.contractor, d.price, 'hard').profit;
+  assert.ok(Math.abs(n - before) < 0.03 * p.arv, `own plan ${Math.round(n)} against ${Math.round(before)} before buying`);
+});
+
+test('the list price and the new price say what the flip would come to', () => {
+  const G = boughtAndBuilt(11);
+  const d = G.deal, mid = S.agentRange(G, d).mid;
+  const html = V.deal(G, { screen: 'deal', tab: 'inside', open: {} }).map(p => p[1]).join('');
+  const net = S.flipNetAt(G, mid, S.expectedCredits(d), S.sellWeeks(d.house));
+  assert.ok(html.includes(`At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${S.money(Math.round(Math.abs(net) / 500) * 500)}</b> on this flip`), 'the ready screen doesn\'t say what the list price makes');
+  S.listHouse(G, mid, false);
+  assert.ok(V.deal(G, { screen: 'deal', tab: 'inside', open: { price: true }, listPrice: mid - 5000 }).map(p => p[1]).join('').includes('data-live="rp-net">At this price you\'d'), 'the new price doesn\'t say what it makes');
+});

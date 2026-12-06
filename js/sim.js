@@ -823,6 +823,45 @@ function closeSale(G, d, price, rng) {
   void rng;
 }
 
+// ---------- What a sale would leave you with ----------
+// What the flip comes to if the house sells at this price and closes in so many weeks: the price, less commission and
+// closing costs (1% on a sale as-is to an investor), less the credits already agreed and these, less what's owed on
+// the loans and the weeks of holding until then, plus the cash already in or out. Read-only: it changes nothing.
+export function flipNetAt(G, price, credits = 0, weeksToClose = 0, asIs = false) {
+  const d = G.deal;
+  if (!d?.owned) return 0;
+  const k = d.contract;
+  const sell = asIs ? round(price * 0.01, 10) : round(price * COMMISSION, 10) + round(price * SELL_CLOSING, 10);
+  // A sale to an investor out of a contract doesn't pay that buyer's credits (see dropContract).
+  const agreed = d.ledger.credits.filter(c => !(asIs && k && c.k != null && c.k === k.start)).reduce((s, c) => s + c.amount, 0)
+    + (!asIs && k?.concession ? k.concession : 0);
+  const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
+  return price - sell - agreed - credits - owed + G.cash - d.cashStart - weeklyBurn(G) * weeksToClose;
+}
+
+// What a buyer's inspector would ask credits for, from what's known now: failing systems, and problems left and
+// disclosed. The same amounts the buyer's inspection asks.
+export function expectedCredits(d, levels = d.levels) {
+  const h = d.house;
+  let c = 0;
+  for (const a of SYSTEMS) if (levels[a] <= 1) c += round(0.8 * tierCost(h, a, 2, levels[a]), 100);
+  for (const [iid, s] of Object.entries(d.issues)) if (s.state === 'known') c += round(1.1 * issueCost(h, iid), 100);
+  return c;
+}
+
+// About how long a house takes to sell and close here, once it's listed near the agent's number.
+export const sellWeeks = h => Math.round(7 / HOODS[h.hood].heat);
+
+// A house you own, before the work starts: what the plan would leave you with if it sold at the agent's middle
+// number, counting what's already in (the down payment, closing costs, points, the weeks so far). Read-only.
+export function ownedNet(G, p) {
+  const d = G.deal;
+  const holdback = d.loan ? round(Math.min(p.cost, Math.max(0, HM.arvCap * p.arv - d.loan.purchase)), 100) : 0;
+  const perWeek = sumObj(weeklyHolding(d.house, d.price, d.loan ? d.loan.purchase + 0.6 * holdback : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
+  const credits = expectedCredits(d, levelsAfter(d.levels, d.plan));
+  return flipNetAt(G, p.arv, credits + p.cost + round(holdback * HM.points, 10)) - perWeek * p.holdWeeks;
+}
+
 // Sell to an investor as-is, any time before it's under contract.
 export function offerAsIs(G) {
   const d = G.deal;

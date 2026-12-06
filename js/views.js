@@ -301,6 +301,7 @@ function dealProj(G, d, p) {
     <div><small>Could sell for</small><b>${$(p.lo, { short: true })}–${$(p.hi, { short: true })}</b><span>the agent's range</span></div>
     <div><small>Already in</small><b>${$(spentSoFar)}</b><span>cash out so far</span></div>
     <div class="${short ? 'down' : ''}"><small>From your cash</small><b>${$(fromCash)}</b><span>${d.loan ? 'after the lender\'s share' : 'cash deal'}</span></div>
+    ${(() => { const n = S.ownedNet(G, p); return `<div class="wide ${n < 0 ? 'down' : 'up'}"><small>${n < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(n), 1000))}</b><span>if it sells at the agent's middle number, counting what's already in</span></div>`; })()}
   </div>
   ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}
   <p class="small muted">Leave room for surprises: the last owner never opened the walls.</p>`;
@@ -507,6 +508,7 @@ function ready(G, d, ui) {
     <p>The agent says <b>${$(a.lo)} to ${$(a.hi)}</b>, most likely about <b>${$(a.mid)}</b>.</p>
     ${comps(G, d.house.hood)}
     ${priceField(price, a.mid)}
+    ${saleLine(G, d, price, ui.stage)}
     <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</span></label>
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
@@ -516,6 +518,22 @@ function ready(G, d, ui) {
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`;
+}
+
+// What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after
+// the credits a buyer's inspector will want for what's known. It follows the typing (data-live).
+function saleLine(G, d, price, stage) {
+  const weeks = S.sellWeeks(d.house), credits = S.expectedCredits(d);
+  const net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? S.STAGING.upfront + S.STAGING.weekly * weeks : 0);
+  return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip, if it sells and closes in about ${plural(weeks, 'week')}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
+}
+// A choice's result, for the selling decisions: 'about +$1,200', or 'a loss of about $3,400'.
+const gain = n => (n >= 0 ? `about +${$(round(n, 100))}` : `a loss of about ${$(round(-n, 100))}`);
+// The credits a buyer's inspector will want, by name: 'the failing roof and the root-choked sewer line (disclosed)'.
+function creditNames(d) {
+  const names = SYSTEMS.filter(a => d.levels[a] <= 1).map(a => `the ${levelName(a, d.levels[a]).toLowerCase()} ${AREAS[a].name.toLowerCase()}`)
+    .concat(Object.entries(d.issues).filter(([, s]) => s.state === 'known').map(([iid]) => `the ${ISSUES[iid].name.toLowerCase()} (disclosed)`));
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 function priceField(price, mid) {
@@ -541,6 +559,7 @@ function listed(G, d, ui) {
   </div>`],
     ['price', `<div class="page"><details class="alt" data-details="price"${ui.open?.price ? ' open' : ''}><summary>Change the price</summary>
       ${priceField(price, a.mid)}
+      ${saleLine(G, d, price, false)}
       <button class="btn" data-act="reprice" data-live="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
     </details></div>`],
     ['alt', `<div class="page"><details class="alt" data-details="other"${ui.open?.other || ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
@@ -624,28 +643,43 @@ export function decision(G, ui) {
       opts = opt('ok', 'Get it ready to list', '', true); break;
     case 'crisis': head = 'You\'re out of cash';
       body = `<p>The bills don't stop: interest, taxes, the crew. You're ${$(-G.cash)} short.</p>`;
-      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, '15% interest and 3 points', true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, 'an investor closes in two weeks', !p.canBorrow); break;
+      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, '15% interest and 3 points', true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow); break;
     case 'wholesale': head = 'An investor\'s offer';
       body = `<p>An investor will pay <b>${$(p.offer)}</b> for it as it stands, closing in two weeks with no commission.</p><p class="small muted">They'll do their own math, and it includes their profit.</p>`;
-      opts = opt('keep', 'No thanks') + opt('sell', `Sell for ${$(p.offer)}`, '', true); break;
+      opts = opt('keep', 'No thanks') + opt('sell', `Sell for ${$(p.offer)}`, `${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, true); break;
     case 'offer': case 'final': {
       const s = d.sale;
       head = p.kind === 'final' ? 'Their last offer' : `An offer${p.multiple ? ', one of several' : ''}`;
       body = `<div class="offer-card"><b>${$(p.amount)}</b><span>from a ${S.buyerName(p.type)} buyer, closing in ${p.weeks} weeks${p.concession ? `, asking ${$(p.concession)} toward closing costs` : ''}</span></div>
         <p class="small">You're listed at ${$(s.price)}. ${p.type === 'cash' ? 'Cash buyers close fast and don\'t need an appraisal.' : p.type === 'fha' ? 'FHA loans come with a strict appraisal and required repairs.' : 'A conventional loan needs an appraisal.'}</p>`;
       const mid = round((s.price + p.amount) / 2, 500);
-      opts = opt('decline', 'Turn it down') + (p.kind === 'offer' && p.amount < s.price ? opt('list', `Counter at ${$(s.price)}`) + (mid > p.amount && mid < s.price ? opt('mid', `Counter at ${$(mid)}`) : '') : '') + opt('accept', `Accept ${$(p.amount)}`, p.concession ? `nets ${$(p.amount - p.concession)} before costs` : '', true);
+      // What each answer would leave you with if the sale closes, counting the credits their inspector will want for
+      // what's known (a counter keeps the same closing-cost request).
+      const credits = S.expectedCredits(d), at = price => S.flipNetAt(G, price, credits + p.concession, p.weeks);
+      if (credits) body += `<p class="small muted">The figures count about ${$(credits)} in credits for what their inspector will find: ${esc(creditNames(d))}.</p>`;
+      opts = opt('decline', 'Turn it down') + (p.kind === 'offer' && p.amount < s.price ? opt('list', `Counter at ${$(s.price)}`, `${gain(at(s.price))} if they take it`) + (mid > p.amount && mid < s.price ? opt('mid', `Counter at ${$(mid)}`, `${gain(at(mid))} if they take it`) : '') : '')
+        + opt('accept', `Accept ${$(p.amount)}`, `${p.concession ? `they want ${$(p.concession)} toward closing · ` : ''}${gain(at(p.amount))} on this flip`, true);
       break;
     }
     case 'buyerInspection': head = 'The buyer\'s inspection';
       body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`;
-      opts = opt('refuse', 'Refuse', 'they may walk') + (p.halfTried ? '' : opt('half', `Offer ${$(round(p.amount / 2, 100))}`, 'half')) + opt('credit', `Give the ${$(p.amount)} credit`, '', true); break;
+      {
+        const k = d.contract, left = Math.max(0, k.close - G.week), at = c => S.flipNetAt(G, k.price, c, left);
+        opts = opt('refuse', 'Refuse', `they may walk · ${gain(at(0))} if they let it go`) + (p.halfTried ? '' : opt('half', `Offer ${$(round(p.amount / 2, 100))}`, `half · ${gain(at(round(p.amount / 2, 100)))} if they take it`))
+          + opt('credit', `Give the ${$(p.amount)} credit`, `${gain(at(p.amount))} on this flip`, true);
+      }
+      break;
     case 'fha': head = 'Repairs the FHA lender requires';
       body = `<p>The buyer's FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
-      opts = opt('walk', 'Don\'t do them', 'the deal dies') + opt('fix', `Do the repairs: ${$(p.cost)}`, 'pushes closing two weeks', true); break;
+      opts = opt('walk', 'Don\'t do them', 'the deal dies') + opt('fix', `Do the repairs: ${$(p.cost)}`, `pushes closing two weeks · ${gain(S.flipNetAt(G, d.contract.price, p.cost, Math.max(0, d.contract.close - G.week) + 2))} on this flip`, true); break;
     case 'appraisal': head = 'The appraisal came in low';
       body = `<p>The appraiser says <b>${$(p.appraised)}</b>. You're under contract at ${$(p.price)}. The lender won't lend on the gap.</p>`;
-      opts = opt('hold', 'Hold your price', 'they may walk') + opt('split', `Split it: ${$(round((p.price + p.appraised) / 2, 500))}`, 'they may walk') + opt('match', `Drop to ${$(p.appraised)}`, '', true); break;
+      {
+        const split = round((p.price + p.appraised) / 2, 500), at = price => S.flipNetAt(G, price, 0, Math.max(0, d.contract.close - G.week));
+        opts = opt('hold', 'Hold your price', `they may walk · ${gain(at(p.price))} if they bring the cash`) + opt('split', `Split it: ${$(split)}`, `they may walk · ${gain(at(split))} if they take it`)
+          + opt('match', `Drop to ${$(p.appraised)}`, `${gain(at(p.appraised))} on this flip`, true);
+      }
+      break;
     case 'news': head = 'Back on the market'; body = `<p>${esc(p.text)}</p>`; opts = opt('ok', 'OK', '', true); break;
     default: head = 'Something happened'; opts = opt('ok', 'OK', '', true);
   }
