@@ -318,8 +318,10 @@ function holding(G, d, rng) {
   void rng;
 }
 
+// Out of cash: borrow or sell. Not under contract, where the closing weeks away settles what's owed (and if the
+// buyer walks, the next week asks).
 function crisis(G, d) {
-  if (G.cash >= 0 || d.pending || ['closed', 'wholesale'].includes(d.phase)) return;
+  if (G.cash >= 0 || d.pending || ['closed', 'wholesale', 'contract'].includes(d.phase)) return;
   const est = lenderArv(G, d.house, d.levels);
   const amount = round(Math.max(20000, 0.08 * est), 1000);
   ask(d, {

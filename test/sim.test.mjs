@@ -215,3 +215,23 @@ test('selling to an investor out of a contract pays none of that buyer\'s credit
   }
   assert.ok(checked >= 3, `only ${checked} contracts checked`);
 });
+
+test('running short a few weeks before closing does not force a sale to an investor', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 200 && checked < 6; seed++) {
+    const G = underContractWithCredit(seed * 7 + 3);
+    if (!G) continue;
+    G.cash = -1500; // the last weeks' carrying costs ran the account dry
+    G.deal.privateUsed = true; // and the private lender was already used once on this house
+    for (let i = 0; i < 40 && G.deal.phase !== 'closed'; i++) {
+      const q = G.deal.pending;
+      if (q?.kind === 'crisis') { S.resolve(G, q.canBorrow ? 'borrow' : 'sell'); continue; }
+      if (q) { S.resolve(G, { buyerInspection: 'credit', fha: 'fix', appraisal: 'match', offer: 'accept', final: 'accept' }[q.kind] || 'ok'); continue; }
+      if (S.canTick(G)) S.tick(G); else break;
+    }
+    if (G.deal.phase !== 'closed') continue;
+    checked++;
+    assert.equal(G.deal.ledger.how, 'sold', 'a buyer was closing in weeks, and the house went to an investor instead');
+  }
+  assert.ok(checked >= 3, `only ${checked} contracts checked`);
+});
