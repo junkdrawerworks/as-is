@@ -145,8 +145,6 @@ const actions = {
   view: el => { ui.view = el.dataset.v; render(); },
   area: el => {
     const a = el.dataset.area;
-    if (ui.screen === 'listing') { ui.pick = ui.pick === a ? null : a; if (el.closest('.cond')) ui.area = a; render(); return; }
-    if (ui.screen === 'deal' && G.deal && !['plan'].includes(G.deal.phase)) { ui.area = a; render(); return; }
     ui.area = a; ui.preview = null; render();
   },
   tier: el => {

@@ -220,8 +220,8 @@ export function exterior(h, lv, opts = {}) {
   }
   if (opts.issues?.length) s += opts.issues.map((t, i) => flag(330 - i * 18, 70, t)).join('');
   if (opts.tappable) {
-    s += `<g class="hot" data-area="roof"><title>Roof</title>${P(lay.roof, 'transparent')}</g>`;
-    s += `<g class="hot" data-area="curb"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
+    s += `<g class="hot" data-act="area" data-area="roof" tabindex="0" role="button" aria-label="Roof"><title>Roof</title>${P(lay.roof, 'transparent')}</g>`;
+    s += `<g class="hot" data-act="area" data-area="curb" tabindex="0" role="button" aria-label="Curb appeal"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
   }
   s += '</svg>';
   return s;
@@ -574,7 +574,7 @@ export function cutaway(h, lv, opts = {}) {
   if (opts.tappable) {
     for (const g of regions) {
       const sel = opts.selected === g.area ? ' sel' : '';
-      s += `<g class="hot${sel}" data-area="${g.area}" tabindex="0" role="button" aria-label="${g.label}"><title>${g.label}</title>`;
+      s += `<g class="hot${sel}" data-act="area" data-area="${g.area}" tabindex="0" role="button" aria-label="${g.label}"><title>${g.label}</title>`;
       s += g.area === 'roof' ? P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
       s += '</g>';
     }

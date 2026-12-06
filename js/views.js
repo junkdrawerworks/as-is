@@ -152,14 +152,14 @@ export function listing(G, ui) {
   const l = G.listings.find(x => x.id === ui.listing);
   if (!l) return [['gone', '<div class="page"><p>That house is gone.</p><button class="btn" data-act="go" data-to="town">Back to the listings</button></div>']];
   const h = l.house, hd = HOODS[h.hood];
-  const sel = ui.pick && ui.pick in AREAS ? ui.pick : null;
+  const sel = null;
   const out = [];
   out.push(['top', `<div class="page"><button class="back" data-act="go" data-to="town">${ICON.back}<span>All listings</span></button>
     <div class="headline"><h2>${esc(h.address)}</h2><p>${hd.name} · ${facts(h)}</p></div></div>`]);
   out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, h.levels, ui, { tappable: true, furnish: 'old', selected: sel })}
-    <p class="caption">${sel ? `<b>${AREAS[sel].name}:</b> ${chip(sel, h.levels[sel])} ${LOOKS[sel][h.levels[sel]]}` : 'Tap any part of the house to see what shape it\'s in.'}</p></div>`]);
+    <p class="caption">Tap any part of the house to see what shape it's in and choose what you'd do about it.</p></div>`]);
   const ppsf = l.asking / h.sqft;
-  const draft = l.draft;
+  const draft = l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? l.draft : null;
   let numbers = '<p class="muted">Plan the work to see what it could sell for and what you\'d make.</p>';
   if (draft) {
     const p = S.projections(G, h, h.levels, draft.plan, draft.contractor, l.asking, 'hard');
@@ -169,8 +169,8 @@ export function listing(G, ui) {
     <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : ''}</div>
     <blockquote>${esc(l.remark)}</blockquote>
     ${h.features.length ? `<ul class="feats">${h.features.map(([t, v]) => `<li class="${v > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('')}</ul>` : ''}
-    <h3 class="h">What you can see</h3>
-    ${condition(h, h.levels)}
+    <h3 class="h">What you can see${draft ? ' <small>and your plan</small>' : ''}</h3>
+    ${condition(h, h.levels, draft ? levelsAfter(h.levels, draft.plan) : null)}
     <p class="muted small">What you can't see stays hidden until an inspection, the demo crew, or the buyer's inspector finds it.</p>
     <h3 class="h">${hd.name}</h3>
     <p class="small">${hd.blurb} Buyers here expect <b>${expectText(h.hood)}</b>.</p>
@@ -280,7 +280,9 @@ function planRow(t, a) {
 // The sheet for one area: what it looks like now, what each tier would make it, and the slider between.
 export function areaSheet(G, ui) {
   const a = ui.area;
-  const t = ['plan'].includes(ui.screen) ? planTarget(G, ui) : null;
+  // You can choose tiers anywhere the plan is still open: on a listing, on the plan screen, and on your house before work starts.
+  const planning = ui.screen === 'plan' || ui.screen === 'listing' || (ui.screen === 'deal' && G.deal?.phase === 'plan');
+  const t = planning ? planTarget(G, ui) : null;
   const l = ui.screen === 'listing' ? G.listings.find(x => x.id === ui.listing) : null;
   const d = G.deal;
   const h = t?.house || l?.house || d?.house;
@@ -315,6 +317,7 @@ export function areaSheet(G, ui) {
     ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}</p>`).join('')}
     ${t ? `<div class="tiers">${tiers}</div>
       <p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>` : ''}
+    ${!t && d ? '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>' : ''}
     <button class="btn primary wide" data-act="close">Done</button>
   </div>`;
 }

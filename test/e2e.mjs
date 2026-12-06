@@ -85,6 +85,11 @@ await page.click('.seg [data-tab="outside"]');
 assert.ok((await page.$$('svg.art g.hot')).length >= 2, 'the outside should have the roof and the yard');
 await page.click('.seg [data-tab="inside"]');
 
+// On the listing itself, tapping a room opens its sheet with the tiers to choose from.
+await page.click('svg.art g.hot[data-area="kitchen"]');
+assert.ok((await page.$$('.sheet .tier')).length === 4, 'tapping a room on a listing should open its choices');
+await page.click('.sheet .btn.primary');
+
 // Plan the kitchen: the sheet shows a before/after slider once a tier is picked, and the plan's numbers update.
 await page.click('[data-act="plan"]');
 await page.click('.row[data-area="kitchen"]');
@@ -105,6 +110,17 @@ await page.evaluate(() => { const { ui, G } = window.__asis; const l = G.listing
 await page.click('[data-act="send-offer"]');
 if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take-counter"]');
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal?.owned), 'the offer did not buy the house');
+
+// Once it's yours, the plan is still open: a row opens the sheet with its tiers, and a choice shows in the list.
+await page.click('.row[data-area="baths"]');
+assert.ok((await page.$$('.sheet .tier:not([disabled])')).length >= 2, 'no tier choices on your own house before work starts');
+await page.click('.sheet .tier:not([disabled]):not(.on)');
+await page.click('.sheet .btn.primary');
+assert.ok(await page.isVisible('.row[data-area="baths"] >> text=/Refresh|Update|High-end/'), 'the tier chosen on your own house did not take');
+// The same from the dollhouse: tapping a room opens its sheet with choices.
+await page.click('svg.art g.hot[data-area="paint"]');
+assert.ok((await page.$$('.sheet .tier')).length === 4, 'tapping a room in the cutaway should open its choices');
+await page.click('.sheet .btn.primary');
 
 // Build it, sell it, and get a ledger whose lines add up to the cash that moved.
 await page.click('[data-act="start"]');
