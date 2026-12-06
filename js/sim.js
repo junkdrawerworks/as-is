@@ -1029,9 +1029,13 @@ export function projections(G, house, levels, plan, contractor, price, financing
   const hold = weeklyHolding(house, price, loan + reno * 0.6);
   const sellWeeks = Math.round(7 / HOODS[house.hood].heat);
   const holdWeeks = weeks + sellWeeks;
-  const costs = price * BUY_CLOSING + (loan + reno) * HM.points + sumObj(hold) * holdWeeks + arv * (COMMISSION + SELL_CLOSING) + expectedCreditsSafe(house, levelsAfter(levels, plan));
+  // What it costs besides the price and the work, in the parts the plan screen shows: buying and the loan's points,
+  // holding it week by week, selling, and the credits a buyer will want for failing systems left alone.
+  const buyCost = price * BUY_CLOSING + (loan + reno) * HM.points, holdCost = sumObj(hold) * holdWeeks;
+  const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan));
+  const costs = buyCost + holdCost + sellCost + credits;
   const profit = arv - price - cost - costs;
-  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost) };
+  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
 }
 function expectedCreditsSafe(h, lv) {
   let c = 0;

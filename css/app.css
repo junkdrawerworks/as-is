@@ -202,6 +202,10 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .to { color: var(--muted); }
 .proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .proj .up b, .proj .down b, .proj .thin b { color: inherit; }
+.proj > .wide { grid-column: 1 / -1; }
+.terms.costs { margin: 8px 0; }
+.terms.costs span small { display: block; font-size: .78rem; color: var(--muted); }
+.terms.costs div { align-items: baseline; }
 .good { background: color-mix(in srgb, var(--up) 12%, var(--card)); border-left: 4px solid var(--up); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 .warn { background: color-mix(in srgb, var(--down) 12%, var(--card)); border-left: 4px solid var(--down); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 /* Makes money, but past the 70% rule: little room for what goes wrong. */
@@ -238,12 +242,17 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .x { border: 0; background: var(--soft); width: 36px; height: 36px; border-radius: 50%; font-size: 1.4rem; line-height: 1; cursor: pointer; flex: none; }
 .sheet .now { margin: 10px 0 0; font-size: .92rem; }
 .sheet .issue { background: color-mix(in srgb, var(--down) 12%, var(--card)); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
-.tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 8px; }
-.tier { border: 2px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 4px; display: grid; gap: 2px; text-align: center; cursor: pointer; }
+.tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; margin: 18px 0 8px; }
+.tier { position: relative; border: 2px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 4px; display: grid; gap: 2px; justify-items: center; align-content: start; text-align: center; cursor: pointer; }
 .tier.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
 .tier b { font-size: .82rem; }
 .tier span { font: 700 .95rem var(--display); }
 .tier em { font-style: normal; font-size: .7rem; color: var(--muted); }
+/* The level a tier reaches, and the one that meets what the neighborhood's buyers expect. */
+.tier .lv { white-space: normal; font: 700 .68rem var(--body); padding: 1px 6px; line-height: 1.3; }
+.tier .exp { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); font: 800 .58rem var(--body); font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--up); color: var(--lv-ink); border-radius: 99px; padding: 1px 6px; white-space: nowrap; }
+.tier.meets { border-color: var(--up); }
+.tier.meets.on { border-color: var(--accent); }
 .tier:disabled { opacity: .4; cursor: not-allowed; }
 .field { display: grid; gap: 6px; margin-top: 8px; min-width: 0; }
 .field > span { font-weight: 700; display: flex; justify-content: space-between; }

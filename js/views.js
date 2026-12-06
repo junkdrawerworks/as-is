@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit, HM } from './model.js';
+import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit, HM, COMMISSION, SELL_CLOSING } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -228,13 +228,21 @@ function condition(h, lv, after) {
   </button>`).join('')}</div>`).join('')}</div>`;
 }
 
+// What a plan costs and makes. The costs besides the price and the work are split into parts that add up: buying
+// and the loan, holding it (a week's cost times the weeks), selling, and credits for failing systems left alone.
 function projBox(p, price, label) {
+  const week = Math.round(p.perWeek);
   return `<div class="proj">
     <div><small>Work</small><b>${$(p.cost)}</b><span>about ${plural(p.weeks, 'week')}</span></div>
     <div><small>Could sell for</small><b>${$(p.lo, { short: true })}–${$(p.hi, { short: true })}</b><span>the agent's range</span></div>
-    <div><small>Carrying and selling</small><b>${$(p.costs)}</b><span>${$(p.perWeek)} a week, ${plural(p.holdWeeks, 'week')}</span></div>
-    <div class="${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', thin' : ''}</span></div>
   </div>
+  <div class="terms costs">
+    <div><span>Buying and the loan<small>closing costs and points</small></span><b>${$(p.buyCost)}</b></div>
+    <div><span>Holding it<small>about ${$(week)} a week × ${plural(p.holdWeeks, 'week')}</small></span><b>${$(week * p.holdWeeks)}</b></div>
+    <div><span>Selling it<small>commission and closing costs, ${Math.round((COMMISSION + SELL_CLOSING) * 100)}%</small></span><b>${$(p.sellCost)}</b></div>
+    ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
+  </div>
+  <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', a thin margin' : ''}</span></div></div>
   <p class="small muted">${RULE70} For this plan that's <b>${$(round(p.max70, 1000))}</b>. Surprises, delays and a soft market aren't in these numbers.</p>`;
 }
 
@@ -259,7 +267,7 @@ export function plan(G, ui) {
   const shown = ui.view === 'now' ? levels : after;
   const out = [];
   out.push(['top', `<div class="page">${t.draft ? `<button class="back" data-act="listing" data-id="${t.listing.id}">${ICON.back}<span>${esc(h.address)}</span></button>` : ''}
-    <div class="headline"><h2>${t.draft ? 'Plan the work' : `Plan the work at ${esc(h.address)}`}</h2><p>${t.draft ? 'A plan before you buy is only an estimate, but it\'s the only way to know what to offer.' : `You own it. The clock is running: ${$(S.projections(G, h, levels, pl, t.contractor, t.price, t.financing).perWeek)} a week until it sells.`}</p></div></div>`]);
+    <div class="headline"><h2>${t.draft ? 'Plan the work' : `Plan the work at ${esc(h.address)}`}</h2><p>${t.draft ? 'A plan before you buy is only an estimate, but it\'s the only way to know what to offer.' : `You own it. The clock is running: ${$(S.weeklyBurn(G))} a week to hold it${t.deal.loan && AREA_IDS.some(a => pl[a]) ? ', more once the lender is paying for the work' : ''}.`}</p></div></div>`]);
   const issues = t.deal ? issueList(t.deal) : [];
   out.push(['art', `<div class="art-wrap">${views(ui, `<div class="seg small" role="tablist"><button role="tab" data-act="view" data-v="now" aria-selected="${ui.view === 'now'}">Now</button><button role="tab" data-act="view" data-v="after" aria-selected="${ui.view !== 'now'}">After</button></div>`)}
     ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
@@ -275,7 +283,8 @@ export function plan(G, ui) {
     </button>`).join('')}</div>
   </div>`]);
   const p = S.projections(G, h, levels, pl, t.contractor, t.price, t.financing);
-  out.push(['sum', `<div class="page">${t.draft ? projBox(p, t.price, 'at the asking price') : dealProj(G, t.deal, p)}
+  const empty = !AREA_IDS.some(a => pl[a]);
+  out.push(['sum', `<div class="page">${t.draft ? (empty ? '<p class="muted">Choose what to do with at least one part of the house to see what it could sell for and what you\'d make.</p>' : projBox(p, t.price, 'at the asking price')) : dealProj(G, t.deal, p)}
     <div class="actions">${t.draft ? `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`
     : `<button class="btn ghost" data-act="asis">Sell it as-is instead</button><button class="btn primary" data-act="start"${p.cost ? '' : ''}>${p.cost ? `Start the work: ${$(p.cost)}` : 'Skip the work and list it'}</button>`}</div>
   </div>`]);
@@ -332,12 +341,16 @@ export function areaSheet(G, ui) {
     : `<div class="solo">${detail(h, levels, a, { furnish: furnishNow, issues })}</div>`;
   void after;
   const hd = HOODS[h.hood];
+  // Each tile shows the level it reaches. For a finish, the first tile that reaches what this neighborhood's buyers
+  // expect is marked: below it they pay a lot less, above it they barely pay more.
+  const reach = n => (n ? Math.max(lv, TIER_TARGET[n]) : lv);
+  const meets = isSystem(a) ? -1 : [0, 1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= hd.expect - 1e-9) ?? -1;
   const tiers = t ? [0, 1, 2, 3].map(n => {
     const ok = tierUseful(levels, a, n);
     const cost = n ? round(tierCost(h, a, n, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
     const wk = tierWeeks(h, a, n);
-    return `<button class="tier${tier === n ? ' on' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
-      <b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span><em>${!ok ? 'Already better' : n ? `${wk} crew-wk${needsPermit(a, n) ? ' · permit' : ''}` : chip(a, lv)}</em>
+    return `<button class="tier${tier === n ? ' on' : ''}${meets === n ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
+      ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${wk} wk of work${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
     </button>`;
   }).join('') : '';
   const delta = t ? arvDelta(G, t, a) : null;
@@ -348,7 +361,7 @@ export function areaSheet(G, ui) {
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
     ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}`],
     t && ['tiers', `<div class="tiers">${tiers}</div>`],
-    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>`],
+    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>`],
     !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
     ['done', '<button class="btn primary wide" data-act="close">Done</button>'],
   ]);
@@ -602,7 +615,7 @@ export function decision(G, ui) {
       break;
     }
     case 'sloppy': head = `Sloppy work on the ${AREAS[p.area].name.toLowerCase()}`; body = `<p>The crew rushed it. Crooked tile, gaps in the trim, paint on the hardware. It won't fool a buyer.</p>`;
-      opts = opt('redo', 'Make them redo it', `${$(p.redo)} in materials, ${p.weeks} more crew-weeks`, true) + opt('keep', 'Live with it', 'it counts as one level worse'); break;
+      opts = opt('redo', 'Make them redo it', `${$(p.redo)} in materials, ${p.weeks} more weeks of work`, true) + opt('keep', 'Live with it', 'it counts as one level worse'); break;
     case 'walkoff': head = 'The crew walked off the job';
       body = `<p>${CONTRACTORS.budget.name} took the deposit and stopped answering. ${$(p.lost)} is gone, and ${$(p.left)} of work is left.</p>`;
       opts = opt('gc', 'Hire Northgate Builders', 'licensed, starts in 3 weeks, their prices', true) + opt('another', 'Find another handyman', 'starts in 2 weeks, same risks'); break;

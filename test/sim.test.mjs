@@ -613,3 +613,55 @@ test('How it works defines the words the game uses', () => {
   assert.ok(html.includes('One point is 1% of the loan.'));
   assert.ok(html.includes('85% of the price at 11% and 1.5 points'));
 });
+
+test('the plan\'s numbers box splits its costs into lines that add up, and waits for a plan', () => {
+  const { G, l } = planned(5);
+  const ui = { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' };
+  const html = V.plan(G, ui).map(p => p[1]).join('');
+  const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, 'hard');
+  const week = Math.round(p.perWeek);
+  assert.ok(html.includes(`about ${S.money(week)} a week × ${p.holdWeeks} weeks</small></span><b>${S.money(week * p.holdWeeks)}</b>`), 'the holding line doesn\'t multiply out');
+  for (const [name, v] of [['Buying and the loan', p.buyCost], ['Selling it', p.sellCost]]) assert.ok(html.includes(`${name}<small>`) && html.includes(`<b>${S.money(v)}</b>`), `no ${name} line`);
+  assert.ok(Math.abs(p.buyCost + p.holdCost + p.sellCost + p.credits - p.costs) < 1, 'the parts don\'t make up the costs');
+  assert.ok(!html.includes('Carrying and selling'));
+  // An empty plan shows no numbers at all, rather than a big loss.
+  for (const a of AREA_IDS) l.draft.plan[a] = 0;
+  const empty = V.plan(G, ui).map(p => p[1]).join('');
+  assert.ok(!/You'd (make|lose)/.test(empty) && empty.includes('Choose what to do with at least one part of the house'), 'an empty plan shows numbers');
+});
+
+test('each tier tile shows the level it reaches, and the one that meets the neighborhood is marked', () => {
+  const G = S.newGame(11);
+  const l = G.listings.find(x => x.house.hood === 'railside' && x.house.levels.kitchen < 3) || G.listings.find(x => x.house.levels.kitchen < 3);
+  l.house.levels.kitchen = 2;
+  const html = V.sheetHTML(V.areaSheet(G, { area: 'kitchen', screen: 'listing', listing: l.id }));
+  const tile = n => html.match(new RegExp(`<button class="tier[^"]*" data-act="tier" data-area="kitchen" data-t="${n}"[\\s\\S]*?</button>`))[0];
+  assert.match(tile(0), /class="lv l2">Dated</);
+  assert.match(tile(1), /class="lv l3">Clean</);
+  assert.match(tile(2), /class="lv l4">Updated</);
+  assert.match(tile(3), /class="lv l5">High-end</);
+  const expect = HOODS[l.house.hood].expect, first = [1, 2, 3].find(n => [null, 3, 4, 5][n] >= expect);
+  assert.match(tile(first), /class="tier[^"]* meets"/, `the ${first} tile isn't marked for buyers expecting ${expect}`);
+  assert.equal((html.match(/ meets"/g) || []).length, 1);
+  assert.ok(!html.includes('crew-wk') && /wk of work/.test(tile(1)));
+  // Systems have no neighborhood expectation to mark.
+  assert.ok(!V.sheetHTML(V.areaSheet(G, { area: 'hvac', screen: 'listing', listing: l.id })).includes(' meets"'));
+});
+
+// A house just bought (inspection waived), with the plan a sharp investor would run, before the work starts.
+function justBought(seed) {
+  const G = S.newGame(seed);
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+  const p = M.bestPlan(l.house, l.house.levels, G.market);
+  for (const a of AREA_IDS) if (p[a] && !M.tierUseful(l.house.levels, a, p[a])) p[a] = 0;
+  l.draft = { plan: p, contractor: 'gc' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+  return G;
+}
+
+test('the plan for a house you own gives the weekly cost the job site will show', () => {
+  const G = justBought(7);
+  assert.equal(G.deal.phase, 'plan');
+  const html = V.plan(G, { screen: 'deal', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
+  assert.ok(html.includes(`The clock is running: ${S.money(S.weeklyBurn(G))} a week to hold it`), 'the plan\'s weekly figure isn\'t the one the job site uses');
+});
