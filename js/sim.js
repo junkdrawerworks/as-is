@@ -246,6 +246,7 @@ export function startWork(G) {
       if (d.loan.holdback) pay(G, d, round(d.loan.holdback * HM.points, 10), 'points');
       if (d.loan.holdback < d.estimate.cost) note(d, G.week, `The lender is funding ${money(d.loan.holdback)} of the work. The rest comes out of your cash.`, 'money');
     }
+    d.estimate.cash = Math.round(G.cash); // what you had when the work started, for the ledger if the money runs out
     d.renoStart = G.week;
     d.crewStart = G.week + c.start;
     d.workers = d.contractor;
@@ -316,7 +317,7 @@ function holding(G, d, rng) {
   if (d.phase === 'renting') return;
   const drawn = d.loan ? d.loan.purchase + d.loan.reno : 0;
   const w = weeklyHolding(h, d.price, drawn, d.loan?.rate);
-  if (d.loan?.priv) w.interest += d.loan.priv * 0.15 / 52;
+  if (d.loan?.priv) { w.interest += d.loan.priv * 0.15 / 52; privInterest(d); }
   pay(G, d, w.interest, 'interest');
   pay(G, d, w.tax, 'tax');
   pay(G, d, w.insurance, 'insurance');
@@ -332,17 +333,32 @@ function holding(G, d, rng) {
   void rng;
 }
 
+// A week of the private loan's interest, added to what it has cost so far (kept only from the week it was taken out:
+// a loan from a save made before that is worked out at the end instead).
+function privInterest(d) { if (d.ledger.privCost != null && d.loan?.priv) d.ledger.privCost += d.loan.priv * 0.15 / 52; }
+
 // Out of cash: borrow or sell. Not under contract, where the closing weeks away settles what's owed (and if the
 // buyer walks, the next week asks).
 function crisis(G, d) {
   if (G.cash >= 0 || d.pending || ['closed', 'wholesale', 'contract'].includes(d.phase)) return;
   const est = lenderArv(G, d.house, d.levels);
   const amount = round(Math.max(20000, 0.08 * est), 1000);
+  markCrisis(G, d);
   ask(d, {
     kind: 'crisis', amount,
     offer: round(asIsOffer(G, d), 500),
     canBorrow: !d.privateUsed,
   });
+}
+
+// The first time the money runs out on a house, for the ledger: the week, what was going on (and how many weeks in),
+// the work still to pay for, the cash, and the lender's share of the work. Kept once: a save from before it was kept
+// that already borrowed goes without, so the ledger never calls a second shortfall the first.
+function markCrisis(G, d) {
+  if (d.crisis || d.privateUsed) return;
+  const into = d.phase === 'reno' ? G.week - d.renoStart : d.phase === 'listed' ? d.sale.weeks : d.phase === 'renting' ? d.rental.weeks : 0;
+  const left = d.phase === 'reno' ? d.tasks.reduce((s, t) => s + (t.complete ? 0 : t.cost - t.spent), 0) : 0;
+  d.crisis = { week: G.week, phase: d.phase, into, left: round(left, 100), cash: Math.round(G.cash), holdback: d.loan?.holdback || 0 };
 }
 
 // What an investor would pay for it right now, work half done and all.
@@ -587,19 +603,23 @@ export function resolve(G, choice) {
       }
       case 'done': break;
       case 'crisis': {
+        markCrisis(G, d); // a shortfall asked about before the ledger kept it (the same week: nothing moves while it waits)
         if (choice === 'borrow' && p.canBorrow) {
           d.privateUsed = true;
           if (!d.loan) d.loan = { purchase: 0, holdback: 0, reno: 0, priv: 0, rate: 0, start: G.week, ext: 0, refi: true };
           d.loan.priv += p.amount;
           G.cash += p.amount;
-          pay(G, d, round(p.amount * 0.03, 10), 'points');
+          const points = round(p.amount * 0.03, 10);
+          pay(G, d, points, 'points');
+          // What the private loan costs, for the ledger's lesson only: its points and interest are already in their lines.
+          d.ledger.privCost = (d.ledger.privCost || 0) + points;
           note(d, G.week, `Borrowed ${money(p.amount)} from a private lender at 15% and 3 points.`, 'bad');
           next(d);
           crisis(G, d);
           return;
         }
         dropContract(d);
-        d.wholesalePrice = p.offer; d.wholesaleWeek = G.week + 2; d.phase = 'wholesale';
+        d.wholesalePrice = p.offer; d.wholesaleWeek = G.week + 2; d.phase = 'wholesale'; d.forcedSale = true;
         note(d, G.week, `Out of cash. Selling as-is to an investor for ${money(p.offer)}.`, 'bad');
         break;
       }
@@ -940,6 +960,7 @@ function rentingWeek(G, d, rng) {
   const rent = occupied ? r.rent * 12 / 52 : 0;
   G.cash += rent; d.ledger.rent += rent;
   const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0;
+  privInterest(d);
   const costs = d.price * hood.tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
   G.cash -= costs; d.ledger.rentCosts += costs;
   if (rng.chance(0.035)) {
@@ -957,6 +978,7 @@ function rentingWeek(G, d, rng) {
       G.week++;
       if (G.week % 4 === 0) monthly(G, rng);
       const w = sumObj(weeklyHolding(h, d.price, d.loan ? d.loan.purchase : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
+      privInterest(d);
       G.cash -= w; d.ledger.rentCosts += w;
     }
     closeSale(G, d, price, rng);
@@ -1109,6 +1131,43 @@ function creditsLesson(d) {
   return { v: total, text: `Credits to the buyer came to ${money(total)}${why}.` };
 }
 
+// What the private loan cost: kept as it ran, or for a loan from a save made before that, worked out from what was
+// borrowed (3 points, and 15% from the week it was taken out until it was paid off).
+function privateCost(d) {
+  const L = d.ledger;
+  if (L.privCost != null) return { cost: L.privCost };
+  if (!d.privateUsed) return null;
+  const note = d.log.find(x => /^Borrowed \$[\d,]+ from a private lender/.test(x.text));
+  const amount = d.loan?.priv || (note ? +note.text.match(/\$([\d,]+)/)[1].replace(/,/g, '') : 0);
+  if (!amount) return null;
+  const until = d.rental ? d.rental.start ?? d.closedWeek - 58 : d.closedWeek;
+  return { cost: 0.03 * amount + (note ? amount * 0.15 / 52 * Math.max(0, until - note.w) : 0), about: true };
+}
+
+// Running out of cash: when, how far in, and what was still to pay; for the job, the plan it ran out on; and what the
+// private loan cost.
+function cashLesson(d) {
+  const c = d.crisis, parts = [];
+  if (c) {
+    if (c.phase === 'reno') {
+      parts.push(`You ran out of cash in week ${Math.max(1, c.into)} of the job${c.left >= 500 ? `, with ${money(c.left)} of work still to pay for` : ''}.`);
+      const e = d.estimate;
+      if (e?.cost) {
+        const lender = Math.min(e.cost, c.holdback), own = e.cost - lender, work = money(round(e.cost, 100));
+        const cash = e.cash != null ? money(round(e.cash, 100)) : null;
+        parts.push(own < 500 ? `You'd planned ${work} of work, all of it from the lender${cash ? `, and started it with ${cash} in cash` : ''}.`
+          : lender ? `You'd planned ${work} of work: ${money(round(lender, 100))} from the lender and ${money(round(own, 100))} ${cash ? `from your ${cash} in cash` : 'in cash'}.`
+            : `You'd planned ${work} of work, all of it ${cash ? `from your ${cash} in cash` : 'in cash'}.`);
+      }
+    } else if (c.phase === 'listed') parts.push(`You ran out of cash while it was listed, ${c.into} week${c.into === 1 ? '' : 's'} in.`);
+    else if (c.phase === 'renting') parts.push(`You ran out of cash while it was rented out, ${c.into} week${c.into === 1 ? '' : 's'} into the lease.`);
+    else parts.push('You ran out of cash.');
+  }
+  const p = privateCost(d);
+  if (p) parts.push(`The private loan cost ${p.about ? 'about ' : ''}${money(round(p.cost, 10))} in points and interest.`);
+  return parts.length ? { v: 9e8, text: parts.join(' ') } : null;
+}
+
 // What an FHA lender's required repairs were for, in words: 'the failing roof', 'the knob-and-tube wiring'.
 const fhaName = x => {
   const what = x.label.replace(/^Required by the buyer's FHA lender: /, '').replace(/ \((disclosed|patched)\)$/, '');
@@ -1119,7 +1178,8 @@ const fhaName = x => {
 function summarize(G, d) {
   const h = d.house, L = d.ledger, hood = HOODS[h.hood];
   const profit = Math.round(G.cash - d.cashStart);
-  const invested = Math.max(1, d.cashStart - d.minCash);
+  // Your own cash it tied up: borrowed money (the account below zero) isn't yours.
+  const invested = Math.max(1, d.cashStart - Math.max(0, d.minCash));
   const weeks = d.closedWeek - d.ownedWeek;
   const reno = Object.values(L.reno).reduce((s, v) => s + v, 0);
   const surprises = Object.values(L.surprise).reduce((s, v) => s + v, 0);
@@ -1201,17 +1261,29 @@ function summarize(G, d) {
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
   if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
+  // Running out of cash.
+  const cash = cashLesson(d);
+  if (cash) say('cash', cash.v, cash.text);
   if (L.how === 'wholesale') {
-    // Skipping the work also counts as done (workDone is set), but then there was no work to speak of.
-    lessons.push({ v: 1e9, text: d.workDone && d.tasks.length ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
-      : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.` });
+    // A forced sale says what it was forced from: what the agent would have put it at, finished.
+    const forcedSale = d.forcedSale ?? d.log.some(x => /^Out of cash\. Selling as-is/.test(x.text));
+    if (forcedSale) {
+      const plan = { ...d.plan };
+      for (const t of d.tasks) plan[t.area] = Math.max(plan[t.area] || 0, t.tier);
+      const finished = round(val(levelsAfter(d.levels, plan)), 1000), done = d.tasks.every(t => t.complete);
+      say('asis', 1e9, `Out of cash, you sold to an investor for ${money(L.sale)}. ${done ? 'The agent put it at' : 'Finished, the agent put it at'} about ${money(finished)}.`);
+    } else {
+      // Skipping the work also counts as done (workDone is set), but then there was no work to speak of.
+      say('asis', 1e9, d.workDone && d.tasks.length ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
+        : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.`);
+    }
   }
   if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.` });
   lessons.sort((a, b) => b.v - a.v);
   return {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
     startLevels: d.startLevels, levels: d.levels, how: L.how,
-    bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested,
+    bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
     weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea,
     lessons: lessons.slice(0, 4).map(l => l.text),
     verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',

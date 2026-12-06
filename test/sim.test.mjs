@@ -905,7 +905,9 @@ test('the 70% rule never lectures an as-is sale, and on a flip that made money i
       asIs++;
       assert.ok(!s.lessons.some(t => /70% rule/.test(t)), `${s.address}: the 70% rule on an as-is sale`);
       const done = !!d.workDone && d.tasks.length > 0;
-      assert.ok(s.lessons.some(t => (done ? /^Sold as-is to an investor once the work was done/ : /^Sold as-is to an investor, who will (finish|do) the work\.$/).test(t)), `${s.address}: the as-is lesson doesn't match the work (done: ${done})`);
+      const want = d.forcedSale ? new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. (The agent|Finished, the agent) put it at about \\$[\\d,]+\\.$`)
+        : done ? /^Sold as-is to an investor once the work was done/ : /^Sold as-is to an investor, who will (finish|do) the work\.$/;
+      assert.ok(s.lessons.some(t => want.test(t)), `${s.address}: the as-is lesson doesn't match how it went (done: ${done}, forced: ${!!d.forcedSale}): ${s.lessons.join(' | ')}`);
     }
     if (s.profit >= 0) assert.ok(!s.lessons.some(t => /^Paid .*70% rule/.test(t)), `${s.address}: made ${s.profit} and still got the 70% scold`);
     if (s.lessons.some(t => /^A thin margin/.test(t))) { thin++; assert.ok(s.profit >= 0 && s.profit < 0.05 * s.sold); }
@@ -1225,4 +1227,39 @@ test('the credits lesson says what each credit was for, and only for the buyer w
     walked++;
   }
   assert.ok(walked >= 2, `only ${walked} sales after a buyer walked`);
+});
+
+// The overbuilt Maple Heights house from the cash-crisis test: it runs out of cash mid-job, borrows, runs out again
+// and goes to an investor, ending below zero. The ledger says when the money ran out, what was left to pay, what the
+// private loan cost (its points and every week's interest), what the investor paid against the agent's number finished,
+// and that you lost all you started with and more.
+test('running out of cash says when, what was left and what the private loan cost; ending below zero says how short', () => {
+  const G = S.newGame(5);
+  const l = G.listings.find(x => x.house.hood === 'maple') || G.listings[0];
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.12), 'hard', 'none');
+  const d = G.deal;
+  for (const a of AREA_IDS) S.setTier(G, d, a, M.tierUseful(d.levels, a, 3) ? 3 : 0);
+  S.startWork(G);
+  let borrowed = null, ticks = 0;
+  for (let i = 0; i < 200 && d.phase !== 'closed'; i++) {
+    const p = d.pending;
+    if (p?.kind === 'crisis') { if (p.canBorrow) borrowed = { amount: p.amount, at: ticks }; S.resolve(G, p.canBorrow ? 'borrow' : 'sell'); continue; }
+    if (p) { S.resolve(G, { issue: 'fix', sloppy: 'keep', walkoff: 'gc' }[p.kind] || 'ok'); continue; }
+    S.tick(G); ticks++;
+  }
+  assert.ok(borrowed && d.phase === 'closed' && d.forcedSale && d.crisis?.phase === 'reno');
+  const s = d.summary, L = d.ledger;
+  // 3 points, and 15% a year for every week after it was taken out.
+  const cost = 0.03 * borrowed.amount + borrowed.amount * 0.15 / 52 * (ticks - borrowed.at);
+  assert.ok(Math.abs(L.privCost - cost) < 0.01, `the private loan cost ${L.privCost}, not ${cost}`);
+  assert.ok(adds(s) && !s.lines.some(l => /private/i.test(l.label)), 'the private loan\'s cost is only for the lesson; its points and interest are in their lines');
+  assert.match(s.lessons[0], new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. Finished, the agent put it at about \\$[\\d,]+\\.$`));
+  const e = d.estimate, c = d.crisis;
+  assert.equal(s.lessons[1], `You ran out of cash in week ${c.into} of the job, with ${S.money(c.left)} of work still to pay for. You'd planned ${S.money(M.round(e.cost, 100))} of work: ${S.money(M.round(c.holdback, 100))} from the lender and ${S.money(M.round(e.cost - c.holdback, 100))} from your ${S.money(M.round(e.cash, 100))} in cash. The private loan cost ${S.money(M.round(cost, 10))} in points and interest.`);
+  // What it tied up is your cash, not the debt; and below zero at the end, the verdict says how far.
+  assert.equal(s.invested, Math.round(d.cashStart - Math.max(0, d.minCash)));
+  assert.ok(s.endCash < 0 && s.endCash === Math.round(G.cash));
+  const head = sum => V.ledger(G, {}, sum, false)[0][1];
+  assert.ok(head(s).includes(`Sold as-is. You lost the ${S.money(s.invested, { short: true })} you started with and came out ${S.money(-s.endCash, { short: true })} short.`), head(s));
+  assert.ok(head({ ...s, endCash: 4000 }).includes('of your cash it tied up') && !head({ ...s, endCash: undefined }).includes('came out'));
 });
