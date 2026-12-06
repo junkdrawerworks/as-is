@@ -1139,6 +1139,21 @@ test('an offer with the inspection waived says it closed, because it did', () =>
   assert.equal(r.text, `Accepted at ${S.money(amount)} and closed. You own it.`);
 });
 
+// Play a house from where it stands to the closing: list it at the agent's number when it's ready, and answer each
+// decision as pick says, or the usual way.
+function sell(G, pick = {}) {
+  const d = G.deal;
+  const usual = q => ({ crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix', sloppy: 'keep', walkoff: 'gc', offer: 'accept', final: 'accept', buyerInspection: 'credit', fha: 'fix', appraisal: 'match' }[q.kind] || 'ok');
+  for (let i = 0; i < 400 && d.phase !== 'closed'; i++) {
+    const q = d.pending;
+    if (q) { S.resolve(G, pick[q.kind] || usual(q)); continue; }
+    if (d.phase === 'ready') { S.listHouse(G, S.agentRange(G, d).mid, false); continue; }
+    if (!S.canTick(G)) break;
+    S.tick(G);
+  }
+  return d.phase === 'closed' ? d.summary : null;
+}
+
 // A problem the inspection found before you bought was in the report, not a surprise. The ledger marks it, and a lesson
 // says what the report found and what the seller took off for it; what turned up later is the surprise. Items kept
 // before they were tagged are told apart by name and by the report.
@@ -1169,4 +1184,45 @@ test('problems in your inspection report aren\'t called surprises', () => {
     { label: 'Lumber and drywall prices went up 7%', amount: 900 }, { label: 'Required by the buyer\'s FHA lender: roof: failing', amount: 14500 },
     { label: 'Not finished before the sale', amount: -1500 },
   ].map(x => S.surpriseKind(d, x)), ['known', 'found', 'crew', 'crew', 'prices', 'fha', 'unfinished']);
+});
+
+// What the buyer's credits were for comes from the credits: closing-cost help alone isn't blamed on an inspector, the
+// parts add up to the total, largest first, and a buyer who walked away takes their inspector's finds with them.
+test('the credits lesson says what each credit was for, and only for the buyer who closed', () => {
+  let help = 0, parts = 0, failing = 0;
+  for (const { d } of closings()) {
+    const s = d.summary, L = d.ledger, total = L.credits.reduce((a, c) => a + c.amount, 0);
+    const cr = s.lessons.find(t => /^Credits to the buyer|^You agreed to/.test(t));
+    if (!cr) continue;
+    if (L.credits.every(c => /^Closing-cost help/.test(c.label))) {
+      assert.equal(cr, `You agreed to ${S.money(total)} toward the buyer's closing costs.`);
+      help++;
+      continue;
+    }
+    const amounts = [...cr.matchAll(/(?:: |, )\$([\d,]+) (?:for|toward)/g)].map(m => +m[1].replace(/,/g, ''));
+    assert.equal(amounts.reduce((a, b) => a + b, 0), total, cr);
+    assert.deepEqual(amounts, amounts.slice().sort((a, b) => b - a), `${cr}: not largest first`);
+    const left = L.credits.flatMap(c => c.items || []).filter(i => i.why === 'failing');
+    if (left.length) { assert.match(cr, /you left failing/); failing++; }
+    parts++;
+  }
+  assert.ok(help > 10 && parts > 20 && failing > 5, `only ${help} closing-cost lessons, ${parts} with parts, ${failing} naming failing systems`);
+  let walked = 0;
+  for (let seed = 1; seed <= 200 && walked < 3; seed++) {
+    const G = underContractWithCredit(seed * 13 + 1);
+    if (!G) continue;
+    const first = G.deal.ledger.credits.flatMap(c => c.items || []).filter(i => i.why === 'found').map(i => ISSUES[i.iid].name.toLowerCase());
+    if (!first.length) continue;
+    const k = G.deal.contract;
+    for (let i = 0; i < 30 && G.deal.phase === 'contract'; i++) { G.deal.pending = { kind: 'appraisal', appraised: k.price - 30000, price: k.price }; S.resolve(G, 'hold'); }
+    while (G.deal.pending) S.resolve(G, 'ok');
+    if (G.deal.phase !== 'listed') continue;
+    const s = sell(G, { buyerInspection: 'refuse' });
+    if (s?.how !== 'sold') continue;
+    const now = G.deal.ledger.credits.flatMap(c => c.items || []).filter(i => i.why === 'found').map(i => ISSUES[i.iid].name.toLowerCase());
+    const cr = s.lessons.find(t => /^Credits to the buyer|^You agreed to/.test(t)) || '';
+    for (const n of first) if (!now.includes(n)) assert.ok(!cr.includes(n), `${s.address}: "${cr}" names the ${n}, which a buyer who walked away found`);
+    walked++;
+  }
+  assert.ok(walked >= 2, `only ${walked} sales after a buyer walked`);
 });

@@ -708,21 +708,21 @@ function contractWeek(G, d, rng) {
     for (const a of SYSTEMS) {
       const lv = d.levels[a];
       if (lv > 1) continue;
-      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, fix: round(tierCost(h, a, 2, lv), 100) };
+      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, fix: round(tierCost(h, a, 2, lv), 100), why: 'failing' };
       const safety = lv === 0 || ['roof', 'electric', 'foundation'].includes(a);
       (k.type === 'fha' && safety ? must : items).push(item);
     }
     for (const [iid, s] of Object.entries(d.issues)) {
       const is = ISSUES[iid], cost = issueCost(h, iid);
       let item = null;
-      if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * cost, 100), iid };
-      else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * cost, 100), iid }; }
-      else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid }; }
+      if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * cost, 100), iid, why: 'disclosed' };
+      else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * cost, 100), iid, why: 'found' }; }
+      else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid, why: 'patched' }; }
       if (!item) continue;
       item.fix = cost;
       (k.type === 'fha' && is.safety ? must : items).push(item);
     }
-    if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100 });
+    if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100, why: 'small' });
     if (must.length) ask(d, { kind: 'fha', items: must, cost: must.reduce((s, i) => s + i.fix, 0) });
     if (items.length) ask(d, { kind: 'buyerInspection', items, amount: items.reduce((s, i) => s + i.amount, 0) });
     if (!must.length && !items.length) note(d, G.week, 'The buyer\'s inspection came back clean.', 'good');
@@ -756,10 +756,23 @@ function dropContract(d) {
   d.contract = null;
 }
 
+// What a credit was for, item by item (scaled to the credit, so the items add up to it), for the ledger: a failing
+// system, a problem you disclosed, one their inspector found, one you'd patched, or the small things.
+function creditItems(p, amount) {
+  const out = p.items.map(i => ({
+    why: i.why || (i.area ? 'failing' : / \(disclosed\)$/.test(i.label) ? 'disclosed' : / \(patched\)$/.test(i.label) ? 'patched' : i.iid ? 'found' : 'small'),
+    ...(i.area ? { area: i.area } : {}), ...(i.iid ? { iid: i.iid } : {}),
+    amount: round(i.amount * amount / p.amount, 100),
+  }));
+  const off = amount - out.reduce((s, i) => s + i.amount, 0);
+  if (off && out.length) out.reduce((a, b) => (b.amount > a.amount ? b : a)).amount += off;
+  return out;
+}
+
 function buyerInspectionChoice(G, d, p, choice, rng) {
   const k = d.contract;
   if (choice === 'credit') {
-    d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount, k: k.start });
+    d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount, k: k.start, items: creditItems(p, p.amount) });
     k.credit = (k.credit || 0) + p.amount;
     note(d, G.week, `Gave the buyer a ${money(p.amount)} credit.`, 'money');
     return next(d);
@@ -767,7 +780,7 @@ function buyerInspectionChoice(G, d, p, choice, rng) {
   if (choice === 'half') {
     const half = round(p.amount / 2, 100);
     if (rng.chance(0.55)) {
-      d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection (negotiated)', amount: half, k: k.start });
+      d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection (negotiated)', amount: half, k: k.start, items: creditItems(p, half) });
       k.credit = (k.credit || 0) + half;
       note(d, G.week, `The buyer took ${money(half)}.`, 'good');
       return next(d);
@@ -1063,6 +1076,39 @@ export function saleLessons(G, d) {
 // Everyday names for the systems, for the lessons.
 const SYS_NOUN = { roof: 'roof', hvac: 'furnace', electric: 'wiring', plumbing: 'plumbing', foundation: 'foundation' };
 
+// What the buyer's credits were for, largest first, from the items kept on each credit: the systems you left failing,
+// problems you disclosed, ones their inspector found, ones you'd patched, the small things, and closing-cost help.
+// FHA-required repairs are paid, not credited, so they're never here. Credits from before the items were kept get the
+// older wording.
+function creditsLesson(d) {
+  const L = d.ledger, total = L.credits.reduce((s, c) => s + c.amount, 0);
+  if (total <= 0.02 * L.sale) return null;
+  const conc = c => /^Closing-cost help/.test(c.label);
+  if (L.credits.every(conc)) return { v: total, text: `You agreed to ${money(total)} toward the buyer's closing costs.` };
+  const insp = L.credits.filter(c => !conc(c));
+  if (insp.every(c => c.items)) {
+    const groups = {};
+    for (const c of insp) for (const it of c.items) {
+      const g = groups[it.why] ||= { amount: 0, names: [] };
+      g.amount += it.amount;
+      const name = it.area ? SYS_NOUN[it.area] : it.iid ? ISSUES[it.iid].name.toLowerCase() : null;
+      if (name && !g.names.includes(name)) g.names.push(name);
+    }
+    const say = { failing: n => `for the ${n} you left failing`, disclosed: n => `for the ${n} you disclosed`, found: n => `for the ${n} their inspector found`, patched: n => `for the ${n} you'd patched` };
+    const parts = Object.entries(groups).map(([why, g]) => [g.amount, `${money(g.amount)} ${why === 'small' || !say[why] ? 'for a list of small things' : say[why](listify(g.names))}`]);
+    const help = L.credits.filter(conc).reduce((s, c) => s + c.amount, 0);
+    if (help) parts.push([help, `${money(help)} toward their closing costs`]);
+    return { v: total, text: `Credits to the buyer came to ${money(total)}: ${parts.sort((a, b) => b[0] - a[0]).map(p => p[1]).join(', ')}.` };
+  }
+  const buyerFound = Object.entries(d.issues).filter(([, s]) => s.buyerFound).map(([iid]) => ISSUES[iid].name.toLowerCase());
+  const knew = [
+    ...SYSTEMS.filter(a => d.levels[a] <= 1).map(a => `the ${levelName(a, d.levels[a]).toLowerCase()} ${AREAS[a].name.toLowerCase()}`),
+    ...Object.entries(d.issues).filter(([, s]) => s.state === 'known').map(([iid]) => `the ${ISSUES[iid].name.toLowerCase()} you disclosed`),
+  ];
+  const why = buyerFound.length ? `: their inspector found the ${listify(buyerFound)}${knew.length ? `, and asked for ${listify(knew)} too` : ''}` : knew.length ? `, for ${listify(knew)}` : '';
+  return { v: total, text: `Credits to the buyer came to ${money(total)}${why}.` };
+}
+
 // What an FHA lender's required repairs were for, in words: 'the failing roof', 'the knob-and-tube wiring'.
 const fhaName = x => {
   const what = x.label.replace(/^Required by the buyer's FHA lender: /, '').replace(/ \((disclosed|patched)\)$/, '');
@@ -1144,17 +1190,8 @@ function summarize(G, d) {
   // Repairs the buyer's FHA lender required before it would close.
   const fha = of(['fha']), fhaAmt = amt(fha);
   if (fhaAmt > 2000) say('fha', fhaAmt, `The buyer's FHA lender wouldn't close until you fixed ${listify(fha.map(fhaName))}: ${money(fhaAmt)}.`);
-  const buyerFound = Object.entries(d.issues).filter(([, s]) => s.buyerFound).map(([iid]) => ISSUES[iid].name.toLowerCase());
-  const credits = L.credits.reduce((s, c) => s + c.amount, 0);
-  // What the buyer's inspector asked credits for that you knew about: failing systems left as they were, and problems
-  // left and disclosed. Named only when there was an inspection credit.
-  const inspected = L.credits.some(c => /inspection/.test(c.label));
-  const knew = !inspected ? [] : [
-    ...SYSTEMS.filter(a => d.levels[a] <= 1).map(a => `the ${levelName(a, d.levels[a]).toLowerCase()} ${AREAS[a].name.toLowerCase()}`),
-    ...Object.entries(d.issues).filter(([, s]) => s.state === 'known').map(([iid]) => `the ${ISSUES[iid].name.toLowerCase()} you disclosed`),
-  ];
-  const why = buyerFound.length ? `: their inspector found the ${listify(buyerFound)}${knew.length ? `, and asked for ${listify(knew)} too` : ''}` : knew.length ? `, for ${listify(knew)}` : '';
-  if (credits > 0.02 * L.sale) lessons.push({ v: credits, text: `Credits to the buyer came to ${money(credits)}${why}.` });
+  const credits = creditsLesson(d);
+  if (credits) say('credits', credits.v, credits.text);
   // Time.
   if (d.estimate && d.workDone) {
     const over = (d.workDone - d.renoStart) - d.estimate.weeks;
