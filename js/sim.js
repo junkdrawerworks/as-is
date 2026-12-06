@@ -1344,7 +1344,7 @@ function summarize(G, d) {
   // What the inspection found before you bought, and what the seller took off for it; then what turned up after, in
   // the same lesson when both did, so 'after that' always follows what it refers to.
   const known = amt(of(['known'])), after = of(['found', 'prices']), afterAmt = amt(after);
-  const report = known > 3000 ? `The inspection found ${money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${money(L.sellerCredit)} off for them` : 'you paid full price anyway'}.` : '';
+  const report = known > 3000 ? `The inspection found ${money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${money(L.sellerCredit)} off for them` : 'the seller took nothing off'}.` : '';
   const reportV = Math.max(known - L.sellerCredit, known / 4);
   if (afterAmt > 3000) {
     const found = Object.entries(d.issues).filter(([, s]) => ['found', 'fixed', 'patched', 'known'].includes(s.state) && !s.preBuy);

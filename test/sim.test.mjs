@@ -1199,7 +1199,7 @@ test('problems in your inspection report aren\'t called surprises', () => {
     for (const x of L.surprises.filter(y => y.kind === 'known' && y.amount)) assert.ok(items.some(([n]) => n === `${x.label} (in your inspection report)`), `${s.address}: ${x.label} isn't marked as in the report`);
     const known = L.surprises.filter(y => y.kind === 'known').reduce((a, y) => a + y.amount, 0);
     if (s.how !== 'sold' || known <= 3000) continue;
-    const want = `The inspection found ${S.money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${S.money(L.sellerCredit)} off for them` : 'you paid full price anyway'}.`;
+    const want = `The inspection found ${S.money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${S.money(L.sellerCredit)} off for them` : 'the seller took nothing off'}.`;
     const has = s.lessons.some(t => t === want || t.startsWith(`${want} Surprises after that cost `));
     assert.ok(has || s.lessons.length === 4, `${s.address}: ${s.lessons.join(' | ')}`);
     if (has) { said++; if (L.sellerCredit) credit++; }
