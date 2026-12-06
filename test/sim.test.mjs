@@ -1083,3 +1083,35 @@ test('an offer with the inspection waived says it closed, because it did', () =>
   assert.ok(G.deal.owned && G.deal.phase === 'plan', 'the house should be yours');
   assert.equal(r.text, `Accepted at ${S.money(amount)} and closed. You own it.`);
 });
+
+// A problem the inspection found before you bought was in the report, not a surprise. The ledger marks it, and a lesson
+// says what the report found and what the seller took off for it; what turned up later is the surprise. Items kept
+// before they were tagged are told apart by name and by the report.
+test('problems in your inspection report aren\'t called surprises', () => {
+  let said = 0, credit = 0;
+  for (const { d } of closings()) {
+    const s = d.summary, L = d.ledger;
+    const pre = Object.entries(d.issues).filter(([, x]) => x.preBuy).map(([iid]) => ISSUES[iid].name.toLowerCase());
+    const sl = s.lessons.map(t => t.match(/Surprises (after that )?cost .*$/)?.[0]).find(Boolean);
+    if (sl) assert.ok(!pre.some(n => sl.includes(n)), `${s.address}: "${sl}" names a problem from the report (${pre.join(', ')})`);
+    // 'After that' follows what it refers to.
+    for (const t of s.lessons) if (/Surprises after that/.test(t)) assert.match(t, /^The inspection found .*\. Surprises after that cost/);
+    const items = s.lines.find(l => l.label === 'Surprises')?.items || [];
+    for (const x of L.surprises.filter(y => y.kind === 'known' && y.amount)) assert.ok(items.some(([n]) => n === `${x.label} (in your inspection report)`), `${s.address}: ${x.label} isn't marked as in the report`);
+    const known = L.surprises.filter(y => y.kind === 'known').reduce((a, y) => a + y.amount, 0);
+    if (s.how !== 'sold' || known <= 3000) continue;
+    const want = `The inspection found ${S.money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${S.money(L.sellerCredit)} off for them` : 'you paid full price anyway'}.`;
+    const has = s.lessons.some(t => t === want || t.startsWith(`${want} Surprises after that cost `));
+    assert.ok(has || s.lessons.length === 4, `${s.address}: ${s.lessons.join(' | ')}`);
+    if (has) { said++; if (L.sellerCredit) credit++; }
+  }
+  assert.ok(said > 30 && credit > 5, `only ${said} report lessons, ${credit} of them with a seller credit`);
+  // Items from before the tags.
+  const d = { issues: { water: { state: 'fixed', preBuy: true }, mold: { state: 'fixed' } } };
+  assert.deepEqual([
+    { label: 'Basement water intrusion', amount: 6200 }, { label: 'Mold behind the shower wall', amount: 3800 },
+    { label: 'Redoing sloppy kitchen work', amount: 2000 }, { label: 'A new crew\'s prices for the rest of the job', amount: 5000 },
+    { label: 'Lumber and drywall prices went up 7%', amount: 900 }, { label: 'Required by the buyer\'s FHA lender: roof: failing', amount: 14500 },
+    { label: 'Not finished before the sale', amount: -1500 },
+  ].map(x => S.surpriseKind(d, x)), ['known', 'found', 'crew', 'crew', 'prices', 'fha', 'unfinished']);
+});

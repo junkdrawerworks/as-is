@@ -395,7 +395,7 @@ function renoWeek(G, d, rng) {
       d.priced = true;
       let total = 0;
       for (const t of d.tasks) if (!t.complete) { const up = round((t.cost - t.spent) * 0.07, 10); t.cost += up; t.extra += up; total += up; }
-      d.ledger.surprises.push({ label: 'Lumber and drywall prices went up 7%', amount: total });
+      d.ledger.surprises.push({ label: 'Lumber and drywall prices went up 7%', amount: total, kind: 'prices' });
       note(d, G.week, 'Lumber and drywall went up 7%. Everything left on the job costs more.', 'bad');
     }
     if (c.risk.walkoff && rng.chance(c.risk.walkoff)) {
@@ -524,10 +524,12 @@ export function resolve(G, choice) {
     switch (p.kind) {
       case 'issue': {
         const is = ISSUES[p.iid], s = d.issues[p.iid];
+        // Each fix is kept as known (in the report before you bought) or found, for the ledger.
+        const entry = { label: is.name, amount: p.cost, kind: s.preBuy ? 'known' : 'found', iid: p.iid };
         if (choice === 'fix' && d.phase !== 'reno') {
           s.state = 'fixed';
           if (is.needs) d.levels[is.area] = Math.max(d.levels[is.area], TIER_TARGET[is.needs]);
-          d.ledger.surprises.push({ label: is.name, amount: p.cost });
+          d.ledger.surprises.push(entry);
           pay(G, d, p.cost, 'surprise', is.area);
           note(d, G.week, `Fixed the ${is.name.toLowerCase()}: ${money(p.cost)}.`, 'money');
         } else if (choice === 'fix') {
@@ -545,7 +547,7 @@ export function resolve(G, choice) {
           }
           t.total += is.weeks; t.cost += cost; t.extra += cost;
           if (t.complete) t.complete = false;
-          d.ledger.surprises.push({ label: is.name, amount: cost });
+          d.ledger.surprises.push(entry);
           note(d, G.week, `Fixing the ${is.name.toLowerCase()}: ${money(cost)}.`, 'money');
         } else if (choice === 'patch') {
           s.state = 'patched';
@@ -562,7 +564,7 @@ export function resolve(G, choice) {
         const t = d.tasks.find(x => x.area === p.area);
         if (choice === 'redo') {
           t.redone = true; t.complete = false; t.total += p.weeks; t.cost += p.redo; t.extra += p.redo;
-          d.ledger.surprises.push({ label: `Redoing sloppy ${AREAS[p.area].name.toLowerCase()} work`, amount: p.redo });
+          d.ledger.surprises.push({ label: `Redoing sloppy ${AREAS[p.area].name.toLowerCase()} work`, amount: p.redo, kind: 'crew' });
           note(d, G.week, `Redoing the ${AREAS[p.area].name.toLowerCase()}: ${money(p.redo)} and ${p.weeks} more weeks of work.`, 'money');
         } else {
           d.levels[p.area] = Math.max(d.levels[p.area], TIER_TARGET[t.tier] - 1);
@@ -579,7 +581,7 @@ export function resolve(G, choice) {
         for (const t of d.tasks) if (!t.complete) { const up = round((t.cost - t.spent) * (mult - 1), 10); t.cost += up; t.extra += up; total += up; }
         d.workers = to;
         d.crewStart = G.week + (to === 'gc' ? 3 : 2);
-        d.ledger.surprises.push({ label: 'A new crew\'s prices for the rest of the job', amount: total });
+        d.ledger.surprises.push({ label: 'A new crew\'s prices for the rest of the job', amount: total, kind: 'crew' });
         note(d, G.week, to === 'gc' ? 'Hired Northgate Builders to finish. They start in three weeks, at their prices.' : 'Found another handyman. Starts in two weeks.', 'info');
         break;
       }
@@ -783,7 +785,7 @@ function fhaChoice(G, d, p, choice) {
     for (const it of p.items) {
       if (it.area) d.levels[it.area] = Math.max(d.levels[it.area], 3);
       if (it.iid) d.issues[it.iid].state = 'fixed';
-      d.ledger.surprises.push({ label: `Required by the buyer's FHA lender: ${it.label.toLowerCase()}`, amount: it.fix });
+      d.ledger.surprises.push({ label: `Required by the buyer's FHA lender: ${it.label.toLowerCase()}`, amount: it.fix, kind: 'fha', ...(it.area ? { area: it.area } : { iid: it.iid }) });
       pay(G, d, it.fix, 'surprise', it.area || ISSUES[it.iid].area);
     }
     k.close += 2;
@@ -821,7 +823,7 @@ function closeSale(G, d, price, rng) {
   // Sold before the work was done: surprise fixes are listed at what they were agreed at, but only part of that was
   // spent. The difference gets its own item, so the items under Surprises add up to the line.
   const agreed = L.surprises.reduce((s, x) => s + x.amount, 0), spent = Object.values(L.surprise).reduce((s, v) => s + v, 0);
-  if (agreed - spent >= 1) L.surprises.push({ label: 'Not finished before the sale', amount: -(agreed - spent) });
+  if (agreed - spent >= 1) L.surprises.push({ label: 'Not finished before the sale', amount: -(agreed - spent), kind: 'unfinished' });
   for (const c of L.credits) G.cash -= c.amount;
   G.cash += price;
   if (d.loan) G.cash -= d.loan.purchase + d.loan.reno + d.loan.priv;
@@ -945,6 +947,20 @@ function rentingWeek(G, d, rng) {
 }
 
 // ---------- The ledger ----------
+// What kind of cost an item under Surprises is: a problem the inspection found before you bought ('known'), one found
+// after ('found'), a repair the buyer's FHA lender required ('fha'), the crew's doing ('crew'), a rise in prices
+// ('prices'), or the part of the fixes not finished before an as-is sale ('unfinished'). Items kept before they were
+// tagged are told apart by their labels, and a problem by whether it was in your inspection report.
+const issueOf = x => x.iid || Object.keys(ISSUES).find(i => ISSUES[i].name === x.label);
+export function surpriseKind(d, x) {
+  if (x.kind) return x.kind;
+  if (x.amount < 0) return 'unfinished';
+  if (/^Required by the buyer's FHA lender/.test(x.label)) return 'fha';
+  if (/^Redoing sloppy|^A new crew's prices/.test(x.label)) return 'crew';
+  if (/^Lumber and drywall/.test(x.label)) return 'prices';
+  return d.issues[issueOf(x)]?.preBuy ? 'known' : 'found';
+}
+
 export function ledgerLines(d) {
   const L = d.ledger;
   const sum = o => Object.values(o).reduce((s, v) => s + v, 0);
@@ -961,7 +977,7 @@ export function ledgerLines(d) {
   add('Insurance', -L.insurance);
   add('Utilities', -L.utilities);
   add('Renovation', -sum(L.reno), { areas: Object.entries(L.reno).sort(([a], [b]) => AREA_IDS.indexOf(a) - AREA_IDS.indexOf(b)).map(([a, v]) => [AREAS[a].name, Math.round(v)]) });
-  add('Surprises', -sum(L.surprise), { items: L.surprises.filter(s => s.amount).map(s => [s.label, Math.round(s.amount)]) });
+  add('Surprises', -sum(L.surprise), { items: L.surprises.filter(s => s.amount).map(s => [s.label + (surpriseKind(d, s) === 'known' ? ' (in your inspection report)' : ''), Math.round(s.amount)]) });
   add('Other costs', -L.events.reduce((s, e) => s + e.amount, 0), { items: L.events.map(e => [e.label, -Math.round(e.amount)]) });
   add('Staging', -L.staging);
   add('Rent collected', L.rent);
@@ -1000,6 +1016,16 @@ export function soldUnder(G, d) {
   return { v, text: `${head} ${cause}` };
 }
 
+// Everyday names for the systems, for the lessons.
+const SYS_NOUN = { roof: 'roof', hvac: 'furnace', electric: 'wiring', plumbing: 'plumbing', foundation: 'foundation' };
+
+// What an FHA lender's required repairs were for, in words: 'the failing roof', 'the knob-and-tube wiring'.
+const fhaName = x => {
+  const what = x.label.replace(/^Required by the buyer's FHA lender: /, '').replace(/ \((disclosed|patched)\)$/, '');
+  const sys = what.match(/^(.*): (\w+)$/), area = sys && SYSTEMS.find(a => AREAS[a].name.toLowerCase() === sys[1]);
+  return sys ? `the ${sys[2]} ${area ? SYS_NOUN[area] : sys[1]}` : `the ${what}`;
+};
+
 function summarize(G, d) {
   const h = d.house, L = d.ledger, hood = HOODS[h.hood];
   const profit = Math.round(G.cash - d.cashStart);
@@ -1008,6 +1034,7 @@ function summarize(G, d) {
   const reno = Object.values(L.reno).reduce((s, v) => s + v, 0);
   const surprises = Object.values(L.surprise).reduce((s, v) => s + v, 0);
   const lessons = [];
+  const say = (kind, v, text) => lessons.push({ kind, v, text });
   const m = G.market;
   const val = lv => value(h, lv, m, { hidden: false });
   const final = d.levels, base = val(final);
@@ -1048,13 +1075,32 @@ function summarize(G, d) {
   // Sold well under the agent's number.
   const under = soldUnder(G, d);
   if (under) lessons.push(under);
-  // Surprises.
-  const found = Object.entries(d.issues).filter(([, s]) => ['found', 'fixed', 'patched', 'known'].includes(s.state) && !s.preBuy);
-  if (surprises > 3000) {
-    const names = L.surprises.filter(x => x.amount > 0).map(x => x.label.charAt(0).toLowerCase() + x.label.slice(1)).slice(0, 4);
+  // Surprises, by kind. Before an as-is sale mid-job only part of what was agreed was spent, so each kind counts at
+  // that share (and to the $100).
+  const agreed = L.surprises.filter(x => x.amount > 0), agreedTotal = agreed.reduce((s, x) => s + x.amount, 0);
+  const share = agreedTotal > 0 ? Math.min(1, surprises / agreedTotal) : 1;
+  const of = kinds => agreed.filter(x => kinds.includes(surpriseKind(d, x)));
+  const amt = list => { const a = list.reduce((s, x) => s + x.amount, 0) * share; return share < 1 ? round(a, 100) : Math.round(a); };
+  const lower = s => s.charAt(0).toLowerCase() + s.slice(1);
+  // What the inspection found before you bought, and what the seller took off for it; then what turned up after, in
+  // the same lesson when both did, so 'after that' always follows what it refers to.
+  const known = amt(of(['known'])), after = of(['found', 'prices']), afterAmt = amt(after);
+  const report = known > 3000 ? `The inspection found ${money(known)} of problems before you bought; ${L.sellerCredit ? `the seller took ${money(L.sellerCredit)} off for them` : 'you paid full price anyway'}.` : '';
+  const reportV = Math.max(known - L.sellerCredit, known / 4);
+  if (afterAmt > 3000) {
+    const found = Object.entries(d.issues).filter(([, s]) => ['found', 'fixed', 'patched', 'known'].includes(s.state) && !s.preBuy);
     const catchable = d.inspection === 'none' ? found.filter(([iid]) => ISSUES[iid].inspect >= 0.5).map(([iid]) => ISSUES[iid].name.toLowerCase()) : [];
-    lessons.push({ v: surprises, text: `Surprises cost ${money(surprises)}${names.length ? ` (${listify(names)})` : ''}.${catchable.length ? ` You waived the inspection, which would likely have flagged the ${listify(catchable)}.` : ''}` });
+    say('surprise', afterAmt + (report ? reportV : 0), `${report ? `${report} ` : ''}Surprises ${report ? 'after that ' : ''}cost ${money(afterAmt)} (${listify(after.map(x => lower(x.label)).slice(0, 4))}).${catchable.length ? ` You waived the inspection, which would likely have flagged the ${listify(catchable)}.` : ''}`);
+  } else if (report) say('surprise', reportV, report);
+  // The crew's doing.
+  const crew = of(['crew']), redo = amt(crew.filter(x => /^Redoing sloppy/.test(x.label))), newCrew = amt(crew.filter(x => /^A new crew's prices/.test(x.label)));
+  if (redo + newCrew > 2000) {
+    const parts = [redo >= 100 && `redoing the crew's sloppy work cost ${money(redo)}`, newCrew >= 100 && `a new crew's prices for the rest of the job cost ${money(newCrew)}`].filter(Boolean);
+    say('crew', redo + newCrew, `${parts.join(', and ').replace(/^./, c => c.toUpperCase())}.`);
   }
+  // Repairs the buyer's FHA lender required before it would close.
+  const fha = of(['fha']), fhaAmt = amt(fha);
+  if (fhaAmt > 2000) say('fha', fhaAmt, `The buyer's FHA lender wouldn't close until you fixed ${listify(fha.map(fhaName))}: ${money(fhaAmt)}.`);
   const buyerFound = Object.entries(d.issues).filter(([, s]) => s.buyerFound).map(([iid]) => ISSUES[iid].name.toLowerCase());
   const credits = L.credits.reduce((s, c) => s + c.amount, 0);
   // What the buyer's inspector asked credits for that you knew about: failing systems left as they were, and problems
