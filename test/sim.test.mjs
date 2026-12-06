@@ -2042,3 +2042,29 @@ test('decision sheets say what each choice costs, in words', () => {
   assert.equal(head({ ...s, profit: -15400, invested: 51000, endCash: 90000 }), 'You put $51K of your cash into it and got $36K back.');
   assert.equal(head({ ...s, profit: 30000, invested: 100000, roi: 0.3, endCash: 140000 }), 'A 30% return on the $100K of your cash it tied up.');
 });
+
+// A flip's notes were thrown away when it sold, and the house screen showed only the newest 14. The ledger keeps them
+// all, folded under 'Week by week'; the house screen folds the older ones under 'All N notes'. Older flips go without.
+test('a flip\'s notes are kept with its ledger, and the house screen can show all of them', () => {
+  const G = playRun(4 * 7919, { style: 'casual', maxWeeks: 200, stop: g => g.deal?.phase === 'closed' });
+  const d = G.deal, s = d.summary;
+  assert.deepEqual(s.log, d.log.map(({ w, text, tone }) => ({ w, text, tone })), 'the summary\'s notes aren\'t the flip\'s');
+  assert.equal(s.log[s.log.length - 1].text, `Sold for ${S.money(s.sold)}.`);
+  const ledger = html(V.ledger(G, { tab: 'inside', open: {} }, s, false));
+  assert.ok(ledger.includes('<summary>Week by week</summary>'), 'no Week by week on the ledger');
+  for (const e of s.log) assert.ok(ledger.includes(`<span>${V.day(e.w)}</span>${e.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`), `the ledger leaves out '${e.text}'`);
+  const old = { ...s };
+  delete old.log;
+  assert.ok(!html(V.ledger(G, { tab: 'inside' }, old, false)).includes('Week by week'), 'an older flip shows an empty Week by week');
+  // On the house screen: the newest 14, then the rest folded.
+  const R = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
+  const notes = R.deal.log;
+  const screen = () => html(V.deal(R, { screen: 'deal', tab: 'inside', open: {} }));
+  while (notes.length <= 14) notes.unshift({ w: 0, text: `Note ${notes.length}`, tone: 'info' });
+  notes.unshift({ w: 0, text: 'The oldest note.', tone: 'info' });
+  const h = screen();
+  assert.ok(h.includes(`<summary>All ${notes.length} notes</summary>`) && h.includes('The oldest note.'), 'the older notes can\'t be seen');
+  assert.equal((h.match(/<li class="t-/g) || []).length, notes.length, 'a note is shown twice or not at all');
+  R.deal.log = notes.slice(-14);
+  assert.ok(!screen().includes('notes</summary>'), 'All notes with nothing more to show');
+});

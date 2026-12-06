@@ -919,8 +919,8 @@ function closeSale(G, d, price, rng) {
   if (d.loan) G.cash -= d.loan.purchase + d.loan.reno + d.loan.priv;
   d.minCash = Math.min(d.minCash, G.cash);
   d.phase = 'closed'; d.closedWeek = G.week;
-  d.summary = summarize(G, d);
   note(d, G.week, `Sold for ${money(price)}.`, 'good');
+  d.summary = summarize(G, d);
   void rng;
 }
 
@@ -1447,6 +1447,8 @@ function summarize(G, d) {
     bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
     weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea, ...(whole ? { worthBy: 'investor' } : {}),
     lessons: sorted.slice(0, 4).map(l => l.text),
+    // The flip's notes, kept with its ledger (flips closed before they were kept have none).
+    log: d.log.map(({ w, text, tone }) => ({ w, text, tone })),
     verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',
   };
 }

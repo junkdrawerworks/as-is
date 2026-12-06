@@ -330,6 +330,8 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .log li.t-bad { border-color: var(--down); }
 .log li.t-money { border-color: var(--tape); }
 .log li.t-info { border-color: var(--info); }
+.more-notes summary { cursor: pointer; color: var(--muted); font-size: .88rem; padding: 12px 0; }
+.more-notes .log { margin-top: 4px; }
 .toggle { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; font-size: .9rem; background: var(--card); padding: 10px 12px; border-radius: 12px; cursor: pointer; }
 .toggle input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
 .alt { margin-top: 16px; background: var(--card); border-radius: 12px; padding: 4px 12px; }

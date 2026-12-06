@@ -520,7 +520,7 @@ export function deal(G, ui) {
   if (d.phase === 'contract') out.push(['contract', contract(G, d)]);
   if (d.phase === 'renting') out.push(['renting', renting(G, d)]);
   if (d.phase === 'wholesale') out.push(['ws', `<div class="page"><p>Selling to an investor for <b>${$(d.wholesalePrice)}</b>. Closing ${day(d.wholesaleWeek)}.</p></div>`]);
-  out.push(['log', logView(d)]);
+  out.push(['log', logView(d, ui)]);
   // Last, so it can stay pinned to the bottom of the screen over the whole page.
   if (S.canTick(G)) out.push(['clock', clock(G, ui)]);
   return out;
@@ -684,9 +684,12 @@ function renting(G, d) {
   </div></div>`;
 }
 
-function logView(d) {
-  const list = d.log.slice(-14).reverse();
-  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${list.map(e => `<li class="t-${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`).join('')}</ul></div>`;
+// The newest 14 notes, newest first; the rest folded under them.
+const noteLi = e => `<li class="t-${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`;
+function logView(d, ui) {
+  const older = d.log.slice(0, -14).reverse();
+  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${d.log.slice(-14).reverse().map(noteLi).join('')}</ul>
+    ${older.length ? `<details class="more-notes" data-details="notes"${ui.open?.notes ? ' open' : ''}><summary>All ${d.log.length} notes</summary><ul class="log">${older.map(noteLi).join('')}</ul></details>` : ''}</div>`;
 }
 
 // ---------- Decisions ----------
@@ -853,6 +856,8 @@ export function ledger(G, ui, sum, fresh) {
       <p class="legend"><i class="spent"></i>Cost <i class="added"></i>${investor ? 'What the investor paid for it' : 'Added to the price'}</p></div></div>`]);
   }
   if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
+  // Every note the flip wrote, in order, folded away (flips closed before the notes were kept have none).
+  if (sum.log?.length) out.push(['weeks', `<div class="page"><details class="more-notes" data-details="ledger-log"${ui.open?.['ledger-log'] ? ' open' : ''}><summary>Week by week</summary><ul class="log">${sum.log.map(noteLi).join('')}</ul></details></div>`]);
   out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
   return out;
 }
