@@ -382,6 +382,48 @@ for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}']
   await c.close();
 }
 
+// A browser that won't keep site data: the title says the run ends when the page closes, the first save says it once,
+// and past runs last the session. In the Artifact viewer (a stand-in here) its snapshot keeps the run and past runs
+// across a reload, so neither says so.
+const blocked = () => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } });
+const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when the page closes.';
+{
+  const { c, p, errors } = await fresh({}, blocked);
+  assert.ok(await p.isVisible(`.title >> text=${NO_STORE}`), 'the title doesn\'t say site data isn\'t being kept');
+  await p.tap('[data-act="new"]');
+  assert.equal(await p.$eval('#toast', t => t.textContent), NO_STORE, 'the first save that wasn\'t kept said nothing');
+  await p.tap('[data-act="wait"]');
+  assert.notEqual(await p.$eval('#toast', t => t.textContent), NO_STORE, 'it said so again on the next save');
+  await p.evaluate(() => { const A = window.__asis; A.G.flips.push({ address: '1 Test St', hood: 'maple', weeks: 10, profit: 5000, how: 'sold' }); A.commit(); });
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="title"]');
+  assert.ok(await p.isVisible('.runs >> text=Started over'), 'past runs were lost within the session');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+{
+  const viewer = () => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('The operation is insecure.', 'SecurityError'); } });
+    window.claude = { hot: { snapshot(fn) { window.__snapshot = fn; }, ready(cb) { cb(JSON.parse(sessionStorage.getItem('hot') || '{}')); } } };
+  };
+  const { c, p, errors } = await fresh({}, viewer);
+  assert.ok(!await p.isVisible(`text=${NO_STORE}`), 'the viewer\'s title says the run ends when the page closes');
+  await p.tap('[data-act="new"]');
+  assert.notEqual(await p.$eval('#toast', t => (t.hidden ? '' : t.textContent)), NO_STORE, 'in the viewer, the first save said it wasn\'t kept');
+  await p.evaluate(() => { const A = window.__asis; A.G.flips.push({ address: '1 Test St', hood: 'maple', weeks: 10, profit: 5000, how: 'sold' }); A.commit(); });
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  await p.tap('.confirm [data-act="new"]');
+  const seed = await p.evaluate(() => { sessionStorage.setItem('hot', JSON.stringify(window.__snapshot())); return window.__asis.G.seed; });
+  await p.reload();
+  assert.equal(await p.evaluate(() => window.__asis.G?.seed), seed, 'the viewer\'s snapshot did not hand the run back');
+  await p.tap('[data-act="title"]');
+  assert.ok(await p.isVisible('.runs >> text=Started over'), 'the viewer\'s snapshot did not hand past runs back');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
 // Two tabs on one run (or the installed app beside a browser tab): a month waited in one shows in the other without a
 // reload, and a tap in a tab that missed it (asleep in the background) takes up the other's run instead of writing
 // its old one over it.

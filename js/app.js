@@ -11,7 +11,13 @@ const store = {
   put(k, text) { try { localStorage.setItem(k, text); return true; } catch { return false; } },
   get(k) { try { return JSON.parse(store.raw(k)); } catch { return null; } },
   set(k, v) { return store.put(k, JSON.stringify(v)); },
+  del(k) { try { localStorage.removeItem(k); } catch { /* nothing to remove */ } },
 };
+// Whether this browser keeps site data at all: one test write. Without it, and outside the Artifact viewer (whose
+// snapshot hands the run back after a reload), a run lasts as long as the page, and the title says so.
+const keeps = store.put('as-is.check', '1');
+store.del('as-is.check');
+const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when the page closes.';
 
 // The saved run is checked before it's played. One that can't be played (damaged, or from another version) is copied
 // to its own key before anything can write over it, in case a later version can read it, and the title says so.
@@ -26,6 +32,7 @@ if (lastText && !G) {
 const ui = {
   screen: G && !G.over ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
   hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {}, unreadable,
+  noStore: !keeps && !window.claude?.hot ? NO_STORE : '',
 };
 if (ui.screen === 'home') ui.screen = G.deal ? 'deal' : 'town';
 
@@ -176,8 +183,15 @@ function save() {
   const text = JSON.stringify(G);
   if (caughtUp(text)) return false;
   committed = text;
-  if (store.put(KEY, text)) lastText = text;
+  if (store.put(KEY, text)) lastText = text; else unsaved();
   return true;
+}
+// The first save in a run that the browser won't keep says so, once (the viewer's snapshot keeps it there).
+let warned = null;
+function unsaved() {
+  if (window.claude?.hot || warned === G.seed) return;
+  warned = G.seed;
+  toast(NO_STORE);
 }
 function commit() { const saved = save(); render(); return saved; }
 
@@ -207,7 +221,7 @@ window.addEventListener('storage', e => {
     if (!e.newValue || e.newValue === lastText) return;
     const next = S.loadSave(e.newValue);
     if (next) adopt(next, e.newValue);
-  } else if (e.key === RUNS && ui.screen === 'title') render();
+  } else if (e.key === RUNS) { memRuns = null; if (ui.screen === 'title') render(); }
 });
 
 // An action (or a week on the clock) that throws partway could leave the run half-changed: it goes back to the run as
@@ -283,12 +297,15 @@ function newRun() {
   window.scrollTo(0, 0);
 }
 // Past runs, one line each. Anything in the stored list that isn't a run is left out.
-function getRuns() { const r = store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
+// They're kept in memory too, as this page last wrote them, so they last the session in a browser that won't store them.
+let memRuns = null;
+function getRuns() { const r = memRuns ?? store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
+function putRuns(list) { memRuns = list; store.set(RUNS, list); }
 function recordRun(result) {
   const runs = getRuns();
   if (runs.some(r => r.seed === G.seed && r.result === result)) return;
   runs.unshift({ seed: G.seed, result, weeks: result === 'won' ? G.won.week : G.week, flips: G.flips.length, cash: Math.round(G.cash), at: Date.now() });
-  store.set(RUNS, runs.slice(0, 20));
+  putRuns(runs.slice(0, 20));
 }
 
 // ---------- Actions ----------
@@ -471,13 +488,14 @@ function toast(text) {
 
 // ---------- Start ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-// In the Artifact viewer, a reload of the page hands the run back.
+// In the Artifact viewer, a reload of the page hands the run back, and past runs with it.
 function start(data) {
   const back = !G && data?.G ? S.loadSave(data.G) : null;
   if (back) { G = back; committed = JSON.stringify(G); ui.screen = G.over ? 'title' : G.deal ? 'deal' : 'town'; }
+  if (Array.isArray(data?.runs) && !Array.isArray(store.get(RUNS))) memRuns = data.runs;
   render();
 }
-window.claude?.hot?.snapshot?.(() => ({ G }));
+window.claude?.hot?.snapshot?.(() => ({ G, runs: getRuns() }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 if (!document.documentElement.hasAttribute('data-single') && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
