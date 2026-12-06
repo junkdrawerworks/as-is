@@ -136,3 +136,82 @@ test('saved runs from earlier versions play on to a ledger that adds up', () => 
     assert.ok(Number.isFinite(G.cash), `${f}: cash went bad`);
   }
 });
+
+// Buy the cheapest house over asking with hard money, plan what a sharp investor would, and finish the work.
+function boughtAndBuilt(seed, plan = null) {
+  const G = S.newGame(seed);
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+  if (!l) return null;
+  const p = plan || M.bestPlan(l.house, l.house.levels, G.market);
+  for (const a of AREA_IDS) if (p[a] && !M.tierUseful(l.house.levels, a, p[a])) p[a] = 0;
+  l.draft = { plan: p, contractor: 'gc' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+  if (!G.deal) return null;
+  S.startWork(G);
+  for (let i = 0; i < 300 && G.deal.phase === 'reno'; i++) {
+    const q = G.deal.pending;
+    if (q) S.resolve(G, { crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix', sloppy: 'keep', walkoff: 'gc' }[q.kind] || 'ok'); else S.tick(G);
+  }
+  while (G.deal?.pending) S.resolve(G, 'ok');
+  return G.deal?.phase === 'ready' ? G : null;
+}
+
+// List it a little under the agent's number and take offers until it's under contract with a credit agreed at the
+// buyer's inspection.
+function underContractWithCredit(seed) {
+  const G = boughtAndBuilt(seed);
+  if (!G) return null;
+  S.listHouse(G, Math.round(S.agentRange(G, G.deal).mid * 0.9 / 1000) * 1000, false);
+  for (let i = 0; i < 200; i++) {
+    const d = G.deal, q = d.pending;
+    if (d.phase === 'contract' && d.contract.credit && !q) return G;
+    if (q?.kind === 'offer' || q?.kind === 'final') { S.resolve(G, 'accept'); continue; }
+    if (q?.kind === 'buyerInspection') { S.resolve(G, 'credit'); continue; }
+    if (q) { S.resolve(G, { fha: 'fix', crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix', appraisal: 'match' }[q.kind] || 'ok'); continue; }
+    if (d.phase !== 'listed' && d.phase !== 'contract') return null;
+    S.tick(G);
+  }
+  return null;
+}
+
+test('a credit promised to a buyer who walks away is not paid at the sale', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 200 && checked < 6; seed++) {
+    const G = underContractWithCredit(seed * 13 + 1);
+    if (!G) continue;
+    // The appraisal comes in low and the player holds firm until this buyer walks (the same way out as a loan that falls through).
+    const k = G.deal.contract;
+    for (let i = 0; i < 30 && G.deal.phase === 'contract'; i++) { G.deal.pending = { kind: 'appraisal', appraised: k.price - 30000, price: k.price }; S.resolve(G, 'hold'); }
+    while (G.deal.pending) S.resolve(G, 'ok');
+    if (G.deal.phase !== 'listed') continue;
+    for (let i = 0; i < 300 && G.deal.phase !== 'closed'; i++) {
+      const q = G.deal.pending;
+      if (q) { S.resolve(G, { offer: 'accept', final: 'accept', buyerInspection: 'refuse', fha: 'fix', appraisal: 'match', crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix' }[q.kind] || 'ok'); continue; }
+      if (S.canTick(G)) S.tick(G); else break;
+    }
+    if (G.deal.phase !== 'closed' || G.deal.ledger.how !== 'sold') continue;
+    checked++;
+    const paid = G.deal.ledger.credits.filter(c => /buyer's inspection/.test(c.label)).reduce((s, c) => s + c.amount, 0);
+    const owed = G.deal.contract?.credit || 0; // what the buyer who actually closed was promised
+    assert.ok(paid <= owed + 1, `paid ${paid} in inspection credits; the buyer who closed was owed ${owed}`);
+    assert.ok(adds(G.deal.summary), 'the ledger still adds up');
+  }
+  assert.ok(checked >= 3, `only ${checked} sales after a buyer walked`);
+});
+
+test('selling to an investor out of a contract pays none of that buyer\'s credits', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 200 && checked < 4; seed++) {
+    const G = underContractWithCredit(seed * 13 + 1);
+    if (!G) continue;
+    // A cash crisis already waiting under contract (a save from before crises stopped under contract) is answered by selling.
+    G.deal.pending = { kind: 'crisis', amount: 20000, offer: 100000, canBorrow: false };
+    S.resolve(G, 'sell');
+    for (let i = 0; i < 10 && G.deal.phase !== 'closed'; i++) { if (G.deal.pending) S.resolve(G, 'ok'); else S.tick(G); }
+    assert.equal(G.deal.ledger.how, 'wholesale');
+    checked++;
+    assert.deepEqual(G.deal.ledger.credits, [], 'the investor sale paid the retail buyer\'s credit');
+    assert.ok(adds(G.deal.summary), 'the ledger still adds up');
+  }
+  assert.ok(checked >= 3, `only ${checked} contracts checked`);
+});

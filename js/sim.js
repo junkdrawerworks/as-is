@@ -567,6 +567,7 @@ export function resolve(G, choice) {
           crisis(G, d);
           return;
         }
+        dropContract(d);
         d.wholesalePrice = p.offer; d.wholesaleWeek = G.week + 2; d.phase = 'wholesale';
         note(d, G.week, `Out of cash. Selling as-is to an investor for ${money(p.offer)}.`, 'bad');
         break;
@@ -705,15 +706,23 @@ function contractWeek(G, d, rng) {
 }
 
 function backOnMarket(d, week, text) {
-  d.contract = null; d.phase = 'listed';
+  dropContract(d); d.phase = 'listed';
   note(d, week, text, 'bad');
   ask(d, { kind: 'news', text });
+}
+
+// A contract that falls through takes its promises with it: credits agreed with that buyer (tagged with the week
+// the contract started) aren't owed to the next one. Credits in older saves carry no tag and stay.
+function dropContract(d) {
+  const k = d.contract;
+  if (k) d.ledger.credits = d.ledger.credits.filter(c => c.k == null || c.k !== k.start);
+  d.contract = null;
 }
 
 function buyerInspectionChoice(G, d, p, choice, rng) {
   const k = d.contract;
   if (choice === 'credit') {
-    d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount });
+    d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount, k: k.start });
     k.credit = (k.credit || 0) + p.amount;
     note(d, G.week, `Gave the buyer a ${money(p.amount)} credit.`, 'money');
     return next(d);
@@ -721,7 +730,7 @@ function buyerInspectionChoice(G, d, p, choice, rng) {
   if (choice === 'half') {
     const half = round(p.amount / 2, 100);
     if (rng.chance(0.55)) {
-      d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection (negotiated)', amount: half });
+      d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection (negotiated)', amount: half, k: k.start });
       k.credit = (k.credit || 0) + half;
       note(d, G.week, `The buyer took ${money(half)}.`, 'good');
       return next(d);
