@@ -17,7 +17,24 @@ const styles = { colonial: 2, bungalow: 1, cape: 1.5, ranch: 1 };
 const lv = n => ({ kitchen: n, baths: n, floors: n, paint: n, curb: n, roof: n, hvac: n, electric: n, plumbing: n, foundation: n });
 const house = (style, i) => ({ id: 3 + i, style, stories: styles[style], address: '42 Depot St', colors: { siding: ['#c9b48f', '#9fb3a6', '#b7c4cc', '#d8cdb5'][i % 4], trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: i } });
 let html = '';
-if (what === 'ext' || what === 'cut') {
+// Problems you know about, as the screens pass them: { area, name }.
+const issue = (area, name) => ({ area, name });
+const ISSUE = { roof: [issue('roof', 'Rotted roof decking')], curb: [issue('curb', 'A curb problem')], hvac: [issue('hvac', 'Cracked heat exchanger')], plumbing: [issue('plumbing', 'Corroded galvanized pipes'), issue('plumbing', 'Root-choked sewer line')], electric: [issue('electric', 'Recalled breaker panel'), issue('electric', 'Aluminum branch wiring')], foundation: [issue('foundation', 'Foundation settlement'), issue('foundation', 'Basement water intrusion')], baths: [issue('baths', 'Rotted subfloor under the tub'), issue('baths', 'Mold behind the shower wall')], floors: [issue('floors', 'Termite damage in the sills'), issue('floors', 'Asbestos floor tile')] };
+if (what === 'flags') {
+  // ?what=flags: issue flags where they land. Outside, the roof's and the front's (an inside problem draws nothing
+  // there); the roof's detail; the cutaway's roof flag and check mark in the attic; and each area's detail.
+  Object.keys(styles).forEach((st, i) => {
+    const h = house(st, i), all = [...ISSUE.roof, ...ISSUE.curb, ...ISSUE.electric];
+    html += `<h3>${st}</h3><div class="row">`;
+    for (const n of [1, 4]) html += `<div>${exterior(h, lv(n), { issues: all })}</div>`;
+    html += `<div>${detail(h, lv(1), 'roof', { issues: ISSUE.roof })}</div>`;
+    html += `<div>${cutaway(h, lv(2), { furnish: 'old', issues: [...ISSUE.roof, ...ISSUE.floors], progress: { roof: 1, kitchen: 0.5 } })}</div>`;
+    html += '</div>';
+  });
+  html += '<h3>each area up close</h3><div class="row">';
+  for (const a of ['hvac', 'plumbing', 'electric', 'foundation', 'baths', 'floors', 'curb']) html += `<div>${detail(house('ranch', 1), lv(1), a, { furnish: 'old', issues: ISSUE[a] })}</div>`;
+  html += '</div>';
+} else if (what === 'ext' || what === 'cut') {
   Object.keys(styles).forEach((st, i) => {
     html += `<h3>${st}</h3><div class="row">`;
     for (let n = 0; n <= 5; n++) html += `<div>${what === 'ext' ? exterior(house(st, i), lv(n), { phase: n === 3 ? 'reno' : n === 5 ? 'listed' : '' }) : cutaway(house(st, i), lv(n), { furnish: n <= 2 ? 'old' : n === 5 ? 'staged' : 'empty', progress: n === 3 ? { kitchen: 0.4, roof: 1, baths: 0.7 } : null, issues: n === 1 ? [{ area: 'electric', name: 'Knob' }] : null })}</div>`;

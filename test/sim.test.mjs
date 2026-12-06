@@ -1687,3 +1687,55 @@ test('the ledger\'s picture opens where the work is, and an investor\'s sale has
   }
   assert.ok(inside >= 2 && outside >= 2, `${inside} inside, ${outside} outside`);
 });
+
+// Issue flags land on the problem: outside, only the roof's and the front's, the roof's on the roof's face; in the
+// cutaway, the roof's flag and check mark inside the attic; and the names, not '[object Object]'.
+test('issue flags sit on the problem, with their names', async () => {
+  const A = await import('../js/art.js');
+  const inTri = ([a, b, c], [x, y]) => {
+    const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    const d1 = s(a, b, [x, y]), d2 = s(b, c, [x, y]), d3 = s(c, a, [x, y]);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  };
+  const corners = ([x, y]) => [[x, y], [x + 14, y], [x, y + 14], [x + 14, y + 14]];
+  const flagsIn = svg => [...svg.matchAll(/<g class="flag"><rect x="([\d.]+)" y="([\d.]+)"[^>]*\/>.*?<title>([^<]*)<\/title><\/g>/g)].map(m => ({ at: [+m[1], +m[2]], name: m[3] }));
+  const pts = s => s.split(' ').map(p => p.split(',').map(Number));
+  const issues = [{ iid: 'decking', area: 'roof', name: 'Rotted roof decking' }, { iid: 'knob', area: 'electric', name: 'Knob-and-tube wiring' }];
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 2]));
+  for (const [style, stories] of Object.entries({ ranch: 1, colonial: 2, bungalow: 1, cape: 1.5 })) {
+    const h = { id: 3, style, stories, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+    const ext = A.exterior(h, lv, { issues });
+    assert.ok(!ext.includes('[object Object]'), `${style}: a flag named [object Object]`);
+    const f = flagsIn(ext);
+    assert.deepEqual(f.map(x => x.name), ['Rotted roof decking'], `${style}: outside, only the roof's problem has a flag`);
+    const roof = pts(ext.match(/<clipPath id="[^"]+"><polygon points="([^"]+)"\/>/)[1]);
+    assert.ok(corners(f[0].at).every(c => inTri(roof, c)), `${style}: the roof flag at ${f[0].at} is off the roof`);
+    // The roof's sheet: the same flag, inside its crop.
+    const det = A.detail(h, lv, 'roof', { issues: issues.slice(0, 1) }), [vx, vy, vw, vh] = det.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const g = flagsIn(det)[0];
+    assert.ok(g && corners(g.at).every(([x, y]) => x >= vx && x <= vx + vw / 2 && y >= vy && y <= vy + vh), `${style}: the roof flag is out of the roof's view, or past the middle where its slider starts`);
+    // The cutaway: the roof's flag and check mark inside the attic.
+    const cut = A.cutaway(h, lv, { issues: issues.slice(0, 1), progress: { roof: 1 } });
+    const attic = pts(cut.match(/<polygon points="([^"]+)" fill="#e3d4b8"/)[1]);
+    const cf = flagsIn(cut)[0];
+    assert.ok(corners(cf.at).every(c => inTri(attic, c)), `${style}: the cutaway's roof flag at ${cf.at} isn't in the attic`);
+    const [, cx, cy] = cut.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="6" fill="#2e7d4f"/).map(Number);
+    assert.ok([[cx - 6, cy - 6], [cx + 6, cy - 6], [cx, cy + 6]].every(c => inTri(attic, c)), `${style}: the roof's check mark at ${cx},${cy} isn't in the attic`);
+  }
+  const h = { id: 3, style: 'ranch', stories: 1, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+  assert.deepEqual(flagsIn(A.exterior(h, lv, { issues: ['A note from an older screen'] })).map(x => x.name), ['A note from an older screen']);
+  // Up close, a system's flag is on its spotlight, on the 'Now' side of where the slider starts, and none sits in a top
+  // corner where the slider's tags are.
+  const spot = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [190, 32, 96, 100] };
+  for (const a of ['hvac', 'plumbing', 'electric', 'foundation', 'baths', 'floors']) {
+    const d = A.detail(h, lv, a, { issues: [{ area: a, name: 'One' }, { area: a, name: 'Two' }] }), w = +d.match(/viewBox="0 0 (\d+)/)[1];
+    const fl = flagsIn(d);
+    assert.deepEqual(fl.map(x => x.name), ['One', 'Two'], a);
+    for (const { at: [x, y] } of fl) {
+      assert.ok(x + 14 <= w * A.splitFor(a) / 100, `${a}: the flag at ${x},${y} is past where the slider starts, under the 'after' side`);
+      if (spot[a]) { const [sx, sy, sw, sh] = spot[a]; assert.ok(x >= sx && x + 14 <= sx + sw && y >= sy && y + 14 <= sy + sh, `${a}: the flag at ${x},${y} is off the spotlight`); }
+      assert.ok(!((x < 80 || x + 14 > w - 190) && y < 41), `${a}: the flag at ${x},${y} is under the slider's tags`);
+    }
+  }
+  assert.ok(flagsIn(A.detail(h, lv, 'floors', { issues: [{ area: 'floors', name: 'One' }] }))[0].at[1] > 190, 'the floor\'s flag isn\'t on the floor');
+});

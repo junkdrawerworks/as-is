@@ -232,7 +232,14 @@ export function exterior(h, lv, opts = {}) {
     s += `<text x="${sx + 21}" y="${196}" font-size="4" text-anchor="middle" fill="#3d352d" font-family="sans-serif">ASHBY REALTY</text>`;
     if (opts.phase !== 'listed') s += R(sx + 6, 202, 30, 8, opts.phase === 'sold' ? '#a33a2c' : '#2f5d86', ST(0.6)) + `<text x="${sx + 21}" y="${208}" font-size="4.6" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">${opts.phase === 'sold' ? 'SOLD' : 'PENDING'}</text>`;
   }
-  if (opts.issues?.length) s += opts.issues.map((t, i) => flag(330 - i * 18, 70, t)).join('');
+  // Problems you know about, outside only (the cutaway shows the rest): a roof problem on the roof's face, a curb one at
+  // the front of the house. Each is { area, name }, or (from older callers) its name alone, which goes on the front.
+  let onRoof = 0, onFront = 0;
+  for (const t of opts.issues || []) {
+    const name = typeof t === 'string' ? t : t?.name;
+    if (t?.area === 'roof') { const [[, eaveY], [ax, ay]] = lay.roof; s += flag(ax - 40 + onRoof++ * 18, (ay + eaveY) / 2 + 8, name); }
+    else if (typeof t === 'string' || t?.area === 'curb') s += flag(bx + 12 + onFront++ * 18, by + 12, name);
+  }
   if (opts.tappable) {
     s += `<g class="hot" data-act="area" data-area="roof" tabindex="0" role="button" aria-label="Roof"><title>Roof</title>${P(lay.roof, 'transparent')}</g>`;
     s += `<g class="hot" data-act="area" data-area="curb" tabindex="0" role="button" aria-label="Curb appeal"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
@@ -553,6 +560,11 @@ export function cutaway(h, lv, opts = {}) {
   s += R(bx - 6, by - 6, bw + 12, bh + 10, '#8f8a80', ST(1.2));
   s += `<svg x="${bx}" y="${by}" width="${bw}" height="${bh}" viewBox="0 0 ${bw} ${bh}" overflow="hidden">${basement(bw, bh, lv, r)}</svg>`;
   s += R(bx, by, bw, bh, 'none', ST(1));
+  // Marks for the roof go inside the attic, about 8 units above the eave and in from the slope by as much as a mark
+  // needs: atticX(n) for the nth flag from the left, atticX(0, true) for the check mark at the right.
+  const [[ex0, eaveY], [eax, eay], [ex1]] = lay.roof, atticY = eaveY - 8;
+  const inset = (eaveY - (atticY - 7)) / (eaveY - (eay + 8));
+  const atticX = (n, right = false) => (right ? ex1 - 6 - inset * (ex1 - 6 - eax) - 9 : ex0 + 6 + inset * (eax - ex0 - 6) + 9 + (n - 1) * 16);
   // Work in progress, issues, and the places you can tap.
   const regions = [...lay.floors.map(([x, y, w, hgt, kind]) => ({ area: ROOM_AREA[kind], x, y, w, h: hgt, label: ROOM_LABEL[kind] })),
     { area: 'roof', x: 30, y: lay.roof[1][1], w: 340, h: lay.roof[0][1] - lay.roof[1][1], label: 'Roof' },
@@ -572,7 +584,7 @@ export function cutaway(h, lv, opts = {}) {
         const yy = g.area === 'roof' ? g.y + g.h - 16 : g.y + g.h - 10;
         s += R(g.x + (g.w - bwid) / 2, yy, bwid, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(g.x + (g.w - bwid) / 2 + 1, yy + 1, Math.max(0, (bwid - 2) * p), 3, '#f2c230', 'rx="1.5"');
       } else {
-        const cx = g.x + g.w - 10, cy = g.area === 'roof' ? g.y + g.h - 12 : g.y + 10;
+        const cx = g.area === 'roof' ? atticX(0, true) : g.x + g.w - 10, cy = g.area === 'roof' ? atticY : g.y + 10;
         s += C(cx, cy, 6, '#2e7d4f', 'stroke="#fff" stroke-width="1.2"') + PATH(`M${cx - 3} ${cy} l2 2.4 l4 -4.6`, 'none', 'stroke="#fff" stroke-width="1.6" stroke-linecap="round"');
       }
     }
@@ -582,7 +594,7 @@ export function cutaway(h, lv, opts = {}) {
     for (const is of opts.issues) {
       const g = regions.find(x => x.area === is.area) || regions[0];
       const n = seen[g.area] = (seen[g.area] || 0) + 1;
-      s += flag(g.x + 10 + (n - 1) * 16, g.area === 'roof' ? g.y + g.h - 12 : g.y + 10, is.name);
+      s += g.area === 'roof' ? flag(atticX(n), atticY, is.name) : flag(g.x + 10 + (n - 1) * 16, g.y + 10, is.name);
     }
   }
   if (opts.tappable) {
@@ -604,6 +616,11 @@ const SPOT = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [1
 // old one shows on the left and the new one on the right. Rooms, the roof and the yard split down the middle.
 const SPLIT = { hvac: 14, plumbing: 35, electric: 54 };
 export const splitFor = area => SPLIT[area] ?? 50;
+// On an area's sheet the detail sits in the before/after slider, whose Now and tier tags cover its top corners: on a
+// 320 px phone, the left 75 units of a 400-unit drawing and the right 185 ('Top of the line'), down to about 41 units.
+// A flag there goes no higher than TAGS_Y.
+const TAGS_Y = 54;
+const clearOfTags = (x, y, w) => [x, x < 80 || x > w - 190 ? Math.max(y, TAGS_Y) : y];
 export function detail(h, lv, area, opts = {}) {
   const r = rnd(h.id * 31 + 7);
   if (area === 'curb') return exterior(h, lv, { ...opts, tappable: false });
@@ -611,19 +628,26 @@ export function detail(h, lv, area, opts = {}) {
   const kind = { kitchen: 'kitchen', baths: 'bath', floors: 'living', paint: 'bedroom' }[area];
   if (kind) {
     const w = 360, hgt = 220;
-    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}">${roomArt(kind, w, hgt, lv, r, opts.furnish)}${flags(opts.issues)}</svg>`;
+    // A floor problem on the floor; others at the left, below where the slider's tags sit.
+    const at = area === 'floors' ? i => [16 + i * 18, hgt - 16] : i => clearOfTags(16 + i * 18, 16, w);
+    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}">${roomArt(kind, w, hgt, lv, r, opts.furnish)}${flags(opts.issues, at)}</svg>`;
   }
   const w = 400, hgt = 200;
   let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || area}">${basement(w, hgt, lv, r)}`;
+  // A system's problem goes on its spotlight, at its top left and down from there, never as high as the slider's tags
+  // where they reach. That keeps it on the 'Now' side of the slider, which starts through the middle of the equipment
+  // (SPLIT). The foundation's, with the slider down the middle, at the left below the tags.
+  let at = i => clearOfTags(16 + i * 18, 16, w);
   if (SPOT[area]) {
     const [x, y, sw, sh] = SPOT[area], m = id('spot');
     s += `<mask id="${m}"><rect width="${w}" height="${hgt}" fill="#fff"/><rect x="${x}" y="${y}" width="${sw}" height="${sh}" rx="8" fill="#000"/></mask>`;
     s += R(0, 0, w, hgt, '#1d1a16', `opacity=".5" mask="url(#${m})"`) + R(x, y, sw, sh, 'none', 'rx="8" stroke="#f2c230" stroke-width="2.5"');
+    at = i => { const [fx, fy] = clearOfTags(x + 12, y + 12, w); return [fx, fy + i * 18]; };
   }
-  return seal(s + flags(opts.issues) + '</svg>');
+  return seal(s + flags(opts.issues, at) + '</svg>');
 }
-function flags(list) {
-  return (list || []).map((t, i) => flag(14 + i * 18, 14, t.name)).join('');
+function flags(list, at) {
+  return (list || []).map((t, i) => flag(...at(i), typeof t === 'string' ? t : t.name)).join('');
 }
 
 export function issueList(d, areaFilter) {

@@ -514,7 +514,9 @@ export function deal(G, ui) {
 
 // The house as you bought it against as it is now, outside or in as the tab says.
 function reveal(h, d, ui, now, furnish) {
-  return slider(houseArt(h, d.startLevels, ui, { furnish: 'old', label: 'When you bought it' }), houseArt(h, d.levels, ui, { furnish, issues: issueList(d), label: 'Now' }), 'Bought', now, 45);
+  // A problem still in the house is flagged on both sides: it was in the walls when you bought it too.
+  const issues = issueList(d);
+  return slider(houseArt(h, d.startLevels, ui, { furnish: 'old', issues, label: 'When you bought it' }), houseArt(h, d.levels, ui, { furnish, issues, label: 'Now' }), 'Bought', now, 45);
 }
 
 function clock(G, ui) {
@@ -701,7 +703,7 @@ export function decision(G, ui) {
       // One that showed itself while the house sat listed says what happened first (the basement water's own
       // description already starts with the rain).
       const lead = p.late && p.iid !== 'water' && S.LEAKED[p.iid] ? `${S.LEAKED[p.iid]} ` : '';
-      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ name: is.name }] })}</div><p>${esc(lead + is.text)}</p>`;
+      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ area: is.area, name: is.name }] })}</div><p>${esc(lead + is.text)}</p>`;
       // With no job under way there's nothing to add it to: the fix is paid for at once and takes no extra time.
       opts = opt('fix', 'Fix it properly', d.phase === 'reno' ? `${$(p.cost)} and more time` : `${$(p.cost)}, paid now`, true)
         + (is.safety ? '' : opt('patch', 'Patch it', `${$(S.patchCost(h, p.iid))}; a buyer's inspector may still find it`))
