@@ -214,6 +214,8 @@ const actions = {
   tab: el => { ui.tab = el.dataset.tab; render(); },
   view: el => { ui.view = el.dataset.v; render(); },
   area: el => {
+    // Opening a room pauses Keep going: the weeks shouldn't pass behind the sheet, with Pause under it.
+    stop();
     const a = el.dataset.area;
     ui.area = a; ui.preview = null; render();
   },

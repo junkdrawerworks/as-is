@@ -177,6 +177,13 @@ assert.ok(await clockInView(), 'Keep going is below the fold on the job site');
 await page.evaluate(() => document.querySelector('.log').scrollIntoView());
 assert.ok(await clockInView(), 'Keep going scrolled away on the way to the notes');
 await page.evaluate(() => scrollTo(0, 0));
+// Opening a room while Keep going runs pauses it: no weeks pass behind the sheet.
+await page.tap('[data-act="run"]');
+await page.tap('svg.art g.hot[data-area="kitchen"]');
+const weekAtOpen = await page.evaluate(() => window.__asis.G.week);
+await page.waitForTimeout(1000);
+assert.deepEqual(await page.evaluate(() => [window.__asis.G.week, window.__asis.ui.running]), [weekAtOpen, false], 'weeks kept passing behind an open room');
+await page.click('.sheet .btn.primary');
 let foldChecked = false;
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
