@@ -278,12 +278,21 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .task i b { display: block; height: 100%; background: var(--tape); }
 .task.done i b { background: var(--up); }
 .task em { font-style: normal; font-size: .78rem; color: var(--muted); }
-.clock { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
-.clock-info { display: grid; margin-right: auto; line-height: 1.2; }
+/* The week clock is the page's last part, and that part itself is what sticks: a part is exactly as tall as what's in
+   it, so something sticky inside one would have no room to move. Pinned to the bottom of the screen over the whole
+   page, and at its own place under the notes when you scroll to the end. Sheets (z-index 50) cover it. */
+main > section[data-k="clock"] { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { padding-bottom: 0; }
+.clock { display: flex; align-items: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.clock-info { display: grid; margin-right: auto; line-height: 1.2; min-width: 0; }
 .clock-info b { font-size: .9rem; }
 .clock-info span { font-size: .78rem; color: var(--muted); }
 .clock .btn { min-height: 44px; padding: 8px 12px; white-space: nowrap; flex: none; }
-.clock-info { min-width: 0; }
+@media (max-width: 360px) {
+  /* Room for the date and what a week costs beside the two buttons. */
+  .clock .btn svg { display: none; }
+  .clock .btn { padding: 8px 10px; }
+}
 .log { list-style: none; padding: 0; margin: 0; font-size: .88rem; }
 .log li { padding: 7px 0 7px 12px; border-left: 3px solid var(--line); margin-bottom: 4px; }
 .log li span { display: block; font-size: .72rem; color: var(--muted); }

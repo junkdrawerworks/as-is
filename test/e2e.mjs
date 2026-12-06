@@ -170,6 +170,13 @@ await page.click('.sheet .btn.primary');
 
 // Build it, sell it, and get a ledger whose lines add up to the cash that moved.
 await page.click('[data-act="start"]');
+// On the job site the week clock is on the screen without scrolling, and stays there down to the notes.
+const clockInView = () => page.evaluate(() => { const r = document.querySelector('[data-act="run"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+await page.evaluate(() => scrollTo(0, 0));
+assert.ok(await clockInView(), 'Keep going is below the fold on the job site');
+await page.evaluate(() => document.querySelector('.log').scrollIntoView());
+assert.ok(await clockInView(), 'Keep going scrolled away on the way to the notes');
+await page.evaluate(() => scrollTo(0, 0));
 let foldChecked = false;
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });

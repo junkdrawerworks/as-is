@@ -422,21 +422,22 @@ export function deal(G, ui) {
   if (d.phase === 'contract') out.push(['contract', contract(G, d)]);
   if (d.phase === 'renting') out.push(['renting', renting(G, d)]);
   if (d.phase === 'wholesale') out.push(['ws', `<div class="page"><p>Selling to an investor for <b>${$(d.wholesalePrice)}</b>. Closing ${day(d.wholesaleWeek)}.</p></div>`]);
-  if (S.canTick(G)) out.push(['clock', clock(G, ui)]);
   out.push(['log', logView(d)]);
+  // Last, so it can stay pinned to the bottom of the screen over the whole page.
+  if (S.canTick(G)) out.push(['clock', clock(G, ui)]);
   return out;
 }
 
 function clock(G, ui) {
-  const d = G.deal;
   const w = S.weeklyBurn(G);
   return `<div class="clock">
     <div class="clock-info"><b>${day(G.week)}</b><span>${$(w)}/wk to hold</span></div>
     ${ui.running
       ? `<button class="btn primary" data-act="pause">${ICON.pause}<span>Pause</span></button>`
       : `<button class="btn" data-act="step">${ICON.step}<span>Next week</span></button><button class="btn primary" data-act="run">${ICON.play}<span>Keep going</span></button>`}
-  </div>${d.phase === 'reno' || d.phase === 'listed' ? '<p class="small muted center">Keep going stops when something needs you.</p>' : ''}`;
+  </div>`;
 }
+const KEEP_GOING = '<p class="small muted">Keep going stops when something needs you.</p>';
 
 function job(G, d) {
   const c = CONTRACTORS[d.workers];
@@ -456,6 +457,7 @@ function job(G, d) {
       <div><small>Crew</small><b>${c.short}</b><span>${Math.round((done / Math.max(1, total)) * 100)}% done</span></div>
     </div>
     <div class="tasks">${rows}</div>
+    ${KEEP_GOING}
     <button class="link" data-act="asis">Sell it as-is to an investor instead</button>
   </div>`;
 }
@@ -499,6 +501,7 @@ function listed(G, d, ui) {
       <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
     </div>
     <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
+    ${KEEP_GOING}
   </div>`],
     ['price', `<div class="page"><details class="alt" data-details="price"${ui.open?.price ? ' open' : ''}><summary>Change the price</summary>
       ${priceField(price, a.mid)}
