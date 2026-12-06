@@ -336,14 +336,16 @@ const actions = {
     const a = el.dataset.area;
     ui.area = a; ui.preview = null; render();
   },
+  // A listing's plan is kept from its first choice (looking at it keeps nothing).
   tier: el => {
     const t = V.planTarget(G, ui);
     if (!t) return;
+    if (t.listing) t.listing.draft ||= t.obj;
     S.setTier(G, { plan: t.plan, levels: t.levels, house: t.house }, el.dataset.area, +el.dataset.t);
     ui.preview = null;
     commit();
   },
-  crew: el => { const t = V.planTarget(G, ui); if (!t) return; t.obj.contractor = el.dataset.c; commit(); },
+  crew: el => { const t = V.planTarget(G, ui); if (!t) return; if (t.listing) t.listing.draft ||= t.obj; t.obj.contractor = el.dataset.c; commit(); },
   close: () => { ui.area = null; ui.offer = null; ui.preview = null; render(); },
   plan: () => { ui.screen = 'plan'; ui.view = 'after'; render(); window.scrollTo(0, 0); },
   offer: () => {

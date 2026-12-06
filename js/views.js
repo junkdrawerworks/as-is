@@ -180,6 +180,8 @@ export function town(G, ui) {
   return out;
 }
 
+// A listing you've planned: at least one part of the house has a tier chosen.
+const planned = l => !!l.draft && AREA_IDS.some(a => l.draft.plan[a]);
 const tagOf = l => (l.kind === 'hot' ? 'hot' : l.reduced ? 'cut' : l.dom > 90 ? 'stale' : '');
 const TAG_NAME = { hot: 'Hot', cut: 'Reduced', stale: 'Stale' };
 const TAGS = { hot: 'Hot: several buyers, one sealed round.', cut: 'Reduced: the seller cut the price.', stale: 'Stale: 90+ days on the market.' };
@@ -195,7 +197,7 @@ function card(G, l) {
       <div class="addr">${esc(h.address)} <span>${hd.name}</span></div>
       <div class="meta">${facts(h)}</div>
       <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.remark)}</i></div>
-      ${l.draft ? `<div class="meta draft">Your plan: ${$(planCost(h, h.levels, l.draft.plan, l.draft.contractor))} of work</div>` : ''}
+      ${planned(l) ? `<div class="meta draft">Your plan: ${$(planCost(h, h.levels, l.draft.plan, l.draft.contractor))} of work</div>` : ''}
     </div>
   </button>`;
 }
@@ -221,7 +223,7 @@ export function listing(G, ui) {
   out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, h.levels, ui, { tappable: true, furnish: 'old', selected: sel })}
     <p class="caption">Tap any part of the house to see what shape it's in and choose what you'd do about it.</p></div>`]);
   const ppsf = l.asking / h.sqft;
-  const draft = l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? l.draft : null;
+  const draft = planned(l) ? l.draft : null;
   let numbers = '<p class="muted">Plan the work to see what it could sell for and what you\'d make.</p>';
   if (draft) {
     const p = S.projections(G, h, h.levels, draft.plan, draft.contractor, l.asking, 'hard');
@@ -279,12 +281,14 @@ function projBox(p, price, label) {
 }
 
 // ---------- Planning ----------
+// What the plan screen and an area's sheet work on: a listing's plan, or your own house's. Drawing never changes the
+// game: a listing with no plan gets an empty one that isn't kept until a choice is made (app.js keeps it then).
 export function planTarget(G, ui) {
   if (ui.listing) {
     const l = G.listings.find(x => x.id === ui.listing);
     if (!l) return null;
-    l.draft ||= { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
-    return { draft: true, house: l.house, levels: l.house.levels, plan: l.draft.plan, contractor: l.draft.contractor, price: l.asking, financing: 'hard', obj: l.draft, listing: l };
+    const draft = l.draft || { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+    return { draft: true, house: l.house, levels: l.house.levels, plan: draft.plan, contractor: draft.contractor, price: l.asking, financing: 'hard', obj: draft, listing: l };
   }
   const d = G.deal;
   if (!d) return null;
@@ -432,7 +436,7 @@ export function offerSheet(G, ui) {
     ['result', `<div class="result bad"><p>${esc(o.result.text)}</p></div><div class="actions"><button class="btn primary" data-act="go" data-to="town">Back to the listings</button></div>`],
   ]) : null;
   const terms = S.offerTerms(G, l, o.amount, o.financing, o.inspection);
-  const plan = l.draft ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
+  const plan = planned(l) ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
   const pct = Math.round((o.amount / l.asking) * 100);
   const r = o.result;
   const parts = [
@@ -460,7 +464,7 @@ export function offerSheet(G, ui) {
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
-      ['verdict', `${l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? verdict(S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing), o.amount)
+      ['verdict', `${planned(l) ? verdict(S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing), o.amount)
         : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
       ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],

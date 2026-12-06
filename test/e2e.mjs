@@ -544,6 +544,34 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// Looking at a room on a listing, or opening its plan without choosing anything, makes no plan: no 'Your plan: $0 of
+// work' on its card. Choosing a tier does.
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.ui.screen = 'town'; A.commit(); }, SEED);
+  const id = await p.$eval('.card', e => +e.dataset.id);
+  const draft = () => p.evaluate(i => window.__asis.G.listings.find(l => l.id === i).draft, id);
+  await p.tap(`.card[data-id="${id}"]`);
+  await p.tap('svg.art g.hot[data-area="kitchen"]');
+  await p.tap('.sheet [data-act="close"]');
+  await p.tap('[data-act="plan"]');
+  await p.tap('.back[data-act="listing"]');
+  await p.tap('.back[data-act="go"]');
+  assert.equal(await draft(), undefined, 'looking made a plan');
+  assert.ok(!await p.$(`.card[data-id="${id}"] .draft`), 'the card shows a plan nobody made');
+  await p.tap(`.card[data-id="${id}"]`);
+  await p.tap('[data-act="plan"]');
+  await p.tap('.row[data-area="kitchen"]');
+  await p.tap('.sheet .tier[data-t="1"]');
+  await p.tap('.sheet [data-act="close"]');
+  await p.tap('.back[data-act="listing"]');
+  await p.tap('.back[data-act="go"]');
+  assert.equal((await draft())?.plan.kitchen, 1, 'choosing a tier made no plan');
+  assert.ok(await p.$(`.card[data-id="${id}"] .draft`), 'the card doesn\'t show the plan');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Going broke by walking away after an inspection reaches past runs, and the end card says it, not a note on the fee.
 {
   const { c, p, errors } = await fresh();
