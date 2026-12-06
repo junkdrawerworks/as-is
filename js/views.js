@@ -609,7 +609,7 @@ function renting(G, d) {
 
 function logView(d) {
   const list = d.log.slice(-14).reverse();
-  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${list.map(e => `<li class="${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`).join('')}</ul></div>`;
+  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${list.map(e => `<li class="t-${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`).join('')}</ul></div>`;
 }
 
 // ---------- Decisions ----------

@@ -4,7 +4,7 @@
 :root {
   --bg: #f3eee4; --card: #fffdf8; --ink: #23211e; --muted: #6d675d; --line: #ded5c5; --soft: #ebe4d6;
   --accent: #c8532c; --accent-ink: #fff; --up: #2c7a4b; --down: #b23b2b; --info: #2f5d86; --tape: #f2c230; --thin: #9a5b12;
-  --lv-ink: #fff; --l0: #b23b2b; --l1: #c9772d; --l2: #a58a3e; --l3: #7d7a70; --l4: #2f7d58; --l5: #1f5c6e;
+  --lv-ink: #fff; --on-color: #fff; --l0: #b23b2b; --l1: #c9772d; --l2: #a58a3e; --l3: #7d7a70; --l4: #2f7d58; --l5: #1f5c6e;
   --shadow: 0 1px 2px rgba(60, 45, 20, .08), 0 6px 18px rgba(60, 45, 20, .07);
   --display: 'Bricolage', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
   --body: 'Public Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -14,7 +14,7 @@
   :root {
     --bg: #191b1d; --card: #222528; --ink: #ece8e0; --muted: #a39d92; --line: #383c40; --soft: #2a2d31;
     --accent: #e0703f; --accent-ink: #1b1209; --up: #5cbf86; --down: #ef7a66; --info: #7fb0dc; --tape: #f2c230; --thin: #e0a24f;
-    --lv-ink: #16181a; --l0: #e0624f; --l1: #e09a4f; --l2: #c4a85a; --l3: #9a968c; --l4: #5cb98a; --l5: #5fb4c9;
+    --lv-ink: #16181a; --on-color: #16181a; --l0: #e0624f; --l1: #e09a4f; --l2: #c4a85a; --l3: #9a968c; --l4: #5cb98a; --l5: #5fb4c9;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
     color-scheme: dark;
   }
@@ -134,7 +134,7 @@ g.hot:focus { outline: none; }
 .market b, .stats b, .proj b { font: 700 1.1rem var(--display); }
 .stats span, .proj span { font-size: .78rem; color: var(--muted); }
 .news { margin: 10px 16px 0; padding: 10px 12px; border-left: 4px solid var(--tape); background: var(--card); border-radius: 6px; font-size: .9rem; }
-.owned { display: block; width: calc(100% - 32px); margin: 14px 16px 0; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: var(--info); color: #fff; cursor: pointer; font-size: .92rem; }
+.owned { display: block; width: calc(100% - 32px); margin: 14px 16px 0; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: var(--info); color: var(--on-color); cursor: pointer; font-size: .92rem; }
 .owned span { display: block; font-weight: 700; margin-top: 2px; }
 .hoods { display: grid; gap: 8px; margin: 0 16px; }
 .hood { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
@@ -160,8 +160,9 @@ g.hot:focus { outline: none; }
 .meta i { font-style: normal; color: var(--ink); }
 .meta.draft { color: var(--info); font-weight: 600; }
 .tag { display: inline-block; font: 700 .68rem var(--body); text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; vertical-align: middle; }
-.tag.hot { background: var(--down); color: #fff; }
-.tag.cut { background: var(--up); color: #fff; }
+/* Text on a coloured badge: white in light mode, near-black on the lighter dark-mode colours (white measured 2.3:1). */
+.tag.hot { background: var(--down); color: var(--on-color); }
+.tag.cut { background: var(--up); color: var(--on-color); }
 .tag.stale { background: var(--soft); color: var(--muted); }
 .first-run { margin: -2px 16px 12px; font-size: .95rem; }
 .cards .tag-legend { margin: -4px 4px 0; }
@@ -225,7 +226,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .row-lv { grid-area: lv; display: flex; gap: 4px; align-items: center; }
 .row-tier { grid-area: tier; font-size: .85rem; color: var(--muted); }
 .row-tier em { font-style: normal; }
-.flag-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--down); color: #fff; font: 800 .75rem var(--body); font-style: normal; }
+.flag-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--down); color: var(--on-color); font: 800 .75rem var(--body); font-style: normal; }
 .crews { display: grid; gap: 8px; }
 .crew { text-align: left; border: 2px solid transparent; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); cursor: pointer; display: grid; gap: 2px; }
 .crew.on { border-color: var(--accent); }
@@ -257,7 +258,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .tier em { font-style: normal; font-size: .7rem; color: var(--muted); }
 /* The level a tier reaches, and the one that meets what the neighborhood's buyers expect. */
 .tier .lv { white-space: normal; font: 700 .68rem var(--body); padding: 1px 6px; line-height: 1.3; }
-.tier .exp { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); font: 800 .58rem var(--body); font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--up); color: var(--lv-ink); border-radius: 99px; padding: 1px 6px; white-space: nowrap; }
+.tier .exp { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); font: 800 .58rem var(--body); font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--up); color: var(--on-color); border-radius: 99px; padding: 1px 6px; white-space: nowrap; }
 .tier.meets { border-color: var(--up); }
 .tier.meets.on { border-color: var(--accent); }
 .tier:disabled { opacity: .4; cursor: not-allowed; }
@@ -318,10 +319,11 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .log { list-style: none; padding: 0; margin: 0; font-size: .88rem; }
 .log li { padding: 7px 0 7px 12px; border-left: 3px solid var(--line); margin-bottom: 4px; }
 .log li span { display: block; font-size: .72rem; color: var(--muted); }
-.log li.good { border-color: var(--up); }
-.log li.bad { border-color: var(--down); }
-.log li.money { border-color: var(--tape); }
-.log li.info { border-color: var(--info); }
+/* Notes carry their tone as t-good, t-bad...: a bare .good is the offer sheet's green box. */
+.log li.t-good { border-color: var(--up); }
+.log li.t-bad { border-color: var(--down); }
+.log li.t-money { border-color: var(--tape); }
+.log li.t-info { border-color: var(--info); }
 .toggle { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; font-size: .9rem; background: var(--card); padding: 10px 12px; border-radius: 12px; cursor: pointer; }
 .toggle input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
 .alt { margin-top: 16px; background: var(--card); border-radius: 12px; padding: 4px 12px; }

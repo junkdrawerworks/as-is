@@ -919,3 +919,24 @@ test('what the work was worth rounds the same way on every row, and the market r
   fresh.market.index = 1.012;
   assert.match(V.town(fresh, {})[0][1], /<b class="up">\+1\.2%<\/b>/);
 });
+
+test('text on coloured badges reads in dark mode too, and notes don\'t borrow the offer sheet\'s green box', () => {
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
+  const six = h => (h.length === 4 ? `#${[...h.slice(1)].map(c => c + c).join('')}` : h);
+  const tokens = block => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/gi)].map(m => [m[1], six(m[2])]));
+  const light = tokens(css.match(/:root \{([^}]*)\}/)[1]), dark = tokens(css.match(/@media \(prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/)[1]);
+  const lum = h => { const c = h.slice(1).match(/../g).map(x => parseInt(x, 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  // WCAG 2.1, success criterion 1.4.3: 4.5 to 1 for text this size.
+  for (const [mode, t] of [['light', light], ['dark', dark]]) for (const bg of ['info', 'down', 'up']) {
+    assert.ok(ratio(t['on-color'], t[bg]) >= 4.5, `${mode}: text on --${bg} is ${ratio(t['on-color'], t[bg]).toFixed(2)}:1`);
+  }
+  for (const sel of ['.owned', '.tag.hot', '.tag.cut', '.flag-dot']) {
+    const rule = css.match(new RegExp(`^${sel.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'm'))[1];
+    assert.match(rule, /color: var\(--on-color\)/, `${sel} doesn't use --on-color`);
+  }
+  assert.ok(!/\.log li\.good/.test(css) && /\.log li\.t-good/.test(css));
+  const G = boughtAndBuilt(11);
+  const html = V.deal(G, { screen: 'deal', tab: 'inside', open: {} }).map(p => p[1]).join('');
+  assert.ok(/<li class="t-(good|bad|money|info)">/.test(html) && !/<li class="(good|bad|money|info)">/.test(html), 'notes still carry a bare tone class');
+});
