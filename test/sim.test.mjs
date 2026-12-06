@@ -447,7 +447,7 @@ test('a problem that shows itself while the house is listed says what happened, 
   const d = G.deal, p = d.pending;
   assert.equal(p?.iid, 'sewer');
   assert.equal(d.phase, 'listed');
-  const html = V.decision(G, {});
+  const html = V.sheetHTML(V.decision(G, {}));
   assert.ok(html.includes('Sewage backed up into the basement floor drain. Tree roots'), 'the sheet doesn\'t say what happened');
   assert.ok(html.includes(`${S.money(p.cost)}, paid now`) && !html.includes('more time'), 'the fix reads as if it went on a job');
   const before = G.cash;

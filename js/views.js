@@ -83,6 +83,18 @@ export function help() {
   </div>`]];
 }
 
+// ---------- Sheets ----------
+// A sheet is drawn as named parts, like a screen: { key, label, cls, parts: [[name, html], ...] }. While the same
+// sheet stays open (same key), the page keeps it and replaces only the parts that changed, so it doesn't jump back to
+// the top or slide in again on every tap.
+const sheet = (key, label, parts, cls = '') => ({ key, label: esc(label), cls, parts: parts.filter(Boolean) });
+export const sheetHTML = s => (s ? s.parts.map(p => p[1]).join('') : '');
+// Each decision gets its own sheet, so a new one slides in even when it's the same kind as the last.
+const seen = new WeakMap();
+let seq = 0;
+const idOf = o => { if (!seen.has(o)) seen.set(o, ++seq); return seen.get(o); };
+const closeX = '<button class="x" data-act="close" aria-label="Close">×</button>';
+
 // ---------- Before / after ----------
 export function slider(before, after, l = 'Now', r = 'After', p = 50) {
   return `<div class="ba" style="--p:${p}%" data-ba>
@@ -293,7 +305,7 @@ export function areaSheet(G, ui) {
   const l = ui.screen === 'listing' ? G.listings.find(x => x.id === ui.listing) : null;
   const d = G.deal;
   const h = t?.house || l?.house || d?.house;
-  if (!h) return '';
+  if (!h) return null;
   const levels = t?.levels || l?.house.levels || d.levels;
   const lv = levels[a];
   const tier = t ? (t.plan[a] || 0) : 0;
@@ -316,17 +328,17 @@ export function areaSheet(G, ui) {
     </button>`;
   }).join('') : '';
   const delta = t ? arvDelta(G, t, a) : null;
-  return `<div class="sheet" role="dialog" aria-modal="true" aria-label="${AREAS[a].name}">
-    <div class="sheet-head"><h3>${AREAS[a].name}</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
-    ${art}
-    <p class="now"><b>Now:</b> ${chip(a, lv)} ${LOOKS[a][lv]}</p>
+  return sheet(`area:${a}`, AREAS[a].name, [
+    ['head', `<div class="sheet-head"><h3>${AREAS[a].name}</h3>${closeX}</div>`],
+    ['art', art],
+    ['now', `<p class="now"><b>Now:</b> ${chip(a, lv)} ${LOOKS[a][lv]}</p>
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
-    ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}
-    ${t ? `<div class="tiers">${tiers}</div>
-      <p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>` : ''}
-    ${!t && d ? '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>' : ''}
-    <button class="btn primary wide" data-act="close">Done</button>
-  </div>`;
+    ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}`],
+    t && ['tiers', `<div class="tiers">${tiers}</div>`],
+    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>`],
+    !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
+    ['done', '<button class="btn primary wide" data-act="close">Done</button>'],
+  ]);
 }
 
 function arvDelta(G, t, a) {
@@ -339,46 +351,47 @@ function arvDelta(G, t, a) {
 // ---------- Offer ----------
 export function offerSheet(G, ui) {
   const l = G.listings.find(x => x.id === ui.listing);
-  if (!l) return '';
+  if (!l) return null;
   const o = ui.offer;
   const terms = S.offerTerms(G, l, o.amount, o.financing, o.inspection);
   const plan = l.draft ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
   const pct = Math.round((o.amount / l.asking) * 100);
   const r = o.result;
-  let body;
+  const parts = [
+    ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
+    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market${l.kind === 'hot' ? ' · multiple offers expected, one shot' : ''}</p>`],
+  ];
   if (r?.status === 'countered') {
-    body = `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>
-      <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter">Take it at ${$(r.amount)}</button></div>`;
+    parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>
+      <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter">Take it at ${$(r.amount)}</button></div>`]);
   } else if (r && ['rejected', 'lost', 'error'].includes(r.status)) {
-    body = `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`;
+    parts.push(['result', `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`]);
   } else {
-    body = `<label class="field"><span>Your offer <em>${pct}% of asking</em></span>
+    parts.push(
+      ['amount', `<label class="field"><span>Your offer <em>${pct}% of asking</em></span>
       <div class="stepper"><button data-act="amt" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="amt" data-d="-1000" aria-label="One thousand less">−1K</button>
       <input type="text" inputmode="numeric" data-input="amount" value="${o.amount.toLocaleString('en-US')}" aria-label="Offer amount">
-      <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
-      <div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>
-      <h4>Paying with</h4>
-      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points, and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>
-      <h4>Inspection</h4>
-      <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>
-      <div class="terms">
+      <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>`],
+      ['chips', `<div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>`],
+      ['financing', `<h4>Paying with</h4>
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points, and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
+      ['inspection', `<h4>Inspection</h4>
+      <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
+      ['terms', `<div class="terms">
         <div><span>Cash at closing</span><b>${$(terms.cashAtClosing + terms.fee)}</b></div>
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
-      </div>
-      ${l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? (() => {
+      </div>`],
+      ['verdict', `${l.draft && AREA_IDS.some(a => l.draft.plan[a]) ? (() => {
         const p = S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing);
         return `<p class="${p.profit >= 0 ? 'good' : 'warn'}">At ${$(o.amount)}, your plan would make about <b>${$(round(p.profit, 1000))}</b> if nothing goes wrong. The 70% rule says offer no more than ${$(round(p.max70, 1000))}.</p>`;
       })() : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
-      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}
-      <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`;
+      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
+      ['actions', `<div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
+    );
   }
-  return `<div class="sheet" role="dialog" aria-modal="true" aria-label="Make an offer">
-    <div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
-    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market${l.kind === 'hot' ? ' · multiple offers expected, one shot' : ''}</p>
-    ${body}
-  </div>`;
+  return sheet(`offer:${l.id}`, 'Make an offer', parts);
 }
 
 // ---------- Your house ----------
@@ -519,7 +532,7 @@ function logView(d) {
 // ---------- Decisions ----------
 export function decision(G, ui) {
   const d = G.deal, p = d?.pending;
-  if (!p) return '';
+  if (!p) return null;
   const h = d.house;
   const opt = (c, label, sub, primary) => `<button class="btn${primary ? ' primary' : ''}" data-act="resolve" data-c="${c}"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
   let head = '', body = '', opts = '';
@@ -587,8 +600,11 @@ export function decision(G, ui) {
     case 'news': head = 'Back on the market'; body = `<p>${esc(p.text)}</p>`; opts = opt('ok', 'OK', '', true); break;
     default: head = 'Something happened'; opts = opt('ok', 'OK', '', true);
   }
-  return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="${esc(head)}">
-    <div class="sheet-head"><h3>${esc(head)}</h3></div>${body}<div class="opts">${opts}</div></div>`;
+  return sheet(`decision:${p.kind}:${idOf(p)}`, head, [
+    ['head', `<div class="sheet-head"><h3>${esc(head)}</h3></div>`],
+    ['body', body],
+    ['opts', `<div class="opts">${opts}</div>`],
+  ], 'decide');
 }
 
 // ---------- The ledger ----------
@@ -650,15 +666,17 @@ function chart(G) {
 }
 
 export function endCard(G) {
-  if (G.over) return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="Out of the business">
-    <div class="sheet-head"><h3>Out of the business</h3></div>
-    <p>${G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
-    <p class="small muted">The ledgers are all still in your record.</p>
-    <div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div></div>`;
-  return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="You made it">
-    <div class="sheet-head"><h3>${$(GOAL)}</h3></div>
-    <p>You turned ${$(START_CASH)} into ${$(G.cash)} in ${(G.won.week / 52).toFixed(1)} years and ${plural(G.won.flips, 'flip')}.</p>
-    <div class="opts"><button class="btn" data-act="new-now">Start a new run</button><button class="btn primary" data-act="keep-going">Keep flipping</button></div></div>`;
+  if (G.over) return sheet('end:over', 'Out of the business', [
+    ['head', '<div class="sheet-head"><h3>Out of the business</h3></div>'],
+    ['body', `<p>${G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
+    <p class="small muted">The ledgers are all still in your record.</p>`],
+    ['opts', '<div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div>'],
+  ], 'decide');
+  return sheet('end:won', 'You made it', [
+    ['head', `<div class="sheet-head"><h3>${$(GOAL)}</h3></div>`],
+    ['body', `<p>You turned ${$(START_CASH)} into ${$(G.cash)} in ${(G.won.week / 52).toFixed(1)} years and ${plural(G.won.flips, 'flip')}.</p>`],
+    ['opts', '<div class="opts"><button class="btn" data-act="new-now">Start a new run</button><button class="btn primary" data-act="keep-going">Keep flipping</button></div>'],
+  ], 'decide');
 }
 
 export { when, day, plural };

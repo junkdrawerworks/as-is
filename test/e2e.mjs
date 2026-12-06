@@ -52,6 +52,13 @@ const unstall = async () => {
   await Promise.all(held.splice(0).map(([req, res]) => serve(req, res)));
   for (const end = Date.now() + 10000; Date.now() - lastAsked < 500 && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
 };
+// Marks the open sheet, so stillOpen() can tell whether a tap kept it (the same element, no slide-in running, scrolled
+// where it was) or rebuilt it.
+const markSheet = () => page.evaluate(() => { const s = document.querySelector('.sheet'); s.dataset.mark = 'kept'; return s.scrollTop; });
+const stillOpen = () => page.evaluate(() => {
+  const s = document.querySelector('.sheet');
+  return { kept: s?.dataset.mark === 'kept', top: s?.scrollTop, sliding: !!s?.getAnimations().some(a => a.animationName === 'rise' && a.playState === 'running') };
+});
 // Waits for ok() to come true, for up to ms, or fails saying what didn't happen.
 const until = async (ok, ms, what) => {
   for (const end = Date.now() + ms; !(await ok());) { assert.ok(Date.now() < end, what); await new Promise(r => setTimeout(r, 100)); }
@@ -104,11 +111,29 @@ const box = await ba.boundingBox();
 assert.ok(box.x >= 24 && box.x + box.width <= 390 - 24, `the slider's grab area reaches within 24 px of the side (${box.x}, ${box.x + box.width})`);
 await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
 assert.ok(Math.abs(parseFloat(await ba.evaluate(el => el.style.getPropertyValue('--p'))) - 80) < 2, 'the slider did not follow the tap');
+// Choosing another tier changes the sheet in place: it doesn't slide in again or jump back to the top.
+for (const t of [2, 1]) {
+  const top = await markSheet();
+  await page.tap(`.sheet .tier[data-t="${t}"]`);
+  await page.waitForTimeout(60);
+  const now = await stillOpen();
+  assert.ok(now.kept && !now.sliding && now.top === top, `a tier tap rebuilt the sheet (${JSON.stringify(now)}, was at ${top})`);
+}
 await page.click('.sheet .btn.primary');
 assert.ok(await page.isVisible('.row[data-area="kitchen"] >> text=Refresh'), 'the plan did not take the kitchen tier');
 
 // Offer well over asking with hard money: it's accepted (or countered and taken), and the house is yours.
 await page.click('.actions [data-act="offer"]');
+// Scrolled down to the inspection choices, a tap on one keeps the sheet still.
+await page.$eval('.sheet', s => { s.scrollTop = s.scrollHeight; });
+await page.locator('.sheet [data-act="insp"][data-i="full"]').scrollIntoViewIfNeeded();
+const offerTop = await markSheet();
+assert.ok(offerTop > 50, `the offer sheet should scroll on a phone (scrollTop ${offerTop})`);
+await page.tap('.sheet [data-act="insp"][data-i="full"]');
+await page.waitForTimeout(60);
+const offerNow = await stillOpen();
+assert.ok(offerNow.kept && !offerNow.sliding && offerNow.top === offerTop, `tapping an inspection choice rebuilt the offer sheet (${JSON.stringify(offerNow)}, was at ${offerTop})`);
+assert.equal(await page.evaluate(() => window.__asis.ui.offer.inspection), 'full');
 await page.evaluate(() => { const { ui, G } = window.__asis; const l = G.listings.find(x => x.id === ui.listing); ui.offer.amount = Math.round(l.asking * 1.12 / 500) * 500; ui.offer.inspection = 'none'; window.__asis.render(); });
 await page.click('[data-act="send-offer"]');
 if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take-counter"]');

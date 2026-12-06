@@ -23,18 +23,21 @@ const guard = guardEdges({ surfaces: [] });
 const watched = new WeakSet();
 
 // ---------- Drawing ----------
-const last = new Map();
-function patch(sections) {
-  const keys = sections.map(s => s[0]).join('|');
-  if (main.dataset.keys !== keys) {
-    main.dataset.keys = keys;
-    main.innerHTML = sections.map(([k]) => `<section data-k="${k}"></section>`).join('');
-    last.clear();
+// A screen, and a sheet, is a list of named parts. Each part sits in its own element and is replaced only when its
+// HTML changes, so what didn't change keeps its place, its scroll and its focus.
+const drawn = new WeakMap();
+function patch(box, parts, tag = 'section') {
+  const keys = parts.map(s => s[0]).join('|');
+  let last = drawn.get(box);
+  if (!last || box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    box.innerHTML = parts.map(([k]) => `<${tag} data-k="${k}"></${tag}>`).join('');
+    drawn.set(box, last = new Map());
   }
-  for (const [k, html] of sections) {
+  for (const [k, html] of parts) {
     if (last.get(k) === html) continue;
     last.set(k, html);
-    main.querySelector(`section[data-k="${k}"]`).innerHTML = html;
+    box.querySelector(`:scope > [data-k="${k}"]`).innerHTML = html;
   }
 }
 
@@ -52,8 +55,50 @@ function screen() {
   }
 }
 
-let lastLayer = '', lastTop = '';
+// The sheet over the screen, if any, and whether tapping outside it closes it.
+function sheet() {
+  if (!G || ['title', 'help'].includes(ui.screen)) return [null];
+  if ((G.over || (G.won && !G.wonSeen)) && !G.deal) return [V.endCard(G)];
+  if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) return [V.decision(G, ui)];
+  if (ui.offer) return [V.offerSheet(G, ui), true];
+  if (ui.area) return [V.areaSheet(G, ui), true];
+  return [null];
+}
+
+// The same sheet stays on screen while it's open: a tap inside it patches its parts and leaves its scroll alone.
+// Only a sheet that wasn't there before slides in.
+let layerKey = null;
+function drawLayer(s, closable) {
+  if (!s) {
+    if (layerKey !== null) { layer.innerHTML = ''; layer.hidden = true; document.body.classList.remove('locked'); layerKey = null; }
+    return;
+  }
+  let box = layer.querySelector('.sheet');
+  if (s.key !== layerKey) {
+    layer.innerHTML = `<div class="scrim"></div><div class="sheet opening${s.cls ? ` ${s.cls}` : ''}" role="dialog" aria-modal="true" tabindex="-1"></div>`;
+    layer.hidden = false;
+    document.body.classList.add('locked');
+    layerKey = s.key;
+    box = layer.querySelector('.sheet');
+    box.addEventListener('animationend', e => { if (e.target === box) box.classList.remove('opening'); });
+  }
+  layer.querySelector('.scrim').dataset.act = closable ? 'close' : '';
+  box.setAttribute('aria-label', s.label);
+  patch(box, s.parts, 'div');
+  if (document.activeElement === document.body || !layer.contains(document.activeElement)) box.focus({ preventScroll: true });
+}
+
+let lastTop = '', rendering = false, again = false;
+// Drawing can set off events that ask for another drawing (a field that loses focus as it's replaced): those wait
+// for this one to finish, then it draws once more.
 function render() {
+  if (rendering) { again = true; return; }
+  rendering = true;
+  try {
+    for (let i = 0; i < 3; i++) { again = false; draw(); if (!again) break; }
+  } finally { rendering = false; }
+}
+function draw() {
   if (G && ui.screen !== 'title' && ui.screen !== 'help') {
     if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
     if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
@@ -62,22 +107,8 @@ function render() {
   const t = V.header(G, ui);
   if (t !== lastTop) { top.innerHTML = t; lastTop = t; }
   top.hidden = !t;
-  patch(screen());
-  let l = '';
-  if (G && !['title', 'help'].includes(ui.screen)) {
-    if ((G.over || (G.won && !G.wonSeen)) && !G.deal) l = V.endCard(G);
-    else if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) l = V.decision(G, ui);
-    else if (ui.offer) l = V.offerSheet(G, ui);
-    else if (ui.area) l = V.areaSheet(G, ui);
-  }
-  if (l !== lastLayer) {
-    const opening = !lastLayer && l;
-    layer.innerHTML = l ? `<div class="scrim" data-act="${G?.deal?.pending || G?.over || (G?.won && !G.wonSeen) ? '' : 'close'}"></div>${l}` : '';
-    layer.hidden = !l;
-    document.body.classList.toggle('locked', !!l);
-    lastLayer = l;
-    if (opening) layer.querySelector('.sheet')?.focus?.();
-  }
+  patch(main, screen());
+  drawLayer(...sheet());
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
 
