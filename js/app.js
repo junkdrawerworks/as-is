@@ -137,8 +137,11 @@ function draw() {
   const t = V.header(G, ui);
   if (t !== lastTop) { top.innerHTML = t; lastTop = t; }
   top.hidden = !t;
-  patch(main, screen());
-  drawLayer(...sheet());
+  // While the same sheet stays open, what's behind it waits: a tier tap doesn't also redraw the plan and the house
+  // under the scrim (on a slow phone that was most of the tap's time). It's drawn when a sheet opens and when it closes.
+  const [s, closable] = sheet();
+  if (!s || s.key !== layerKey) patch(main, screen());
+  drawLayer(s, closable);
   if (toTop) window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
