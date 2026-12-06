@@ -217,6 +217,22 @@ await page.click('[data-act="keep-run"]');
 await page.click('[data-act="continue"]');
 assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1, 'keeping the run lost it');
 
+// Going broke: the end card's 'Look at the record' shows the record with nothing over it, a past ledger opens, and
+// a new run starts from there. After a reload, the title still leads to the finished run's record.
+await page.evaluate(() => { const A = window.__asis; A.G.cash = 4000; A.G.over = { week: A.G.week, reason: 'broke' }; A.ui.screen = 'town'; A.commit(); });
+assert.ok(await page.isVisible('.sheet >> text=Out of the business'), 'no end card on going broke');
+await page.tap('.sheet [data-act="go"][data-to="record"]');
+assert.ok(await page.$eval('#layer', l => l.hidden), 'the end card stayed over the record');
+await page.tap('.flips button');
+assert.ok(await page.isVisible('.verdict .stamp') && await page.$eval('#layer', l => l.hidden), 'a past ledger did not open, or the end card covered it');
+await page.tap('[data-act="go"][data-to="record"]');
+await page.reload();
+await page.evaluate(() => document.fonts.ready);
+await page.tap('.title [data-act="go"][data-to="record"]');
+assert.ok(await page.isVisible('.flips button'), 'after a reload the finished run\'s record could not be reached');
+await page.tap('.actions [data-act="new-now"]');
+assert.deepEqual(await page.evaluate(() => [!!window.__asis.G.over, window.__asis.G.flips.length, window.__asis.ui.screen]), [false, 0, 'town'], 'Start a new run on the record did not start one');
+
 // Fits a phone: nothing scrolls sideways.
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways on a phone');
 

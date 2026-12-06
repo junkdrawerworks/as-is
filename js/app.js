@@ -73,7 +73,8 @@ function screen() {
 // The sheet over the screen, if any, and whether tapping outside it closes it.
 function sheet() {
   if (!G || ['title', 'help'].includes(ui.screen)) return [null];
-  if ((G.over || (G.won && !G.wonSeen)) && !G.deal) return [V.endCard(G)];
+  // The end card stays off the record and its ledgers, which it offers to show.
+  if ((G.over || (G.won && !G.wonSeen)) && !G.deal && !['record', 'ledger'].includes(ui.screen)) return [V.endCard(G)];
   if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) return [V.decision(G, ui)];
   if (ui.offer) return [V.offerSheet(G, ui), true];
   if (ui.area) return [V.areaSheet(G, ui), true];

@@ -63,6 +63,7 @@ export function title(G, ui, runs) {
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
       ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here, and its record moves to past runs.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
         : `<button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>`}
+      ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
     ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><span>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</span><span>${plural(r.flips, 'flip')}</span><span>${(r.weeks / 52).toFixed(1)} yrs</span><span>${$(r.cash, { short: true })}</span></li>`).join('')}</ul>` : ''}
@@ -649,7 +650,7 @@ export function record(G) {
     ${chart(G)}
     <div class="stats"><div><small>Made money</small><b>${won}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${x.how !== 'sold' ? ` · ${x.how === 'rental' ? 'rented' : 'as-is'}` : ''}</small></span><em class="${x.profit > 2000 ? 'up' : x.profit < -2000 ? 'down' : ''}">${x.profit >= 0 ? '+' : ''}${$(x.profit, { short: true })}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
-    <div class="actions"><button class="btn ghost" data-act="title">Menu</button></div>
+    <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
   </div>`]];
 }
 
