@@ -165,7 +165,7 @@ function boughtAndBuilt(seed, plan = null) {
   const G = S.newGame(seed);
   const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
   if (!l) return null;
-  const p = plan || M.bestPlan(l.house, l.house.levels, G.market);
+  const p = typeof plan === 'function' ? plan(M.bestPlan(l.house, l.house.levels, G.market), l.house) : plan || M.bestPlan(l.house, l.house.levels, G.market);
   for (const a of AREA_IDS) if (p[a] && !M.tierUseful(l.house.levels, a, p[a])) p[a] = 0;
   l.draft = { plan: p, contractor: 'gc' };
   S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
@@ -481,6 +481,19 @@ test('a problem that shows itself while the house is listed says what happened, 
 // replayed. Across many careers: every flip's ledger adds up, line by line and to the cash that moved, nothing is
 // left pending or queued when a house closes, the cash is always the ledger plus what's owed, and no run gets stuck
 // (a house with nothing to decide that the clock can't move and you can't act on).
+// A ledger's lessons say each thing once: at most one of each kind, one naming the hidden factor, and no
+// 'a update of'. Every lesson is a sentence or two in words, never a number gone bad.
+const KINDS = [/^Left money/, /^Over-improved/, /Surprises (after that )?cost/, /^(Credits to the buyer|You agreed to)/, /^The inspection found/, /systems they can't see\.$/,
+  /^You ran out of cash|^The private loan/, /^(Out of cash|Sold as-is)/, /^You (turned down|countered)/, /^(The year of renting|The rent covered)/, /^The market (rose|fell)/,
+  /^Redoing the crew's|^A new crew's/, /^The buyer's FHA lender/, /^The job ran/, /70% rule/];
+function lessonsSayEachThingOnce(s, where = s.address) {
+  for (const re of KINDS) assert.ok(s.lessons.filter(t => re.test(t)).length <= 1, `${where}: two lessons of a kind (${re}): ${s.lessons.join(' | ')}`);
+  assert.ok(s.lessons.filter(t => /than the comps suggested|the comps didn't/.test(t)).length <= 1, `${where}: two lessons name the hidden factor: ${s.lessons.join(' | ')}`);
+  assert.ok(!s.lessons.some(t => / a (update|high-end) of/.test(t) || /NaN|undefined|\$-|Infinity/.test(t)), `${where}: ${s.lessons.join(' | ')}`);
+  assert.ok(!s.lessons.some(t => /expect (\w+), not \1\./.test(t)), `${where}: ${s.lessons.join(' | ')}`);
+  assert.ok(s.lessons.length <= 4);
+}
+
 test('random choices at every turn never break a ledger or leave a run stuck', () => {
   const owed = d => (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
   let flips = 0, rented = 0, asIs = 0;
@@ -533,6 +546,7 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
         assert.ok(itemsAdd(s), `${where()}: ${s.address} (${s.how}) has a line whose items don't add up to it`);
         assert.ok(!d.pending && !d.queue.length, `${where()}: closed with decisions still waiting`);
         assert.ok(Number.isFinite(s.profit) && Number.isFinite(s.roi) && s.weeks >= 0, `${where()}: a number went bad`);
+        lessonsSayEachThingOnce(s, where());
         flips++; if (s.how === 'rental') rented++; if (s.how === 'wholesale') asIs++;
         S.finishDeal(G);
         continue;
@@ -1163,6 +1177,7 @@ test('problems in your inspection report aren\'t called surprises', () => {
   let said = 0, credit = 0;
   for (const { d } of closings()) {
     const s = d.summary, L = d.ledger;
+    lessonsSayEachThingOnce(s);
     const pre = Object.entries(d.issues).filter(([, x]) => x.preBuy).map(([iid]) => ISSUES[iid].name.toLowerCase());
     const sl = s.lessons.map(t => t.match(/Surprises (after that )?cost .*$/)?.[0]).find(Boolean);
     if (sl) assert.ok(!pre.some(n => sl.includes(n)), `${s.address}: "${sl}" names a problem from the report (${pre.join(', ')})`);
@@ -1385,4 +1400,57 @@ test('on a rental, holding a week is what it cost before the lease, and the year
     n++;
   }
   assert.ok(n >= 3, `only ${n} rentals with the job running over`);
+});
+
+// Money left on the table is one lesson, in words that read ('an update of the kitchen', 'updating the curb appeal and
+// paint'), valued together when two would pay more than one. Over-improving at the level the neighborhood expects says
+// why: the house was already close, or near the top of what the street pays.
+test('money left on the table is one lesson in plain words, and over-improving says why', () => {
+  let left = 0, two = 0;
+  for (let seed = 1; seed <= 80 && (left < 6 || two < 2); seed++) {
+    const G = boughtAndBuilt(seed * 23 + 1, p => ({ ...p, kitchen: 0, curb: 0, paint: 0 }));
+    if (!G) continue;
+    const s = sell(G);
+    if (!s) continue;
+    lessonsSayEachThingOnce(s);
+    const t = s.lessons.find(x => x.startsWith('Left money'));
+    if (!t) continue;
+    const m = t.match(/^Left money on the table: (?:(?:a refresh of|an update of|a high-end redo of) the (kitchen|curb appeal|paint)|(?:refreshing|updating|going high-end on) the (?:kitchen|curb appeal|paint) and (?:(?:refreshing|updating|going high-end on) the )?(kitchen|curb appeal|paint)) would have cost about \$([\d,]+) and added about \$([\d,]+)\.$/);
+    assert.ok(m, t);
+    assert.ok(+m[4].replace(/,/g, '') > +m[3].replace(/,/g, ''), `${t}: adds less than it costs`);
+    left++; if (m[2]) two++;
+  }
+  assert.ok(left >= 6 && two >= 2, `only ${left} lessons, ${two} naming two areas`);
+  // A Maple Heights kitchen already clean, updated anyway: buyers there expect updated, so the lesson can't say they
+  // expect updated, not updated.
+  const why = [];
+  for (let seed = 1; seed <= 40 && why.length < 4; seed++) {
+    const G = boughtAndBuilt(seed, (p, h) => { if (h.hood !== 'maple') return p; h.levels.kitchen = 3; return { ...p, kitchen: 2 }; });
+    if (!G || G.deal.house.hood !== 'maple') continue;
+    const s = sell(G), o = s?.lessons.find(t => t.startsWith('Over-improved the kitchen'));
+    if (o) why.push(o.replace(/^.*added about \$[\d,]+\. /, ''));
+  }
+  assert.ok(why.length >= 2 && why.every(w => w === 'It was already clean, and buyers here pay little for the step up to updated.' || w === 'A house this size in Maple Heights is near the top of what the street pays.'), why.join(' | '));
+});
+
+// A flip from a save made before the ledger kept its new facts (each problem's kind, each credit's causes, the first
+// weeks of the listing, the offer let go, the shortfall) closes with a ledger that adds up, in the older words.
+test('a flip saved before the ledger kept its reasons still closes to a ledger that adds up', () => {
+  let n = 0, old = 0;
+  for (let seed = 1; seed <= 200 && n < 6; seed++) {
+    const G = underContractWithCredit(seed * 13 + 1);
+    if (!G) continue;
+    const d = G.deal, L = d.ledger;
+    for (const x of L.surprises) { delete x.kind; delete x.iid; delete x.forced; }
+    for (const c of L.credits) delete c.items;
+    delete d.sale.early; delete d.sale.passed; delete d.crisis; delete L.privCost; delete d.estimate.cash;
+    const s = sell(G);
+    if (!s) continue;
+    assert.ok(adds(s) && itemsAdd(s), s.address);
+    lessonsSayEachThingOnce(s);
+    const cr = s.lessons.find(t => /^Credits to the buyer/.test(t));
+    if (cr && L.credits.some(c => !c.items && !/^Closing-cost/.test(c.label))) { assert.ok(!/ for the .* (their inspector found|you left failing)|, \$[\d,]+ toward/.test(cr), cr); old++; }
+    n++;
+  }
+  assert.ok(n >= 3 && old >= 2, `only ${n} old flips closed, ${old} with the older credits wording`);
 });

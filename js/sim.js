@@ -1231,11 +1231,15 @@ function summarize(G, d) {
   }
 
   if (!whole) {
-    // Over-improving: the work cost more than buyers here paid for it.
-    for (const pa of perArea) {
-      if (pa.spent - pa.added > 5000 && pa.spent > 1.3 * pa.added && !isSystem(pa.area)) {
-        lessons.push({ v: pa.spent - pa.added, text: `Over-improved the ${AREAS[pa.area].name.toLowerCase()}: it cost ${money(pa.spent)} and added about ${money(Math.max(0, pa.added))}. ${hood.name} buyers expect ${levelName(pa.area, Math.round(hood.expect)).toLowerCase()}, not ${levelName(pa.area, TIER_TARGET[pa.tier]).toLowerCase()}.` });
-      }
+    // Over-improving a finish: the work cost more than buyers here paid for it. Past what the neighborhood expects,
+    // that's why; at it, the house is near the top of what the street pays (or it started close to it already).
+    const oa = perArea.filter(p => !isSystem(p.area) && p.spent - p.added > 5000 && p.spent > 1.3 * p.added).sort((a, b) => (b.spent - b.added) - (a.spent - a.added))[0];
+    if (oa) {
+      const target = TIER_TARGET[oa.tier] ?? final[oa.area], expect = Math.round(hood.expect), name = AREAS[oa.area].name.toLowerCase();
+      const why = target > expect ? `${hood.name} buyers expect ${levelName(oa.area, expect).toLowerCase()}, not ${levelName(oa.area, target).toLowerCase()}.`
+        : base >= 0.85 * hood.ceiling * m.index ? `A house this size in ${hood.name} is near the top of what the street pays.`
+          : `It was already ${levelName(oa.area, d.startLevels[oa.area]).toLowerCase()}, and buyers here pay little for the step up to ${levelName(oa.area, target).toLowerCase()}.`;
+      say('over', oa.spent - oa.added, `Over-improved the ${name}: it cost ${money(oa.spent)} and added about ${money(Math.max(0, oa.added))}. ${why}`);
     }
     // Replacing a system that worked: buyers barely pay for what they can't see. Not when a problem forced it.
     const waste = perArea.filter(p => isSystem(p.area) && d.startLevels[p.area] >= 2 && !forced[p.area] && p.tier && p.spent - p.added > 5000).sort((a, b) => (b.spent - b.added) - (a.spent - a.added))[0];
@@ -1249,16 +1253,33 @@ function summarize(G, d) {
       }[waste.area][waste.tier - 1];
       say('system', waste.spent - waste.added, `${did}: it cost ${money(waste.spent)} and added about ${money(Math.max(0, waste.added))}. Buyers don't pay for systems they can't see.`);
     }
-    // Leaving money on the table.
+    // Leaving money on the table: the finish left alone that would have paid best, after the 6% it costs to sell what
+    // it adds, or the best two together when they'd pay more than one (near the top of the street they don't add up).
+    const left = [];
     for (const a of FINISHES) {
       if (d.tasks.find(x => x.area === a && x.tier)) continue;
       let best = null;
       for (let t = 1; t <= 3; t++) {
         if (!tierUseful(d.startLevels, a, t)) continue;
-        const gain = val({ ...final, [a]: TIER_TARGET[t] }) - base - tierCost(h, a, t, d.startLevels[a]);
-        if (!best || gain > best.gain) best = { t, gain, cost: tierCost(h, a, t, d.startLevels[a]) };
+        const cost = tierCost(h, a, t, d.startLevels[a]), add = val({ ...final, [a]: TIER_TARGET[t] }) - base;
+        const gain = add * (1 - COMMISSION - SELL_CLOSING) - cost;
+        if (!best || gain > best.gain) best = { a, t, cost, add, gain };
       }
-      if (best && best.gain > 4000) lessons.push({ v: best.gain, text: `Left money on the table: a ${tierName(a, best.t).toLowerCase()} of the ${AREAS[a].name.toLowerCase()} would have cost about ${money(best.cost)} and paid back about ${money(best.cost + best.gain)}.` });
+      if (best && best.gain > 4000) left.push(best);
+    }
+    left.sort((x, y) => y.gain - x.gain);
+    if (left.length) {
+      const [x, y] = left, prose = a => (a === 'paint' ? 'paint' : AREAS[a].name.toLowerCase());
+      let pick = { list: [x], cost: x.cost, add: x.add, gain: x.gain };
+      if (y) {
+        const add = val({ ...final, [x.a]: TIER_TARGET[x.t], [y.a]: TIER_TARGET[y.t] }) - base, cost = x.cost + y.cost;
+        const gain = add * (1 - COMMISSION - SELL_CLOSING) - cost;
+        if (gain > x.gain) pick = { list: [x, y], cost, add, gain };
+      }
+      const ing = ['', 'refreshing', 'updating', 'going high-end on'];
+      const what = pick.list.length === 1 ? `${['', 'a refresh of', 'an update of', 'a high-end redo of'][x.t]} the ${prose(x.a)}`
+        : x.t === y.t ? `${ing[x.t]} the ${prose(x.a)} and ${prose(y.a)}` : `${ing[x.t]} the ${prose(x.a)} and ${ing[y.t]} the ${prose(y.a)}`;
+      say('left', pick.gain, `Left money on the table: ${what} would have cost about ${money(round(pick.cost, 100))} and added about ${money(round(pick.add, 1000))}.`);
     }
   }
   // Paying too much, by the 70% rule (on what was paid after the seller's credit). Only on a house that sold the usual
@@ -1267,8 +1288,8 @@ function summarize(G, d) {
   const paid = L.price - L.sellerCredit, rule = 0.7 * L.sale - reno - surprises;
   const over = L.how === 'sold' && paid > rule * 1.04;
   const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;
-  if (over && profit < 0) lessons.push({ v: paid - rule, text: `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.` });
-  else if (over && profit < THIN * L.sale) lessons.push({ v: (paid - rule) / 4, text: `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.` });
+  if (over && profit < 0) say('70', paid - rule, `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.`);
+  else if (over && profit < THIN * L.sale) say('70', (paid - rule) / 4, `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.`);
 
   lessons.push(...saleLessons(G, d));
   // The best offer you let go, when the house sold later for clearly less: what it was, and what holding on cost.
@@ -1331,7 +1352,7 @@ function summarize(G, d) {
   }
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03 && !marketSaid) say('market', Math.abs(mkt) * L.sale, `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.`);
-  if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
+  if (L.hardwood) say('hardwood', L.hardwood, `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.`);
   // Running out of cash.
   const cash = cashLesson(d);
   if (cash) say('cash', cash.v, cash.text);
@@ -1352,14 +1373,17 @@ function summarize(G, d) {
         : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.`) + halfText);
     }
   }
-  if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.` });
-  lessons.sort((a, b) => b.v - a.v);
+  if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) say('bought', 1e8, `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.`);
+  // At most one lesson of each kind, the weightiest first.
+  const kept = new Map();
+  for (const l of lessons) if (!kept.has(l.kind) || kept.get(l.kind).v < l.v) kept.set(l.kind, l);
+  const sorted = [...kept.values()].sort((a, b) => b.v - a.v);
   return {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
     startLevels: d.startLevels, levels: d.levels, how: L.how,
     bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
     weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea, ...(whole ? { worthBy: 'investor' } : {}),
-    lessons: lessons.slice(0, 4).map(l => l.text),
+    lessons: sorted.slice(0, 4).map(l => l.text),
     verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',
   };
 }
