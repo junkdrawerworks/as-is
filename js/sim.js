@@ -56,7 +56,12 @@ function monthly(G, rng) {
     if (G.deal && G.deal.listingId === l.id) continue;
     l.dom += 28;
     const gone = { hot: 0.8, normal: 0.3, motivated: 0.16 }[l.kind];
-    if (rng.chance(gone)) { G.listings.splice(G.listings.indexOf(l), 1); continue; }
+    if (rng.chance(gone)) {
+      G.listings.splice(G.listings.indexOf(l), 1);
+      // A house you'd planned goes on the list of the ones that got away.
+      if (l.draft && AREA_IDS.some(a => l.draft.plan[a])) G.passed.unshift({ w: G.week, address: l.house.address, text: `Sold to another buyer before you made an offer. It was asking ${money(l.asking)}.` });
+      continue;
+    }
     if (l.kind !== 'hot' && rng.chance(l.kind === 'motivated' ? 0.35 : 0.15)) {
       const cut = rng.float(0.03, 0.06);
       l.asking = Math.round(l.asking * (1 - cut) / 1000) * 1000 - 100;
@@ -66,6 +71,7 @@ function monthly(G, rng) {
   }
   refill(G, rng);
   G.news = G.news.slice(0, 12);
+  G.passed = G.passed.slice(0, 30);
 }
 
 export const dateOf = week => new Date(Date.UTC(2027, 2, 1) + week * 7 * 864e5);

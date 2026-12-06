@@ -395,7 +395,15 @@ const actions = {
     ui.tab = 'inside'; ui.screen = 'town'; ui.listing = null;
     commit(); window.scrollTo(0, 0);
   },
-  wait: () => { if (G.deal) return; S.waitMonth(G); toast(`${V.when(G.week)}. ${G.market.news || 'The listings turned over.'}`); commit(); },
+  wait: () => {
+    if (G.deal) return;
+    const from = G.week;
+    S.waitMonth(G);
+    // Only a house you'd planned that sold goes on the list in a month you wait.
+    const sold = G.passed.filter(p => p.w > from).length;
+    toast(`${V.when(G.week)}. ${G.market.news || 'The listings turned over.'}${sold ? ` ${sold === 1 ? '1 house' : `${sold} houses`} you planned sold.` : ''}`);
+    commit();
+  },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
 };
 

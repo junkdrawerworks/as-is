@@ -568,6 +568,13 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await p.tap('.back[data-act="go"]');
   assert.equal((await draft())?.plan.kitchen, 1, 'choosing a tier made no plan');
   assert.ok(await p.$(`.card[data-id="${id}"] .draft`), 'the card doesn\'t show the plan');
+  // When it sells to another buyer in a month you wait, the month's note says so, and it's with the houses that got away.
+  await p.evaluate(i => { const A = window.__asis; A.G.listings.find(l => l.id === i).kind = 'hot'; A.commit(); }, id);
+  const listed = () => p.evaluate(i => window.__asis.G.listings.some(l => l.id === i), id);
+  for (let i = 0; i < 12 && await listed(); i++) await p.tap('[data-act="wait"]');
+  assert.ok(!await listed(), 'the planned house never sold');
+  assert.match(await p.$eval('#toast', t => t.textContent), / 1 house you planned sold\.$/, 'the month\'s note doesn\'t say the planned house sold');
+  assert.ok(await p.$eval('details.passed', e => e.textContent.includes('Sold to another buyer before you made an offer.')), 'the planned house isn\'t with the houses that got away');
   assert.deepEqual(errors, [], 'errors on the page');
   await c.close();
 }

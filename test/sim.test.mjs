@@ -945,6 +945,28 @@ test('past runs read as one line each, and money says $1M', () => {
   assert.equal(S.money(1200000, { short: true }), '$1.2M');
 });
 
+// A house you planned that sells to another buyer while you wait goes on the list of houses that got away, with what
+// it was asking; one you only looked at, or never opened, doesn't. (Hot listings sell four months in five.)
+test('a house you planned that sells to someone else says so; one you didn\'t plan doesn\'t', () => {
+  const G = S.newGame(21);
+  const none = Object.fromEntries(AREA_IDS.map(a => [a, 0]));
+  const [planned, looked, never] = G.listings;
+  for (const l of [planned, looked, never]) l.kind = 'hot';
+  planned.draft = { plan: { ...none, kitchen: 1 }, contractor: 'gc' };
+  looked.draft = { plan: { ...none }, contractor: 'gc' };
+  for (let i = 0; i < 24 && [planned, looked, never].some(l => G.listings.includes(l)); i++) S.waitMonth(G);
+  assert.ok(![planned, looked, never].some(l => G.listings.includes(l)), 'the listings never sold');
+  const said = l => G.passed.filter(p => p.address === l.house.address);
+  assert.deepEqual(said(planned).map(p => Object.keys(p).join()), ['w,address,text']);
+  assert.equal(said(planned)[0].text, `Sold to another buyer before you made an offer. It was asking ${S.money(planned.asking)}.`);
+  assert.deepEqual([said(looked).length, said(never).length], [0, 0], 'a house nobody planned is on the list');
+  // It changes nothing else: the same seed and the same waits leave the same random numbers.
+  const H = S.newGame(21);
+  H.listings.slice(0, 3).forEach(l => { l.kind = 'hot'; });
+  for (let i = 0; i < G.week / 4; i++) S.waitMonth(H);
+  assert.equal(H.rng, G.rng, 'noting a planned house used the random numbers');
+});
+
 // A run is one row in past runs, found by its seed, however many times it's recorded: the win stays as it was, and
 // where the run ended (after Keep flipping, Start over, or going broke) is added to it. A run that stops with a house
 // is worth its cash plus the house at the agent's number, less what's owed. The fastest win is kept, and shown first.
