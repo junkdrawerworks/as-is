@@ -520,13 +520,22 @@ function finishTask(G, d, t, rng) {
     }
   }
   t.complete = true;
+  // The planned work is judged once, when it's first finished: not a repair with nothing planned (nothing to redo), and
+  // not again when a repair reopens it or the crew has redone it. (judged and reopened are new: a task finished in an
+  // older save and reopened since is reopened.)
   const sloppyArea = !isSystem(t.area) || t.area === 'roof';
-  if (sloppyArea && !t.redone && rng.chance(c.risk.sloppy)) {
-    ask(d, { kind: 'sloppy', area: t.area, redo: round(t.base * 0.22, 100), weeks: Math.max(0.5, round(t.total * 0.4, 0.5)) });
-    return;
+  if (sloppyArea && t.base > 0 && !t.redone && !t.judged && !t.reopened) {
+    t.judged = true;
+    if (rng.chance(c.risk.sloppy)) {
+      ask(d, { kind: 'sloppy', area: t.area, redo: round(t.base * 0.22, 100), weeks: Math.max(0.5, round(t.total * 0.4, 0.5)) });
+      return;
+    }
   }
   d.levels[t.area] = Math.max(d.levels[t.area], TIER_TARGET[t.tier]);
-  note(d, G.week, `${AREAS[t.area].name}: done. Now ${levelName(t.area, d.levels[t.area]).toLowerCase()}.`, 'good');
+  // A repair (a task with nothing planned, or one reopened for it) says what was fixed, not that the area is done.
+  const repair = (t.fix && !t.tier) || t.reopened;
+  note(d, G.week, !repair ? `${AREAS[t.area].name}: done. Now ${levelName(t.area, d.levels[t.area]).toLowerCase()}.`
+    : t.fixes?.length ? `Fixed: ${listify(t.fixes.map(i => `the ${ISSUES[i].name.toLowerCase()}`))}.` : `${AREAS[t.area].name}: the repair is done.`, 'good');
 }
 
 // Sewer lines and wet basements don't wait to be found.
@@ -577,7 +586,9 @@ export function resolve(G, choice) {
             if (t.permit && !t.permitWeek) t.permitWeek = G.week + 2;
           }
           t.total += is.weeks; t.cost += cost; t.extra += cost;
-          if (t.complete) t.complete = false;
+          // A finished task reopened for the repair keeps the fixes since then, for the note when it's done again.
+          if (t.complete) { t.complete = false; t.reopened = true; t.fixes = []; }
+          (t.fixes ||= []).push(p.iid);
           d.ledger.surprises.push(entry);
           note(d, G.week, `Fixing the ${is.name.toLowerCase()}: ${money(cost)}.`, 'money');
         } else if (choice === 'patch') {

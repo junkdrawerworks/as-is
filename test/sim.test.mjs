@@ -400,6 +400,49 @@ test('a backordered kitchen or bath is backordered once, not again when it resum
   assert.ok(jobs > 50, `only ${jobs} jobs`);
 });
 
+// A problem fixed during the job either reopens its area's finished task or makes a task of its own with nothing
+// planned. Finishing one said '<Area>: done. Now <level>.' (the floors 'done' twice, the foundation 'done. Now old.'),
+// and rolled for sloppy work again: a task with nothing planned asked 'Make them redo it: $0 in materials', and a
+// reopened one was judged a second time. Now it says what was fixed, and a task is judged once, only for planned work.
+test('a finished repair says what was fixed, and is never judged as sloppy work', () => {
+  let cases = 0;
+  for (let seed = 1; seed <= 300 && cases < 15; seed++) {
+    const G = S.newGame(seed);
+    G.cash = 2e6;
+    const l = G.listings.find(x => x.kind !== 'hot' && M.tierUseful(x.house.levels, 'floors', 1) && M.tierUseful(x.house.levels, 'curb', 1));
+    if (!l) continue;
+    l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), floors: 1, curb: 1 }, contractor: 'budget' };
+    if (S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none').status !== 'accepted') continue;
+    const d = G.deal;
+    S.startWork(G);
+    const floors = d.tasks.find(t => t.area === 'floors');
+    d.tasks.find(t => t.area === 'curb').total = 60; // keeps the job open after the floors are done
+    const answer = () => S.resolve(G, { issue: 'fix', sloppy: 'keep', walkoff: 'gc' }[d.pending.kind] || 'ok');
+    for (let i = 0; i < 200 && !floors.complete && d.phase === 'reno'; i++) { if (d.pending) answer(); else S.tick(G); }
+    while (d.pending) answer();
+    const again = ['termite', 'asbestos'].find(i => !d.issues[i]), alone = ['mold', 'subfloor'].find(i => !d.issues[i]);
+    if (d.phase !== 'reno' || !floors.complete || !again || !alone || d.tasks.some(t => t.area === 'baths')) continue;
+    // Found now and fixed: one reopens the finished floors, the other is the baths' only work.
+    for (const iid of [again, alone]) { d.issues[iid] = { state: 'found', decided: true }; d.pending = { kind: 'issue', iid, cost: 2000, known: false }; S.resolve(G, 'fix'); }
+    const baths = d.tasks.find(t => t.area === 'baths');
+    assert.ok(!floors.complete && baths.fix && !baths.tier, 'setup');
+    const n = d.log.length;
+    for (let i = 0; i < 300 && !(floors.complete && baths.complete && !d.pending); i++) {
+      const p = d.pending;
+      if (p?.kind === 'sloppy') {
+        assert.ok(p.redo > 0, `seed ${seed}: a redo of the ${p.area} for ${S.money(p.redo)}`);
+        assert.ok(!['floors', 'baths'].includes(p.area), `seed ${seed}: the ${p.area} judged after a repair`);
+      }
+      if (p) answer(); else S.tick(G);
+    }
+    const notes = d.log.slice(n).map(e => e.text);
+    for (const iid of [again, alone]) assert.ok(notes.includes(`Fixed: the ${ISSUES[iid].name.toLowerCase()}.`), `seed ${seed}: no note for the ${iid} fix: ${notes.join(' | ')}`);
+    assert.ok(!notes.some(t => /^(Floors|Bathrooms): done\. Now/.test(t)), `seed ${seed}: ${notes.join(' | ')}`);
+    cases++;
+  }
+  assert.ok(cases >= 15, `only ${cases} jobs checked`);
+});
+
 // Every ledger line with a breakdown under it (renovation by area, surprises, other costs, credits) adds up to it.
 const itemsAdd = s => s.lines.every(l => {
   const sub = l.areas || l.items;
