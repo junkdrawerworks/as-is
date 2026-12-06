@@ -63,7 +63,7 @@ export function title(G, ui, runs) {
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
-      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here, and its record moves to past runs.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
+      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here. Past runs keeps one line for it${G.flips.length ? `; its ${G.flips.length === 1 ? '1 ledger is' : `${G.flips.length} ledgers are`} deleted` : ''}.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
         : `<button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>`}
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
@@ -804,7 +804,7 @@ export function endCard(G) {
   if (G.over) return sheet('end:over', 'Out of the business', [
     ['head', '<div class="sheet-head"><h3>Out of the business</h3></div>'],
     ['body', `<p>${G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
-    <p class="small muted">The ledgers are all still in your record.</p>`],
+    ${G.flips.length ? '<p class="small muted">The ledgers are in your record until you start a new run.</p>' : ''}`],
     ['opts', '<div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div>'],
   ], 'decide');
   return sheet('end:won', 'You made it', [

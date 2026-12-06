@@ -986,6 +986,21 @@ test('past runs keep one row per run: the whole career after a win, a house in h
   assert.equal(many[20].seed, 7, 'the fastest win fell off');
 });
 
+// Start over keeps one line in past runs and deletes the ledgers, and says so; the end card says the ledgers last only
+// until a new run.
+test('Start over and the end card say what happens to the ledgers', () => {
+  const G = S.newGame(5), flip = { address: '1 Test St', hood: 'maple', weeks: 20, profit: 9000, how: 'sold' };
+  const confirm = () => V.title(G, { confirmNew: true }, [])[0][1].match(/<div class="confirm"><p>([^<]*)<\/p>/)[1];
+  G.deal = { house: {} };
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it.');
+  G.flips = [flip];
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it; its 1 ledger is deleted.');
+  G.flips = Array(37).fill(flip);
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it; its 37 ledgers are deleted.');
+  G.deal = null; G.over = { week: 300, reason: 'broke' }; G.cash = 9000;
+  assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers are in your record until you start a new run.'));
+});
+
 test('what the work was worth rounds the same way on every row, and the market reads 0.0% until it moves', () => {
   const G = playRun(7919, { stop: g => g.deal?.phase === 'closed' });
   const sum = { ...G.deal.summary, perArea: [{ area: 'kitchen', tier: 1, spent: 10000, added: 32000 }, { area: 'baths', tier: 1, spent: 5000, added: 14840 }, { area: 'hvac', tier: 1, spent: 2500, added: 2100 }] };
