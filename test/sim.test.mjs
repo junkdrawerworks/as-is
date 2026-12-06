@@ -313,3 +313,38 @@ test('the oak floors under the carpet only discount the floors', () => {
   }
   assert.ok(checked >= 5, `only ${checked} houses with oak floors`);
 });
+
+// Every ledger line with a breakdown under it (renovation by area, surprises, other costs, credits) adds up to it.
+const itemsAdd = s => s.lines.every(l => {
+  const sub = l.areas || l.items;
+  return !sub?.length || Math.abs(Math.abs(sub.reduce((a, [, v]) => a + v, 0)) - Math.abs(l.amount)) <= sub.length + 1;
+});
+
+test('a house sold as-is in the middle of the job lists only the surprises that were paid for', () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 60 && checked < 8; seed++) {
+    const G = S.newGame(seed * 17 + 5);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+    if (!l) continue;
+    const p = M.bestPlan(l.house, l.house.levels, G.market);
+    for (const a of AREA_IDS) if (p[a] && !M.tierUseful(l.house.levels, a, p[a])) p[a] = 0;
+    l.draft = { plan: p, contractor: 'gc' };
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+    if (!G.deal) continue;
+    S.startWork(G);
+    if (G.deal.phase !== 'reno') continue;
+    // A surprise fix agreed on the biggest task, then a few weeks of work: only part of it gets paid before the sale.
+    const t = G.deal.tasks.slice().sort((a, b) => b.total - a.total)[0];
+    t.cost += 6000; t.extra += 6000; G.deal.ledger.surprises.push({ label: 'Rotted subfloor under the tub', amount: 6000 });
+    for (let i = 0; i < 40 && G.deal.phase === 'reno' && !(t.done > 0.2 * t.total); i++) { if (G.deal.pending) S.resolve(G, { sloppy: 'keep', issue: 'leave', walkoff: 'gc' }[G.deal.pending.kind] || 'ok'); else S.tick(G); }
+    if (G.deal.phase !== 'reno' || t.complete || G.deal.pending) continue;
+    S.offerAsIs(G); S.resolve(G, 'sell');
+    for (let i = 0; i < 6 && G.deal.phase !== 'closed'; i++) { if (G.deal.pending) S.resolve(G, 'ok'); else S.tick(G); }
+    if (G.deal.phase !== 'closed') continue;
+    checked++;
+    const s = G.deal.summary;
+    assert.ok(adds(s), 'the ledger adds up');
+    assert.ok(itemsAdd(s), `the items under a line don't add up to it: ${JSON.stringify(s.lines.filter(x => x.items || x.areas))}`);
+  }
+  assert.ok(checked >= 4, `only ${checked} as-is sales mid-job`);
+});

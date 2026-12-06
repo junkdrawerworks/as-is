@@ -587,7 +587,9 @@ export function ledger(G, ui, sum, fresh) {
   out.push(['art', `<div class="art-wrap">${slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: 'sold' }), 'Bought', 'Sold', 42)}</div>`]);
   const lines = sum.lines.map(l => {
     const sub = l.areas || l.items;
-    return `<li class="${l.strong ? 'strong' : ''}"><div><span>${esc(l.label)}</span><b class="${l.amount < 0 ? 'down' : 'up'}">${l.amount < 0 ? '−' : '+'}${$(Math.abs(l.amount)).replace('−', '')}</b></div>${sub?.length ? `<ul>${sub.map(([n, v]) => `<li><span>${esc(n)}</span><b>${$(Math.abs(v))}</b></li>`).join('')}</ul>` : ''}</li>`;
+    // Items show without a sign, except one that goes against the rest (a fix not finished before an as-is sale).
+    const subSum = sub ? sub.reduce((a, [, v]) => a + v, 0) : 0;
+    return `<li class="${l.strong ? 'strong' : ''}"><div><span>${esc(l.label)}</span><b class="${l.amount < 0 ? 'down' : 'up'}">${l.amount < 0 ? '−' : '+'}${$(Math.abs(l.amount)).replace('−', '')}</b></div>${sub?.length ? `<ul>${sub.map(([n, v]) => `<li><span>${esc(n)}</span><b>${v * subSum < 0 ? '−' : ''}${$(Math.abs(v))}</b></li>`).join('')}</ul>` : ''}</li>`;
   }).join('');
   out.push(['lines', `<div class="page"><h3 class="h">Where the money went</h3><ul class="ledger">${lines}<li class="total"><div><span>${sum.profit >= 0 ? 'Profit' : 'Loss'}</span><b class="${tone}">${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b></div></li></ul></div>`]);
   if (sum.perArea.length) {

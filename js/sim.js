@@ -791,6 +791,10 @@ function closeSale(G, d, price, rng) {
     const k = d.contract;
     if (k?.concession) L.credits.push({ label: 'Closing-cost help for the buyer', amount: k.concession });
   }
+  // Sold before the work was done: surprise fixes are listed at what they were agreed at, but only part of that was
+  // spent. The difference gets its own item, so the items under Surprises add up to the line.
+  const agreed = L.surprises.reduce((s, x) => s + x.amount, 0), spent = Object.values(L.surprise).reduce((s, v) => s + v, 0);
+  if (agreed - spent >= 1) L.surprises.push({ label: 'Not finished before the sale', amount: -(agreed - spent) });
   for (const c of L.credits) G.cash -= c.amount;
   G.cash += price;
   if (d.loan) G.cash -= d.loan.purchase + d.loan.reno + d.loan.priv;
