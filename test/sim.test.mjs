@@ -44,12 +44,17 @@ test('every ledger adds up to the cash that actually moved', () => {
   assert.ok(n > 20, `only ${n} flips to check`);
 });
 
-test('a sensible player usually makes money, and still loses sometimes', () => {
-  const flips = [];
-  for (let s = 1; s <= 12; s++) flips.push(...playRun(s * 7919, { maxWeeks: 400 }).flips);
-  const losses = flips.filter(f => f.profit < -2000).length / flips.length;
-  assert.ok(losses > 0.03 && losses < 0.3, `loss rate ${losses}`);
-  assert.ok(flips.reduce((s, f) => s + f.profit, 0) > 0, 'sensible play should come out ahead');
+test('a casual player comes out ahead but loses some flips; a careful one does better', () => {
+  const casual = [], careful = [];
+  for (let s = 1; s <= 12; s++) {
+    casual.push(...playRun(s * 7919, { style: 'casual', maxWeeks: 400 }).flips);
+    careful.push(...playRun(s * 7919, { maxWeeks: 400 }).flips);
+  }
+  const lossRate = list => list.filter(f => f.profit < -2000).length / list.length;
+  const mean = list => list.reduce((s, f) => s + f.profit / f.sold, 0) / list.length;
+  assert.ok(lossRate(casual) > 0.1 && lossRate(casual) < 0.45, `casual loss rate ${lossRate(casual)}`);
+  assert.ok(mean(casual) > 0, `casual play should come out ahead on average (${mean(casual)})`);
+  assert.ok(mean(careful) > mean(casual) + 0.03, 'careful play should clearly beat casual play');
 });
 
 test('making everything high-end goes broke', () => {
@@ -61,7 +66,7 @@ test('making everything high-end goes broke', () => {
 test('the cash crisis, a wholesale exit and renting all close out cleanly', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.house.hood === 'maple') || G.listings[0];
-  const r = S.makeOffer(G, l.id, l.asking, 'hard', 'none');
+  const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.12), 'hard', 'none');
   assert.equal(r.status, 'accepted');
   const d = G.deal;
   // Plan everything high-end on a small bankroll: the money runs out partway.

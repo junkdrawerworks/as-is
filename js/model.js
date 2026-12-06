@@ -204,15 +204,15 @@ export function estimateWeeks(h, levels, plan, contractor = 'gc') {
 // ---- Money over time ----
 export const BUY_CLOSING = 0.02;
 export const COMMISSION = 0.05;
-export const SELL_CLOSING = 0.015;
-export const HM = { ltv: 0.85, arvCap: 0.7, rate: 0.12, points: 0.02, term: 52 };
+export const SELL_CLOSING = 0.01;
+export const HM = { ltv: 0.85, arvCap: 0.7, rate: 0.11, points: 0.015, term: 52 };
 
 export function weeklyHolding(h, price, loanDrawn = 0, rate = HM.rate) {
   const hood = HOODS[h.hood];
   return {
     interest: loanDrawn * rate / 52,
     tax: price * hood.tax / 52,
-    insurance: price * 0.011 / 52 + 8,
+    insurance: price * 0.008 / 52 + 8,
     utilities: 55 + h.sqft * 0.012,
   };
 }
@@ -264,7 +264,7 @@ export function makeHouse(rng, hoodId, id) {
     id, hood: hoodId, style, stories, sqft, year, kind,
     beds: r(hood.beds[0], hood.beds[1]), baths: half(rng, hood.baths[0], hood.baths[1]),
     address: `${r(2, 98) * (hoodId === 'ridgeline' ? 7 : 1) + (hoodId === 'ridgeline' ? 100 : 0)} ${rng.pick(hood.streets)}`,
-    levels: L, features: feats, factor: clamp(rng.normal(1, 0.04), 0.9, 1.1),
+    levels: L, features: feats, factor: clamp(rng.normal(1, 0.03), 0.92, 1.08),
     colors: {
       siding: rng.pick(COLORS.siding), trim: rng.pick(COLORS.trim), roof: rng.pick(COLORS.roof),
       door: rng.pick(COLORS.door), bold: rng.pick(COLORS.bold), tree: rng.int(0, 3),
@@ -272,10 +272,10 @@ export function makeHouse(rng, hoodId, id) {
     issues: [],
   };
   // What's behind the walls. Rougher houses hide more.
-  const mult = { cosmetic: 0.85, tired: 1.2, distressed: 1.6, partial: 1.05, estate: 1.25 }[kind];
+  const mult = { cosmetic: 0.6, tired: 0.85, distressed: 1.2, partial: 0.75, estate: 0.9 }[kind];
   for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
     if (year < is.years[0] || year > is.years[1]) continue;
-    if (h.issues.length >= 4) break;
+    if (h.issues.length >= 3) break;
     if (is.area === 'electric' && L.electric >= 4) continue;
     if (is.area === 'plumbing' && iid === 'galv' && L.plumbing >= 4) continue;
     if (is.area === 'roof' && L.roof >= 4) continue;
@@ -299,12 +299,12 @@ const nice = p => (p < 100000 ? round(p, 500) : round(p, 1000) - 100);
 export function makeListing(rng, hoodId, market, week, id) {
   const house = makeHouse(rng, hoodId, id);
   const kind = rng.weighted({ motivated: 2.2, normal: 5, hot: 2 });
-  const k = { motivated: rng.float(0.74, 0.8), normal: rng.float(0.8, 0.87), hot: rng.float(0.86, 0.93) }[kind];
+  const k = { motivated: rng.float(0.69, 0.76), normal: rng.float(0.74, 0.82), hot: rng.float(0.83, 0.9) }[kind];
   const plan = bestPlan(house, house.levels, market);
   const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });
   // Sellers price off what a regular buyer would pay for it as it stands, or what an investor would, whichever is more.
   const asIs = value(house, house.levels, market, { hidden: false });
-  const q = { motivated: rng.float(0.84, 0.92), normal: rng.float(0.92, 1.0), hot: rng.float(1.0, 1.06) }[kind];
+  const q = { motivated: rng.float(0.8, 0.88), normal: rng.float(0.88, 0.96), hot: rng.float(0.97, 1.04) }[kind];
   const asking = nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * asIs));
   const dom = { motivated: rng.int(35, 150), normal: rng.int(4, 55), hot: rng.int(0, 4) }[kind];
   const reserve = kind === 'hot' ? asking * rng.float(1.02, 1.09) : asking * clamp(rng.float(0.91, 0.99) - dom * 0.0005, 0.84, 1);

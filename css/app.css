@@ -196,6 +196,7 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .to { color: var(--muted); }
 .proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .proj .up b, .proj .down b { color: inherit; }
+.good { background: color-mix(in srgb, var(--up) 12%, var(--card)); border-left: 4px solid var(--up); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 .warn { background: color-mix(in srgb, var(--down) 12%, var(--card)); border-left: 4px solid var(--down); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 
 /* ---------- Plan ---------- */

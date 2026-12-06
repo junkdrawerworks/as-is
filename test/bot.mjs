@@ -12,6 +12,28 @@ export function playRun(seed, opts = {}) {
     const d = G.deal;
     if (!d) {
       let best = null;
+      // A casual player: picks whatever affordable house catches their eye, offers a little under asking,
+      // and plans by feel: near the right tiers, a notch too fancy here and there, a failing system skipped now and then.
+      if (style === 'casual') {
+        const pick = (G.week * 7919 + G.flips.length * 31) >>> 0;
+        const ok = G.listings.filter(l => S.offerTerms(G, l, Math.round(l.asking * 0.96 / 500) * 500, 'hard', inspection).ok);
+        if (!ok.length) { S.waitMonth(G); continue; }
+        const l = ok[pick % ok.length];
+        const plan = bestPlan(l.house, l.house.levels, G.market);
+        let r = (pick % 997) / 997;
+        const next = () => { r = (r * 9301 + 0.49297) % 1; return r; };
+        for (const a of AREA_IDS) {
+          if (['kitchen', 'baths', 'floors', 'paint', 'curb'].includes(a) && plan[a] && plan[a] < 3 && next() < 0.3) plan[a]++;
+          if (['roof', 'hvac', 'electric', 'plumbing', 'foundation'].includes(a) && plan[a] && next() < 0.25) plan[a] = 0;
+          if (plan[a] && !(([null, 3, 4, 5][plan[a]]) > l.house.levels[a])) plan[a] = 0;
+        }
+        l.draft = { plan, contractor };
+        const price = Math.round(l.asking * (l.kind === 'hot' ? 1 : 0.96) / 500) * 500;
+        let res = S.makeOffer(G, l.id, price, 'hard', inspection);
+        if (res.status === 'countered') res = S.takeCounter(G, l.id);
+        if (!G.deal) S.waitMonth(G);
+        continue;
+      }
       for (const l of G.listings) {
         const plan = style === 'overbuild' ? Object.fromEntries(AREA_IDS.map(a => [a, 3])) : bestPlan(l.house, l.house.levels, G.market);
         for (const a of AREA_IDS) if (plan[a] && !(([null, 3, 4, 5][plan[a]]) > l.house.levels[a])) plan[a] = 0;
