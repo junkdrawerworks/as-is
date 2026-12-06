@@ -203,8 +203,11 @@ for (let i = 0; i < 400; i++) {
     await page.tap('[data-input="stage"]');
     // Type a list price, then one tap on 'List it' lists it at that price; its label followed the typing.
     const price = await page.evaluate(() => { const { G, S } = window.__asis; return S.agentRange(G, G.deal).mid + 2000; });
+    const madeAtMid = await page.$eval('[data-live="lp-net"]', e => e.textContent);
+    assert.match(madeAtMid, /^At this price you'd (make|lose) about \$[\d,]+ on this flip/);
     await page.fill('[data-input="listPrice"]', String(price));
     assert.equal(await page.$eval('[data-act="list"]', e => e.textContent), `List it at $${price.toLocaleString('en-US')}`, 'the List it button did not follow the typing');
+    assert.notEqual(await page.$eval('[data-live="lp-net"]', e => e.textContent), madeAtMid, 'what the list price makes did not follow the typing');
     await page.tap('[data-act="list"]');
     assert.deepEqual(await page.evaluate(() => [window.__asis.G.deal.phase, window.__asis.G.deal.sale?.price]), ['listed', price], 'typing a price and tapping List it once did not list it');
     assert.ok(await page.evaluate(() => window.__asis.G.deal.staged), 'Stage it was ticked but the house was listed without staging');
