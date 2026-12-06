@@ -230,6 +230,7 @@ for (let i = 0; i < 400; i++) {
     await page.tap('[data-act="list"]');
     assert.deepEqual(await page.evaluate(() => [window.__asis.G.deal.phase, window.__asis.G.deal.sale?.price]), ['listed', price], 'typing a price and tapping List it once did not list it');
     assert.ok(await page.evaluate(() => window.__asis.G.deal.staged), 'Stage it was ticked but the house was listed without staging');
+    assert.equal(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), `Listed at $${price.toLocaleString('en-US')}.`, 'listing it said nothing');
     assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out for a year/, 'the listed screen opened with the rent confirmation armed');
     assert.equal(await page.evaluate(() => window.__asis.ui.stage), false, 'Stage it stays ticked for the next house');
     assert.ok(!await page.$('main .art-wrap .ba'), 'the house listed still shows the Bought/Now slider');
@@ -401,8 +402,8 @@ assert.deepEqual(problems, [], 'problems while playing');
 
 // The checks below each start in a browser of their own (its own site data), set up before the page loads.
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true };
-async function fresh(saved = {}, init = null) {
-  const c = await browser.newContext(phone);
+async function fresh(saved = {}, init = null, opts = phone) {
+  const c = await browser.newContext(opts);
   // Only on the first load, so a reload sees what the page itself saved.
   await c.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, saved);
   if (init) await c.addInitScript(init);
@@ -714,6 +715,55 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.ok(await p.isVisible('.sheet >> text=Out of the business'), 'walking away into broke showed no end card');
   assert.ok(!/inspection fee is gone/.test(await p.$eval('#toast', t => (t.hidden ? '' : t.textContent))), 'a note about the fee over the end card');
   assert.ok((await runsIn(p)).some(r => r.seed === seed && r.result === 'broke'), 'going broke by walking away never reached past runs');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
+// On a small phone a toast is as wide as its words allow, at the bottom, off the date and the cash. A month waited says
+// the day it is now and what changed on the board, and the page goes up to the listings. Changing the price says
+// what it's now, and going ahead after an inspection says the house is yours.
+{
+  const { c, p, errors } = await fresh({}, null, { ...phone, viewport: { width: 320, height: 568 } });
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.ui.screen = 'town'; A.commit(); }, SEED);
+  const before = await p.evaluate(() => window.__asis.G.listings.map(l => [l.id, l.asking]));
+  await p.tap('[data-act="wait"]');
+  const after = await p.evaluate(() => window.__asis.G.listings.map(l => [l.id, l.asking]));
+  const had = new Map(before), has = new Map(after);
+  const board = [[before.filter(([id]) => !has.has(id)).length, 'sold'], [after.filter(([id]) => !had.has(id)).length, 'new'],
+    [after.filter(([id, a]) => had.has(id) && a < had.get(id)).length, 'price cut']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${w === 'price cut' && n > 1 ? 's' : ''}`).join(', ');
+  const said = await p.$eval('#toast', t => t.textContent);
+  assert.ok(said.startsWith(`Mar 29, 2027: ${board}.`), `the month's toast doesn't say the day and what changed (${said}; ${board})`);
+  const where = await p.evaluate(() => {
+    const t = document.getElementById('toast').getBoundingClientRect(), c = document.querySelector('.top .cash').getBoundingClientRect();
+    return { width: t.width, height: t.height, over: t.top < c.bottom && t.bottom > c.top, onScreen: t.bottom <= innerHeight };
+  });
+  // Squeezed means wrapped in a narrow box: one line, or at least 250 px wide.
+  assert.ok((where.width >= 250 || where.height <= 44) && !where.over && where.onScreen, `the toast is squeezed, over the cash or off the screen (${JSON.stringify(where)}: ${said})`);
+  await until(() => p.evaluate(() => {
+    const h = document.querySelector('section[data-k="listings"] h2').getBoundingClientRect().top, bar = document.getElementById('top').getBoundingClientRect().bottom;
+    return h >= bar - 1 && h < bar + 40;
+  }), 3000, 'after waiting a month the listings weren\'t brought up under the top bar');
+  // Changing the price.
+  await p.evaluate(text => { const A = window.__asis; A.G = A.S.loadSave(text); A.ui.screen = 'deal'; A.ui.open = { price: true }; A.commit(); }, listedSave);
+  const was = await p.evaluate(() => window.__asis.G.deal.sale.price);
+  await p.tap('[data-act="lp"][data-d="-5000"]');
+  await p.tap('[data-act="reprice"]');
+  assert.equal(await p.$eval('#toast', t => t.textContent), `Dropped the price to $${(was - 5000).toLocaleString('en-US')}.`, 'a price drop said nothing');
+  // Going ahead after the inspection.
+  const address = await p.evaluate(() => {
+    const A = window.__asis, S = A.S;
+    for (let s = 1; s < 300; s++) {
+      const G = S.newGame(s);
+      const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, x.asking, 'hard', 'general').ok);
+      if (!l) continue;
+      S.makeOffer(G, l.id, l.asking, 'hard', 'general');
+      if (G.deal?.pending?.kind === 'inspection') { A.G = G; A.ui.screen = 'deal'; A.commit(); return l.house.address; }
+    }
+    return null;
+  });
+  assert.ok(address, 'no house found with an inspection to go ahead from');
+  await p.tap('.sheet [data-act="insp-choice"][data-c="proceed"]');
+  assert.equal(await p.$eval('#toast', t => t.textContent), `Closed. You own ${address}.`, 'going ahead after the inspection said nothing');
   assert.deepEqual(errors, [], 'errors on the page');
   await c.close();
 }

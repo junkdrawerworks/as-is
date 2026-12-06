@@ -394,7 +394,15 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .flips em { font-style: normal; font: 750 1.05rem var(--display); }
 
 /* ---------- Bits ---------- */
-.toast { pointer-events: none; position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 60; background: #2a2622; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: .9rem; max-width: calc(100% - 32px); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); }
+/* What just happened, at the bottom of the screen: across it (as wide as its words, up to the page's width), clear of
+   the date and the cash, and above the pinned week clock or action bar when there's one. Over a sheet it goes to the
+   top, onto the scrim, off the sheet's buttons. Dark on the light page, light on the dark one. */
+.toast { pointer-events: none; position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: fit-content; max-width: 560px; margin: 0 auto; z-index: 60; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: .9rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); animation: toast-in .2s ease-out; transition: opacity .2s; }
+.toast.out { opacity: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; transition: none; } }
+body:has(main > section[data-k="clock"]) .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+body.locked .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
 .jd-foot { display: none; justify-content: center; gap: 8px; padding: 18px 16px calc(22px + env(safe-area-inset-bottom)); font-size: .8rem; color: var(--muted); }
 body.show-foot .jd-foot { display: flex; }
 .jd-foot a { color: inherit; text-decoration: none; }

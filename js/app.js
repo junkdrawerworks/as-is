@@ -173,7 +173,7 @@ function draw() {
   const [s, closable] = sheet();
   if (!s || s.key !== layerKey) patch(main, screen());
   drawLayer(s, closable);
-  if (toTop) window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (toTop) window.scrollTo({ top: 0, behavior: motion() });
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
 
@@ -297,7 +297,7 @@ function run() {
     if (commit() && said.text) toast(said.text);
   };
   tickOnce();
-  if (ui.running) timer = setInterval(() => guarded(tickOnce), matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
+  if (ui.running) timer = setInterval(() => guarded(tickOnce), motion() === 'auto' ? 120 : 380);
 }
 
 // ---------- Runs ----------
@@ -393,7 +393,14 @@ const actions = {
   'take-counter': () => afterOffer(S.takeCounter(G, ui.listing)),
   'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
   // Walking away can end the run: then the end card says so, not a note about the fee.
-  'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text && !G.over) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
+  // Going ahead (or a credit agreed) closes at once: the toast says so, with the address.
+  'insp-choice': el => {
+    const r = S.inspectionChoice(G, el.dataset.c);
+    const said = [r?.text, G.deal?.owned && `Closed. You own ${G.deal.house.address}.`].filter(Boolean).join(' ');
+    if (said && !G.over) toast(said);
+    if (!G.deal) { ui.screen = 'town'; }
+    commit();
+  },
   start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
   step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said.text) toast(said.text); } },
   run: () => run(),
@@ -410,8 +417,14 @@ const actions = {
   },
   lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.open.price = true; render(); },
   'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.open.price = true; render(); },
-  list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
-  reprice: () => { typed(); if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.open.price = false; commit(); },
+  list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; if (commit()) toast(`Listed at ${S.money(d.sale.price)}.`); },
+  reprice: () => {
+    typed();
+    const s = G.deal.sale, was = s.price;
+    if (ui.listPrice) S.listHouse(G, ui.listPrice);
+    ui.listPrice = null; ui.open.price = false;
+    if (commit() && s.price !== was) toast(s.price < was ? `Dropped the price to ${S.money(s.price)}.` : `Raised it to ${S.money(s.price)}.`);
+  },
   rent: () => { if (!ui.confirmRent) { ui.confirmRent = true; render(); return; } ui.confirmRent = false; S.rentOut(G); ui.tab = 'outside'; commit(); },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
@@ -419,14 +432,20 @@ const actions = {
     ui.tab = 'inside'; ui.screen = 'town'; ui.listing = null;
     commit(); window.scrollTo(0, 0);
   },
+  // A month on: the toast says the day it is now and what changed on the board ('Mar 29, 2027: 2 sold, 3 new, 1 price
+  // cut.'), then any headline and any house you'd planned that sold, and the page goes up to the listings.
   wait: () => {
     if (G.deal) return;
-    const from = G.week;
+    const from = G.week, was = new Map(G.listings.map(l => [l.id, l.asking]));
     S.waitMonth(G);
+    const now = new Map(G.listings.map(l => [l.id, l.asking]));
+    const sold = [...was.keys()].filter(id => !now.has(id)).length, added = [...now.keys()].filter(id => !was.has(id)).length;
+    const cut = [...now].filter(([id, a]) => was.has(id) && a < was.get(id)).length;
+    const board = [sold && `${sold} sold`, added && `${added} new`, cut && V.plural(cut, 'price cut')].filter(Boolean).join(', ') || 'no change';
     // Only a house you'd planned that sold goes on the list in a month you wait.
-    const sold = G.passed.filter(p => p.w > from).length;
-    toast(`${V.when(G.week)}. ${G.market.news || 'The listings turned over.'}${sold ? ` ${sold === 1 ? '1 house' : `${sold} houses`} you planned sold.` : ''}`);
-    commit();
+    const planned = G.passed.filter(p => p.w > from).length;
+    toast(`${V.fullDay(G.week)}: ${board}.${G.market.news ? ` ${G.market.news}` : ''}${planned ? ` ${planned === 1 ? '1 house' : `${planned} houses`} you planned sold.` : ''}`);
+    if (commit()) underTop(main.querySelector('section[data-k="listings"] h2'));
   },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
 };
@@ -521,9 +540,21 @@ document.addEventListener('keydown', e => {
 let toastTimer = 0;
 function toast(text) {
   const t = document.getElementById('toast');
-  t.textContent = text; t.hidden = false;
+  t.textContent = text; t.hidden = false; t.classList.remove('out');
+  // A new toast over one still showing fades in again.
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 3800);
+  toastTimer = setTimeout(() => {
+    t.classList.add('out');
+    toastTimer = setTimeout(() => { t.hidden = true; t.classList.remove('out'); }, 200);
+  }, 3800);
+}
+// Smooth scrolling, or at once with reduced motion.
+function motion() { return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
+// Scrolls so an element sits just under the sticky top bar.
+function underTop(el) {
+  if (!el) return;
+  window.scrollTo({ top: Math.max(0, scrollY + el.getBoundingClientRect().top - top.getBoundingClientRect().height - 8), behavior: motion() });
 }
 
 // ---------- Start ----------

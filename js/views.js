@@ -11,6 +11,7 @@ const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const day = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const fullDay = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const chip = (a, lv) => `<span class="lv l${Math.max(0, Math.min(5, Math.round(lv)))}">${levelName(a, lv)}</span>`;
 const styleName = { ranch: 'Ranch', colonial: 'Colonial', bungalow: 'Bungalow', cape: 'Cape Cod' };
@@ -922,4 +923,4 @@ export function endCard(G) {
   ], 'decide');
 }
 
-export { when, day, plural };
+export { when, day, fullDay, plural };
