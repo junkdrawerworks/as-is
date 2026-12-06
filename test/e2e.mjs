@@ -189,8 +189,14 @@ const weekAtOpen = await page.evaluate(() => window.__asis.G.week);
 await page.waitForTimeout(1000);
 assert.deepEqual(await page.evaluate(() => [window.__asis.G.week, window.__asis.ui.running]), [weekAtOpen, false], 'weeks kept passing behind an open room');
 await page.click('.sheet .btn.primary');
-let foldChecked = false, doneChecked = false;
+let foldChecked = false, doneChecked = false, acceptChecked = false;
 const tags = sel => page.$$eval(`${sel} .ba-tag`, els => els.map(e => e.textContent));
+// The top of an element is on the screen: below the top bar, and above the pinned bar at the bottom if there is one.
+const inView = sel => page.evaluate(s => {
+  const r = document.querySelector(s)?.getBoundingClientRect(), pin = document.querySelector('main > section[data-k="clock"], main > section[data-k="act"]');
+  const floor = pin ? Math.min(innerHeight, pin.getBoundingClientRect().top) : innerHeight;
+  return !!r && r.top >= document.getElementById('top').getBoundingClientRect().bottom - 1 && r.top + Math.min(r.height, 40) <= floor;
+}, sel);
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
   if (state === 'closed:') break;
@@ -227,6 +233,16 @@ for (let i = 0; i < 400; i++) {
     assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out for a year/, 'the listed screen opened with the rent confirmation armed');
     assert.equal(await page.evaluate(() => window.__asis.ui.stage), false, 'Stage it stays ticked for the next house');
     assert.ok(!await page.$('main .art-wrap .ba'), 'the house listed still shows the Bought/Now slider');
+    // The page was scrolled down to List it: the listed screen opens at its top, with the house and its sign in view.
+    await until(() => inView('main .art-wrap'), 3000, 'listing it left the house off the screen');
+    continue;
+  }
+  // Taking an offer (from far down the page, in the notes) brings the contract's steps into view.
+  if (state === 'listed:offer' && !acceptChecked) {
+    acceptChecked = true;
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.click('.decide [data-act="resolve"][data-c="accept"]');
+    await until(() => inView('main .steps'), 3000, 'taking an offer left the contract\'s steps off the screen');
     continue;
   }
   // When the house sells, the ledger opens at its top, with the verdict in view, however far down you were.

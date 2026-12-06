@@ -146,14 +146,16 @@ function broken() {
 let lastArea = null, lastDeal;
 // When the house moves on (bought, listed, sold) or a different house comes along, the last screen's choices don't
 // carry over: no rent confirmation left armed, no staging ticked for the next house, no typed price, no open folds.
-// A screen that starts something new (the plan, the ready-to-list screen, the ledger) opens at its top.
+// The house's screen then opens at its top, with the house in view: its FOR SALE sign once listed, the contract's
+// steps once an offer is taken, the plan, the ledger. (The screen it came from was often scrolled down to the button
+// that moved it on, and the next one would otherwise open on old notes.)
 function dealMoved() {
   const d = G?.deal, now = d ? `${d.listingId}:${d.phase}` : '';
   const moved = lastDeal !== undefined && now !== lastDeal;
   lastDeal = now;
   if (!moved) return false;
   Object.assign(ui, { confirmRent: false, listPrice: null, stage: false, open: {} });
-  return ['plan', 'ready', 'closed'].includes(d?.phase) && (ui.screen === 'deal' || (ui.screen === 'plan' && !ui.listing));
+  return !!d && (ui.screen === 'deal' || (ui.screen === 'plan' && !ui.listing));
 }
 function draw() {
   if (ui.area !== lastArea) { ui.split = null; lastArea = ui.area; }
