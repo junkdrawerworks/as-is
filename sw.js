@@ -8,7 +8,7 @@
 // fingerprint of every file in SHELL: change any of them and test/e2e.mjs fails until FILES is changed to match (it
 // says what to), which changes this file, so every copy is made whole again at once.
 const CACHE = 'as-is-v1'; // bump the number when the file list changes
-const FILES = '5f04217a'; // test/e2e.mjs checks this
+const FILES = '06035534'; // test/e2e.mjs checks this
 const SHELL = [
   './', 'index.html', 'icon.svg', 'icon-180.png', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/views.js', 'js/art.js', 'js/sim.js', 'js/model.js', 'js/data.js', 'js/rng.js', 'js/edge-guard.js',

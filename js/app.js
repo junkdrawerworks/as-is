@@ -4,17 +4,28 @@ import * as V from './views.js';
 import { guardEdges } from './edge-guard.js';
 import { AREA_IDS } from './data.js';
 
-const KEY = 'as-is.v1', RUNS = 'as-is.runs';
+const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable';
+// Site data can be blocked (a private window, a browser set not to keep it) or full: every read and write is tried.
 const store = {
-  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
+  raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  put(k, text) { try { localStorage.setItem(k, text); return true; } catch { return false; } },
+  get(k) { try { return JSON.parse(store.raw(k)); } catch { return null; } },
+  set(k, v) { return store.put(k, JSON.stringify(v)); },
 };
 
-let G = store.get(KEY);
-if (G && G.v !== 1) G = null;
+// The saved run is checked before it's played. One that can't be played (damaged, or from another version) is copied
+// to its own key before anything can write over it, in case a later version can read it, and the title says so.
+let lastText = store.raw(KEY); // the save as this page last read or wrote it
+let G = S.loadSave(lastText);
+let committed = G ? lastText : null; // the run as last saved, to go back to if an action breaks partway
+let unreadable = null;
+if (lastText && !G) {
+  const kept = store.raw(UNREADABLE);
+  unreadable = { kept: kept === lastText || (!kept && store.put(UNREADABLE, lastText)) };
+}
 const ui = {
   screen: G && !G.over ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
-  hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {},
+  hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {}, unreadable,
 };
 if (ui.screen === 'home') ui.screen = G.deal ? 'deal' : 'town';
 
@@ -58,7 +69,7 @@ function live(el, html) {
 
 function screen() {
   switch (ui.screen) {
-    case 'title': return V.title(G, ui, store.get(RUNS) || []);
+    case 'title': return V.title(G, ui, getRuns());
     case 'help': return V.help();
     case 'town': return V.town(G, ui);
     case 'listing': return V.listing(G, ui);
@@ -112,7 +123,18 @@ function render() {
   rendering = true;
   try {
     for (let i = 0; i < 3; i++) { again = false; draw(); if (!again) break; }
+  } catch (err) {
+    console.error(err);
+    broken();
   } finally { rendering = false; }
+}
+// A screen that fails to draw gets a plain panel with a way off it, not a blank page. Drawing never saves, so the run
+// is as it was.
+function broken() {
+  drawLayer(null);
+  delete main.dataset.keys;
+  main.innerHTML = `<div class="page broken"><p>Something on this screen didn't draw. Your run is saved as it was.</p>
+    <div class="actions"><button class="btn" data-act="title">Menu</button><button class="btn primary" data-act="go" data-to="town">Back to the listings</button></div></div>`;
 }
 let lastArea = null, lastDeal;
 // When the house moves on (bought, listed, sold) or a different house comes along, the last screen's choices don't
@@ -146,8 +168,28 @@ function draw() {
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
 
-function save() { if (G) store.set(KEY, G); }
+function save() {
+  if (!G) return;
+  const text = JSON.stringify(G);
+  committed = text;
+  if (store.put(KEY, text)) lastText = text;
+}
 function commit() { save(); render(); }
+
+// An action (or a week on the clock) that throws partway could leave the run half-changed: it goes back to the run as
+// last saved, so nothing half-done is kept.
+function guarded(fn) {
+  try { fn(); } catch (err) {
+    console.error(err);
+    if (timer) { clearInterval(timer); timer = 0; }
+    ui.running = false;
+    const back = committed && S.loadSave(committed);
+    if (back) G = back;
+    Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, listPrice: null });
+    render();
+    toast('That didn\'t go through. Your run is back where it was saved.');
+  }
+}
 
 // ---------- Moving between screens ----------
 function go(to) {
@@ -194,7 +236,7 @@ function run() {
     if (said) toast(said);
   };
   tickOnce();
-  if (ui.running) timer = setInterval(tickOnce, matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
+  if (ui.running) timer = setInterval(() => guarded(tickOnce), matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
 }
 
 // ---------- Runs ----------
@@ -205,8 +247,10 @@ function newRun() {
   commit();
   window.scrollTo(0, 0);
 }
+// Past runs, one line each. Anything in the stored list that isn't a run is left out.
+function getRuns() { const r = store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
 function recordRun(result) {
-  const runs = store.get(RUNS) || [];
+  const runs = getRuns();
   if (runs.some(r => r.seed === G.seed && r.result === result)) return;
   runs.unshift({ seed: G.seed, result, weeks: result === 'won' ? G.won.week : G.week, flips: G.flips.length, cash: Math.round(G.cash), at: Date.now() });
   store.set(RUNS, runs.slice(0, 20));
@@ -311,13 +355,13 @@ document.addEventListener('click', e => {
   const a = actions[el.dataset.act];
   if (!a) return;
   e.preventDefault();
-  a(el);
+  guarded(() => a(el));
   if (ui.screen === 'deal' && G?.over && !G.deal) recordRun('broke');
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && (ui.area || ui.offer)) { actions.close(); return; }
+  if (e.key === 'Escape' && (ui.area || ui.offer)) { guarded(actions.close); return; }
   const hot = e.target.closest?.('g.hot');
-  if (hot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.area(hot); }
+  if (hot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); guarded(() => actions.area(hot)); }
 });
 // Which of the folded sections (Change the price, Or don't sell it yet...) are open, so a redraw (every week while
 // the house is listed) doesn't fold them up again.
@@ -394,7 +438,8 @@ function toast(text) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 // In the Artifact viewer, a reload of the page hands the run back.
 function start(data) {
-  if (data?.G?.v === 1 && !G) { G = data.G; ui.screen = G.over ? 'title' : G.deal ? 'deal' : 'town'; }
+  const back = !G && data?.G ? S.loadSave(data.G) : null;
+  if (back) { G = back; committed = JSON.stringify(G); ui.screen = G.over ? 'title' : G.deal ? 'deal' : 'town'; }
   render();
 }
 window.claude?.hot?.snapshot?.(() => ({ G }));

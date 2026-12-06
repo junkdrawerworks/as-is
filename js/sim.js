@@ -1101,6 +1101,31 @@ function checkBroke(G) {
   if (!G.deal && G.cash < BROKE_BELOW && !G.over) G.over = { week: G.week, reason: G.cash < 0 ? 'debt' : 'broke' };
 }
 
+// ---------- Saved runs ----------
+// A saved run, checked before it's played: the text from storage (or the run itself, handed back by the Artifact
+// viewer). Returns a run to play, with any list added since it was saved filled in, or null when it can't be played:
+// not a run, from another version, or missing what a screen needs to draw it. Never changes what it's given.
+const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const PHASE_NEEDS = { listed: 'sale', contract: 'contract', renting: 'rental', reno: 'tasks', closed: 'summary' };
+export function loadSave(text) {
+  let G;
+  try { G = typeof text === 'string' ? JSON.parse(text) : text; } catch { return null; }
+  if (!isObj(G) || G.v !== 1 || !Number.isFinite(G.cash) || !Number.isInteger(G.week) || G.week < 0) return null;
+  if (!isObj(G.market) || !Number.isFinite(G.market.index) || !Array.isArray(G.listings) || !isObj(G.comps) || !Number.isFinite(G.rng)) return null;
+  const d = G.deal;
+  if (d != null) {
+    if (!isObj(d) || !isObj(d.house) || !isObj(d.levels) || !isObj(d.plan) || !isObj(d.issues) || !isObj(d.ledger) || !Array.isArray(d.log)) return null;
+    const need = PHASE_NEEDS[d.phase];
+    if (need === 'tasks' ? !Array.isArray(d.tasks) : need && !isObj(d[need])) return null;
+    if (d.phase === 'wholesale' && !Number.isFinite(d.wholesalePrice)) return null;
+  }
+  // A copy of the top level only, so the lists filled in here don't change what was handed in.
+  G = { ...G, deal: d ?? null };
+  for (const k of ['flips', 'passed', 'news']) if (!Array.isArray(G[k])) G[k] = [];
+  if (!Array.isArray(G.history)) G.history = [{ w: G.week, c: Math.round(G.cash) }];
+  return G;
+}
+
 // ---------- Bits ----------
 function note(d, w, text, tone = 'info') { d.log.push({ w, text, tone }); if (d.log.length > 200) d.log.shift(); }
 export function money(n, opts = {}) {

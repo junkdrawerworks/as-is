@@ -330,6 +330,58 @@ assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= i
 // purpose, so from there on a failed request is expected.
 assert.deepEqual(problems, [], 'problems while playing');
 
+// The checks below each start in a browser of their own (its own site data), set up before the page loads.
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true };
+async function fresh(saved = {}, init = null) {
+  const c = await browser.newContext(phone);
+  // Only on the first load, so a reload sees what the page itself saved.
+  await c.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, saved);
+  if (init) await c.addInitScript(init);
+  const p = await c.newPage();
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(base);
+  return { c, p, errors };
+}
+const stored = (p, k) => p.evaluate(key => localStorage.getItem(key), k);
+
+// A save the page can't play (not JSON, nothing in it, a listed house with no listing) opens the title, says so, and
+// keeps the text, under its own key, before a new run is saved over it. A new run starts from there.
+const listedSave = await readFile(join(root, 'test/fixtures/listed.json'), 'utf8');
+const noSale = JSON.parse(listedSave);
+delete noSale.deal.sale;
+for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}'], ['a listed house with no listing', JSON.stringify(noSale)]]) {
+  const { c, p, errors } = await fresh({ 'as-is.v1': text });
+  assert.ok(await p.isVisible('.title >> text=Your saved run couldn\'t be opened. It\'s kept in this browser in case a later version can read it.'), `${what}: the title doesn't say the save couldn't be opened`);
+  assert.equal(await stored(p, 'as-is.v1.unreadable'), text, `${what}: the save's text wasn't kept`);
+  await p.tap('[data-act="new"]');
+  assert.ok((await p.$$('.card')).length >= 5, `${what}: Start a run didn't start one`);
+  assert.equal(await stored(p, 'as-is.v1.unreadable'), text, `${what}: the kept text was written over`);
+  assert.deepEqual(errors, [], `${what}: errors on the page`);
+  await c.close();
+}
+
+// A screen that fails to draw shows a plain panel with a way off it; an action that fails partway goes back to the run
+// as it was saved and says so.
+{
+  const { c, p, errors } = await fresh({ 'as-is.v1': listedSave });
+  const logged = [];
+  p.on('console', m => { if (m.type() === 'error') logged.push(m.text()); });
+  await p.evaluate(() => { const A = window.__asis; delete A.G.market.rate; A.ui.screen = 'town'; A.render(); });
+  assert.ok(await p.isVisible('.broken >> text=Something on this screen didn\'t draw. Your run is saved as it was.'), 'no panel for a screen that failed to draw');
+  assert.ok(logged.length === 1, `the drawing error wasn't logged once (${logged.length})`);
+  await p.tap('.broken [data-act="title"]');
+  assert.ok(await p.isVisible('[data-act="continue"]'), 'Menu on the panel did not reach the title');
+  await p.evaluate(() => { const A = window.__asis; A.G = A.S.loadSave(localStorage.getItem('as-is.v1')); A.G.deal = null; A.commit(); A.ui.screen = 'town'; A.render(); });
+  const week = await p.evaluate(() => window.__asis.G.week);
+  await p.evaluate(() => { window.__asis.G.market.history = null; });
+  await p.tap('[data-act="wait"]');
+  assert.equal(await p.$eval('#toast', t => t.textContent), 'That didn\'t go through. Your run is back where it was saved.');
+  assert.deepEqual(await p.evaluate(() => [window.__asis.G.week, Array.isArray(window.__asis.G.market.history)]), [week, true], 'the run did not go back to where it was saved');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
 await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });

@@ -138,6 +138,28 @@ test('saved runs from earlier versions play on to a ledger that adds up', () => 
   }
 });
 
+// A save is checked before it's played. Every run an earlier version saved loads as it was; one that isn't JSON, has
+// nothing in it, or has a house listed with no listing is refused (the page keeps its text and starts on the title).
+test('a saved run that can be played loads as it was, and one that can\'t is refused', () => {
+  const dir = new URL('./fixtures/', import.meta.url);
+  for (const f of readdirSync(dir).filter(n => n.endsWith('.json'))) {
+    const text = readFileSync(new URL(f, dir), 'utf8');
+    assert.deepEqual(S.loadSave(text), JSON.parse(text), `${f}: refused, or changed by loading`);
+  }
+  assert.equal(S.loadSave('{"v":1,"cash":'), null, 'not JSON');
+  assert.equal(S.loadSave('{"v":1}'), null, 'a save with nothing in it');
+  assert.equal(S.loadSave('null'), null, 'null');
+  const listed = JSON.parse(readFileSync(new URL('listed.json', dir), 'utf8'));
+  delete listed.deal.sale;
+  assert.equal(S.loadSave(JSON.stringify(listed)), null, 'a listed house with no listing');
+  // Lists that came after a save was made are filled in, without changing the run it was handed.
+  const old = S.newGame(3);
+  for (const k of ['flips', 'passed', 'news', 'history']) delete old[k];
+  const G = S.loadSave(old);
+  assert.deepEqual([G.flips, G.passed, G.news, G.history], [[], [], [], [{ w: 0, c: 110000 }]]);
+  assert.ok(!('passed' in old), 'loading changed the run it was handed');
+});
+
 // Buy the cheapest house over asking with hard money, plan what a sharp investor would, and finish the work.
 function boughtAndBuilt(seed, plan = null) {
   const G = S.newGame(seed);
@@ -470,6 +492,8 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
     const where = () => `run ${run} week ${G.week}`;
     for (let step = 0; step < 8000 && !G.over && G.week < 300; step++) {
       assert.ok(Number.isFinite(G.cash), `${where()}: cash is ${G.cash}`);
+      // Saved here and opened again, it would load.
+      assert.ok(S.loadSave(JSON.stringify(G)), `${where()} (${G.deal?.phase || 'no house'}): this save would be refused`);
       const d = G.deal;
       if (d?.owned && d.phase !== 'closed') {
         const lines = S.ledgerLines(d), credits = d.ledger.credits.reduce((s, c) => s + c.amount, 0);
