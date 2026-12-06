@@ -14,7 +14,7 @@ let G = store.get(KEY);
 if (G && G.v !== 1) G = null;
 const ui = {
   screen: G && !G.over ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
-  hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, priceOpen: false,
+  hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {},
 };
 if (ui.screen === 'home') ui.screen = G.deal ? 'deal' : 'town';
 
@@ -237,11 +237,10 @@ const actions = {
   run: () => run(),
   pause: () => stop(),
   resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },
-  lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.priceOpen = true; render(); },
-  'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.priceOpen = true; render(); },
-  'price-open': () => { ui.priceOpen = !ui.priceOpen; },
+  lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.open.price = true; render(); },
+  'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.open.price = true; render(); },
   list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
-  reprice: () => { typed(); if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.priceOpen = false; commit(); },
+  reprice: () => { typed(); if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.open.price = false; commit(); },
   rent: () => { if (!ui.confirmRent) { ui.confirmRent = true; render(); return; } ui.confirmRent = false; S.rentOut(G); ui.tab = 'outside'; commit(); },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
@@ -271,7 +270,6 @@ document.addEventListener('click', e => {
   if (!el || el.disabled) return;
   const a = actions[el.dataset.act];
   if (!a) return;
-  if (el.tagName === 'SUMMARY') { a(el); return; }
   e.preventDefault();
   a(el);
   if (ui.screen === 'deal' && G?.over && !G.deal) recordRun('broke');
@@ -281,13 +279,16 @@ document.addEventListener('keydown', e => {
   const hot = e.target.closest?.('g.hot');
   if (hot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.area(hot); }
 });
+// Which of the folded sections (Change the price, Or don't sell it yet...) are open, so a redraw (every week while
+// the house is listed) doesn't fold them up again.
+document.addEventListener('toggle', e => { const k = e.target.dataset?.details; if (k) ui.open[k] = e.target.open; }, true);
 // Typing a number updates everything that depends on it as you type. Leaving the field only tidies the number:
 // it doesn't redraw, because the tap that left it (on Send, on List it, on +1K) is about to land on a button that
 // has to still be there.
 document.addEventListener('input', e => {
   const k = e.target.dataset?.input;
   if (k === 'amount' && ui.offer) { ui.offer.amount = asAmount(e.target.value); render(); }
-  if (k === 'listPrice') { ui.listPrice = asPrice(e.target.value); ui.priceOpen = true; render(); }
+  if (k === 'listPrice') { ui.listPrice = asPrice(e.target.value); ui.open.price = true; render(); }
 });
 document.addEventListener('change', e => {
   const k = e.target.dataset?.input;

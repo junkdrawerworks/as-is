@@ -464,7 +464,7 @@ function ready(G, d, ui) {
     ${priceField(price, a.mid)}
     <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</span></label>
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
-    <details class="alt"${ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
+    <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${!rt.ok ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
@@ -493,11 +493,11 @@ function listed(G, d, ui) {
     </div>
     <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
   </div>`],
-    ['price', `<div class="page"><details class="alt"${ui.priceOpen ? ' open' : ''}><summary data-act="price-open">Change the price</summary>
+    ['price', `<div class="page"><details class="alt" data-details="price"${ui.open?.price ? ' open' : ''}><summary>Change the price</summary>
       ${priceField(price, a.mid)}
       <button class="btn" data-act="reprice" data-live="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
     </details></div>`],
-    ['alt', `<div class="page"><details class="alt"${ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
+    ['alt', `<div class="page"><details class="alt" data-details="other"${ui.open?.other || ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>${ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>

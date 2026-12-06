@@ -161,6 +161,7 @@ await page.click('.sheet .btn.primary');
 
 // Build it, sell it, and get a ledger whose lines add up to the cash that moved.
 await page.click('[data-act="start"]');
+let foldChecked = false;
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
   if (state === 'closed:') break;
@@ -175,6 +176,18 @@ for (let i = 0; i < 400; i++) {
   }
   const choice = await page.$('.decide .opts .btn.primary');
   if (choice) { await choice.click(); continue; }
+  if (state === 'listed:' && !foldChecked) {
+    // A folded section opened on the listed screen stays open when the week moves on.
+    foldChecked = true;
+    const otherOpen = () => page.evaluate(() => !!document.querySelector('[data-details="other"]')?.open);
+    if (!await otherOpen()) await page.tap('[data-details="other"] summary, details:has([data-act="rent"]) summary');
+    await until(otherOpen, 3000, '"Rent it out or sell it as-is" did not open');
+    await page.click('[data-act="step"]');
+    // (and when the month turns and the rent it would fetch changes with the market)
+    await page.evaluate(() => { window.__asis.G.market.index *= 1.02; window.__asis.render(); });
+    assert.ok(await page.$eval('details:has([data-act="rent"])', e => e.open), '"Rent it out or sell it as-is" folded up again when the week moved on');
+    continue;
+  }
   await page.click('[data-act="step"]');
 }
 assert.ok(await page.isVisible('.verdict .stamp'), 'no ledger at the end of the flip');
