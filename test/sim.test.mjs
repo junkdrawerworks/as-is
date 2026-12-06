@@ -621,16 +621,36 @@ function lessonsSayEachThingOnce(s, where = s.address) {
   assert.ok(s.lessons.length <= 4);
 }
 
+// Along the way the screens are drawn as the page would draw them, every fifth state (the top bar, the listings or the
+// house, a room's sheet), every decision as it comes up, every ledger as it closes, and the end card and the record at
+// the end of a run. None may show a number gone bad or an object where words should be, and a decision offers only
+// the choices this player knows how to make.
+const BAD = /undefined|NaN|Infinity|\[object/;
+const html = parts => parts.map(p => p[1]).join('');
 test('random choices at every turn never break a ledger or leave a run stuck', () => {
   const owed = d => (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
-  let flips = 0, rented = 0, asIs = 0;
+  let flips = 0, rented = 0, asIs = 0, drawn = 0;
+  const kinds = new Set();
   for (let run = 0; run < 60; run++) {
     let r = (run * 2654435761 + 12345) >>> 0;
     const rnd = () => ((r = (r * 1103515245 + 12345) >>> 0) / 2 ** 32);
     const pick = a => a[Math.floor(rnd() * a.length)];
     const G = S.newGame(1000 + run);
     const where = () => `run ${run} week ${G.week}`;
+    const scan = (what, h) => {
+      const m = BAD.exec(h);
+      assert.ok(!m, `${where()}: ${what} drew '${m?.[0]}': …${m ? h.slice(Math.max(0, m.index - 100), m.index + 40) : ''}`);
+      drawn++;
+    };
     for (let step = 0; step < 8000 && !G.over && G.week < 300; step++) {
+      if (step % 5 === 0) {
+        const ui = { screen: G.deal ? 'deal' : 'town', tab: step % 10 ? 'inside' : 'outside', view: 'after', open: {} };
+        scan('the top bar', V.header(G, ui));
+        scan(G.deal ? `the house (${G.deal.phase})` : 'the listings', html(G.deal ? V.deal(G, ui) : V.town(G, ui)));
+        const area = AREA_IDS[(step / 5) % AREA_IDS.length];
+        if (G.deal) scan(`the ${area} sheet`, V.sheetHTML(V.areaSheet(G, { ...ui, area })));
+        else if (G.listings[0]) scan(`a listing's ${area} sheet`, V.sheetHTML(V.areaSheet(G, { ...ui, screen: 'listing', listing: G.listings[0].id, area })));
+      }
       assert.ok(Number.isFinite(G.cash), `${where()}: cash is ${G.cash}`);
       // Saved here and opened again, it would load.
       assert.ok(S.loadSave(JSON.stringify(G)), `${where()} (${G.deal?.phase || 'no house'}): this save would be refused`);
@@ -654,14 +674,21 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
       }
       const p = d.pending;
       if (p) {
-        if (p.kind === 'inspection') { S.inspectionChoice(G, pick(p.asked ? ['walk', 'proceed', 'proceed'] : ['walk', 'credit', 'proceed', 'proceed'])); continue; }
         const choices = {
+          inspection: p.asked ? ['walk', 'proceed'] : ['walk', 'credit', 'proceed'],
           issue: ['fix', 'leave', ...(ISSUES[p.iid]?.safety ? [] : ['patch'])], sloppy: ['redo', 'keep'], walkoff: ['gc', 'another'], done: ['ok'],
           crisis: p.canBorrow ? ['borrow', 'sell'] : ['sell'], wholesale: ['keep', 'sell'], final: ['accept', 'decline'],
           offer: ['accept', 'decline', 'mid', ...(p.amount < d.sale?.price ? ['list'] : [])],
           buyerInspection: ['refuse', 'credit', ...(p.halfTried ? [] : ['half'])], fha: ['fix', 'walk'], appraisal: ['hold', 'split', 'match'], news: ['ok'],
         }[p.kind];
         assert.ok(choices, `${where()}: a decision the test doesn't know: ${p.kind}`);
+        const sheet = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} }));
+        scan(`the ${p.kind} decision`, sheet);
+        kinds.add(p.kind);
+        const offered = [...sheet.matchAll(/data-act="(?:resolve|insp-choice)" data-c="([^"]+)"/g)].map(m => m[1]);
+        assert.ok(offered.length && offered.every(c => choices.includes(c)), `${where()}: the ${p.kind} decision offers ${offered.join(', ')}; the test knows ${choices.join(', ')}`);
+        if (p.kind === 'sloppy') assert.ok(p.redo > 0, `${where()}: a redo of the ${p.area} for ${S.money(p.redo)}`);
+        if (p.kind === 'inspection') { S.inspectionChoice(G, pick(p.asked ? ['walk', 'proceed', 'proceed'] : ['walk', 'credit', 'proceed', 'proceed'])); continue; }
         const before = JSON.stringify(p);
         S.resolve(G, pick(choices));
         assert.ok(!(G.deal?.pending && JSON.stringify(G.deal.pending) === before), `${where()}: answering ${p.kind} left it pending`);
@@ -674,6 +701,7 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
         assert.ok(!d.pending && !d.queue.length, `${where()}: closed with decisions still waiting`);
         assert.ok(Number.isFinite(s.profit) && Number.isFinite(s.roi) && s.weeks >= 0, `${where()}: a number went bad`);
         lessonsSayEachThingOnce(s, where());
+        scan('the ledger', html(V.ledger(G, { screen: 'deal', tab: 'inside' }, s, true)));
         flips++; if (s.how === 'rental') rented++; if (s.how === 'wholesale') asIs++;
         S.finishDeal(G);
         continue;
@@ -692,8 +720,12 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
       assert.ok(S.canTick(G), `${where()}: stuck ${d.phase}, nothing to decide and the clock won't move`);
       S.tick(G);
     }
+    if (G.over || G.won) scan('the end card', V.sheetHTML(V.endCard(G)));
+    scan('the record', html(V.record(G)));
   }
   assert.ok(flips > 150 && rented > 5 && asIs > 5, `only ${flips} flips (${rented} rented, ${asIs} as-is)`);
+  for (const k of ['inspection', 'issue', 'sloppy', 'walkoff', 'done', 'crisis', 'wholesale', 'offer', 'final', 'buyerInspection', 'fha', 'appraisal', 'news']) assert.ok(kinds.has(k), `no ${k} decision drawn`);
+  assert.ok(drawn > 5000, `only ${drawn} drawings`);
 });
 
 test('the same drawing is the same HTML, and each drawing\'s ids are its own', async () => {
