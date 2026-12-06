@@ -212,6 +212,7 @@ for (let i = 0; i < 400; i++) {
   await page.click('[data-act="step"]');
 }
 assert.ok(await page.isVisible('.verdict .stamp'), 'no ledger at the end of the flip');
+assert.ok(await page.$('.verdict.land'), 'the stamp should come down on a ledger that just closed');
 await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= document.getElementById('top').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
 const ledger = await page.evaluate(() => { const s = window.__asis.G.deal.summary; return { sum: s.lines.reduce((t, l) => t + l.amount, 0), profit: s.profit }; });
 assert.ok(Math.abs(ledger.sum - ledger.profit) < 30, `the ledger adds to ${ledger.sum} but the cash moved ${ledger.profit}`);
@@ -252,6 +253,7 @@ await page.tap('.sheet [data-act="go"][data-to="record"]');
 assert.ok(await page.$eval('#layer', l => l.hidden), 'the end card stayed over the record');
 await page.tap('.flips button');
 assert.ok(await page.isVisible('.verdict .stamp') && await page.$eval('#layer', l => l.hidden), 'a past ledger did not open, or the end card covered it');
+assert.ok(!await page.$('.verdict.land'), 'a past ledger\'s stamp should just sit there');
 await page.tap('[data-act="go"][data-to="record"]');
 await page.reload();
 await page.evaluate(() => document.fonts.ready);

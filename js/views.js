@@ -624,7 +624,7 @@ export function ledger(G, ui, sum, fresh) {
   const out = [];
   const tone = sum.profit > 2000 ? 'up' : sum.profit < -2000 ? 'down' : '';
   out.push(['head', `<div class="page"><div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
-    <div class="verdict ${tone}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.</small></div></div>`]);
+    <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.</small></div></div>`]);
   out.push(['art', `<div class="art-wrap">${slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: 'sold' }), 'Bought', 'Sold', 42)}</div>`]);
   const lines = sum.lines.map(l => {
     const sub = l.areas || l.items;
