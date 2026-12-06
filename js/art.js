@@ -3,8 +3,22 @@
 import { ISSUES } from './data.js';
 
 const INK = '#3d352d';
+// Ids for gradients, clips, hatching and masks. Each drawing is made with placeholders and seal() names them after
+// the finished drawing, so the same drawing is always the same HTML (the page then leaves it alone instead of
+// rebuilding it), and two different drawings on one page never share an id.
 let uid = 0;
-const id = p => `${p}${++uid}`;
+const id = p => `${p}@${++uid}@`;
+function seal(svg) {
+  if (!svg.includes('@')) return svg;
+  const bare = svg.replace(/@\d+@/g, '@');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bare.length; i++) h = Math.imul(h ^ bare.charCodeAt(i), 0x01000193);
+  const tag = (h >>> 0).toString(36), names = new Map();
+  return svg.replace(/@(\d+)@/g, (m, n) => {
+    if (!names.has(n)) names.set(n, `-${tag}-${names.size}`);
+    return names.get(n);
+  });
+}
 const f = n => Math.round(n * 10) / 10;
 const R = (x, y, w, h, fill, extra = '') => `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${fill}" ${extra}/>`;
 const P = (pts, fill, extra = '') => `<polygon points="${pts.map(p => p.map(f).join(',')).join(' ')}" fill="${fill}" ${extra}/>`;
@@ -224,7 +238,7 @@ export function exterior(h, lv, opts = {}) {
     s += `<g class="hot" data-act="area" data-area="curb" tabindex="0" role="button" aria-label="Curb appeal"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
   }
   s += '</svg>';
-  return s;
+  return seal(s);
 }
 
 export function roofBox(h) {
@@ -580,7 +594,7 @@ export function cutaway(h, lv, opts = {}) {
     }
   }
   s += '</svg>';
-  return s;
+  return seal(s);
 }
 
 // One area, up close. Systems show the whole basement with that piece in a spotlight.
@@ -601,7 +615,7 @@ export function detail(h, lv, area, opts = {}) {
     s += `<mask id="${m}"><rect width="${w}" height="${hgt}" fill="#fff"/><rect x="${x}" y="${y}" width="${sw}" height="${sh}" rx="8" fill="#000"/></mask>`;
     s += R(0, 0, w, hgt, '#1d1a16', `opacity=".5" mask="url(#${m})"`) + R(x, y, sw, sh, 'none', 'rx="8" stroke="#f2c230" stroke-width="2.5"');
   }
-  return s + flags(opts.issues) + '</svg>';
+  return seal(s + flags(opts.issues) + '</svg>');
 }
 function flags(list) {
   return (list || []).map((t, i) => flag(14 + i * 18, 14, t.name)).join('');

@@ -530,3 +530,27 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
   }
   assert.ok(flips > 150 && rented > 5 && asIs > 5, `only ${flips} flips (${rented} rented, ${asIs} as-is)`);
 });
+
+test('the same drawing is the same HTML, and each drawing\'s ids are its own', async () => {
+  const A = await import('../js/art.js');
+  const G = S.newGame(31);
+  const h = G.listings[0].house, lv = h.levels, up = Object.fromEntries(AREA_IDS.map(a => [a, 4]));
+  const progress = { kitchen: 0.4, roof: 0.2, hvac: 0.5 };
+  const draw = [
+    () => A.exterior(h, lv, { phase: 'listed' }),
+    () => A.cutaway(h, lv, { progress, furnish: 'empty' }),
+    () => A.detail(h, lv, 'hvac', {}),
+    () => A.detail(h, lv, 'roof', {}),
+  ];
+  for (const d of draw) {
+    const one = d(), two = d();
+    assert.equal(one, two, 'drawing the same thing twice gave different HTML');
+    const ids = [...one.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+    assert.equal(new Set(ids).size, ids.length, 'an id is used twice in one drawing');
+    for (const [, ref] of one.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(ref), `url(#${ref}) points at nothing`);
+    assert.ok(!one.includes('@'), 'a placeholder id was left in the drawing');
+  }
+  const ids = s => [...s.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  const a = ids(A.exterior(h, lv)), b = ids(A.exterior(h, up));
+  assert.ok(a.every(x => !b.includes(x)), 'two different drawings share an id');
+});
