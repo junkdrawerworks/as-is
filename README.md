@@ -32,6 +32,7 @@ It's a static site: plain HTML, CSS and JavaScript, with no build step.
 ```sh
 npx serve .                   # or any static file server, then open the printed address
 npm test                      # the engine's tests, then a whole flip in Chromium through the real page (needs Playwright)
+node test/balance.mjs [runs]  # loss rate and profit per sale for the casual and careful bots
 node tools/screenshots.mjs    # redraws docs/*.png and og.png
 node tools/make-icons.mjs     # redraws the PNG icons from icon.svg
 npm run build                 # optional: dist/as-is.html, the whole game in one file (needs esbuild: npm install)
@@ -50,7 +51,7 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.
 - `js/edge-guard.js`: keeps a drag on the slider near the screen's edge from turning into Android's Back.
-- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `e2e.mjs` plays a flip in the real page, and `fixtures/` holds runs saved by earlier versions that must still load and finish.
+- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `balance.mjs` runs the bots for the balance check, `e2e.mjs` plays a flip in the real page, and `fixtures/` holds runs saved by earlier versions that must still load and finish.
 - `scripts/build.mjs`: `npm run build` bundles the game into `dist/as-is.html`, one self-contained file, and `dist/artifact.html`, the same page without its `<html>` wrapper for hosts that supply their own. `dist/` isn't committed.
 - `fonts/`: Bricolage Grotesque and Public Sans (SIL Open Font License), served from here so nothing loads from elsewhere.
 - `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.
