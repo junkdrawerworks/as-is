@@ -87,7 +87,7 @@ function commit() { save(); render(); }
 // ---------- Moving between screens ----------
 function go(to) {
   stop();
-  ui.area = null; ui.offer = null; ui.preview = null; ui.pick = null;
+  ui.area = null; ui.offer = null; ui.preview = null; ui.pick = null; ui.confirmNew = false; ui.confirmRent = false;
   if (to === 'town') { ui.listing = null; ui.screen = 'town'; }
   else if (to === 'deal') { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; ui.view = 'after'; }
   else ui.screen = to;
@@ -133,7 +133,8 @@ const num = s => Number(String(s).replace(/[^0-9.-]/g, '')) || 0;
 const actions = {
   title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
-  new: () => { if (G && !G.over && (G.flips.length || G.deal) && !confirm('Start over? This run ends here.')) return; newRun(); },
+  new: () => { if (G && !G.over && (G.flips.length || G.deal) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } ui.confirmNew = false; newRun(); },
+  'keep-run': () => { ui.confirmNew = false; render(); },
   'new-now': () => { if (G?.won) recordRun('won'); newRun(); },
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
   back: () => go(G ? (ui.prev && ui.prev !== 'help' && ui.prev !== 'title' ? ui.prev : 'title') : 'title'),
@@ -188,7 +189,7 @@ const actions = {
   'price-open': () => { ui.priceOpen = !ui.priceOpen; },
   list: () => { const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
   reprice: () => { if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.priceOpen = false; commit(); },
-  rent: () => { if (!confirm('Rent it out for a year, then sell it?')) return; S.rentOut(G); ui.tab = 'outside'; commit(); },
+  rent: () => { if (!ui.confirmRent) { ui.confirmRent = true; render(); return; } ui.confirmRent = false; S.rentOut(G); ui.tab = 'outside'; commit(); },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
     S.finishDeal(G);
@@ -276,7 +277,13 @@ function toast(text) {
 
 // ---------- Start ----------
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-render();
+// In the Artifact viewer, a reload of the page hands the run back.
+function start(data) {
+  if (data?.G?.v === 1 && !G) { G = data.G; ui.screen = G.over ? 'title' : G.deal ? 'deal' : 'town'; }
+  render();
+}
+window.claude?.hot?.snapshot?.(() => ({ G }));
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 if (!document.documentElement.hasAttribute('data-single') && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

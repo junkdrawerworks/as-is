@@ -80,6 +80,9 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .title .lede { text-align: left; margin: 18px 0; }
 .title .ba { border-radius: 14px; box-shadow: var(--shadow); }
 .stack { display: grid; gap: 10px; }
+.confirm { background: var(--card); border-radius: 12px; padding: 12px 14px; text-align: left; box-shadow: var(--shadow); }
+.confirm p { margin: 0; font-weight: 600; }
+.confirm .actions { margin: 12px 0 0; }
 .runs { list-style: none; padding: 0; margin: 8px 0; text-align: left; font-size: .9rem; }
 .runs li { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .title h3 { margin-top: 26px; text-align: left; }

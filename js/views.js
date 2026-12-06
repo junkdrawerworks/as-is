@@ -54,7 +54,8 @@ export function title(G, ui, runs) {
     <p class="lede">You have ${$(START_CASH)} and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell and you're out.</p>
     <div class="stack">
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
-      <button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>
+      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here, and its record moves to past runs.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
+        : `<button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>`}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
     ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><span>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</span><span>${plural(r.flips, 'flip')}</span><span>${(r.weeks / 52).toFixed(1)} yrs</span><span>${$(r.cash, { short: true })}</span></li>`).join('')}</ul>` : ''}
@@ -438,7 +439,7 @@ function ready(G, d, ui) {
     <div class="actions"><button class="btn primary wide" data-act="list">List it at ${$(price)}</button></div>
     <details class="alt"><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
-      <button class="btn" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.ok ? 'Rent it out' : 'Not enough cash to refinance'}</button>
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${!rt.ok ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
@@ -468,7 +469,7 @@ function listed(G, d, ui) {
       <button class="btn" data-act="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
     </details>
     <details class="alt"><summary>Rent it out or sell it as-is</summary>
-      <button class="btn" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month</button>
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>${ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`;

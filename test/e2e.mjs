@@ -127,7 +127,12 @@ await page.reload();
 await page.evaluate(() => document.fonts.ready);
 await page.click('[data-act="title"]');
 assert.ok(await page.isVisible('[data-act="continue"]'), 'the run did not survive a reload');
+// Starting over asks first, on the page (the Artifact viewer ignores confirm()).
+await page.click('[data-act="new"]');
+assert.ok(await page.isVisible('[data-act="keep-run"]'), 'starting over should ask first');
+await page.click('[data-act="keep-run"]');
 await page.click('[data-act="continue"]');
+assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1, 'keeping the run lost it');
 
 // Fits a phone: nothing scrolls sideways.
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways on a phone');
