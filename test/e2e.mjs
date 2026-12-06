@@ -70,9 +70,12 @@ await page.goto(base);
 await page.evaluate(() => document.fonts.ready);
 
 
-// A run starts on the title screen.
+// A run starts on the title screen. Every run of this test plays the same town and the same house (the game is
+// deterministic from its seed), so a step that depends on what turns up behaves the same each time.
+const SEED = 20261206;
 assert.ok(await page.isVisible('text=Buy it, fix it, sell it'), 'no title screen');
 await page.click('[data-act="new"]');
+await page.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.commit(); }, SEED);
 assert.ok((await page.$$('.card')).length >= 5, 'no listings');
 
 // Fix 1 and 2 for edge swipes: no sideways overscroll, and the slider's grab area clear of the screen's sides.
@@ -152,6 +155,10 @@ assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1, 'keepin
 
 // Fits a phone: nothing scrolls sideways.
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways on a phone');
+
+// Up to here every request should have worked and nothing gone wrong. The offline checks below drop connections on
+// purpose, so from there on a failed request is expected.
+assert.deepEqual(problems, [], 'problems while playing');
 
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
