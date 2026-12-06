@@ -205,6 +205,20 @@ assert.ok(Math.abs(ledger.sum - ledger.profit) < 30, `the ledger adds to ${ledge
 await page.click('[data-act="finish"]');
 assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1);
 
+// A hot listing takes one sealed offer. Losing it says so, and the one button goes back to the listings.
+const hot = await page.evaluate(() => {
+  const { G, S } = window.__asis;
+  const l = G.listings.find(x => S.offerTerms(G, x, Math.round(x.asking / 500) * 500, 'hard', 'general').ok);
+  l.kind = 'hot'; l.reserve = l.asking * 1.5; window.__asis.render();
+  return l.id;
+});
+await page.tap(`.card[data-id="${hot}"]`);
+await page.tap('.actions [data-act="offer"]');
+await page.tap('[data-act="send-offer"]');
+assert.ok(await page.isVisible('.sheet >> text=went to another buyer'), 'a lost hot offer showed no result');
+await page.tap('.sheet [data-act="go"][data-to="town"]');
+assert.deepEqual(await page.evaluate(id => [window.__asis.ui.screen, window.__asis.ui.offer, window.__asis.G.listings.some(l => l.id === id)], hot), ['town', null, false], 'Back to the listings did not go back to the listings');
+
 // The run is saved: a reload offers to continue it.
 await page.reload();
 await page.evaluate(() => document.fonts.ready);

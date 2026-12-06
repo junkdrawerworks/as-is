@@ -168,9 +168,10 @@ function comps(G, hid) {
 }
 
 // ---------- A listing ----------
+const gone = () => [['gone', '<div class="page"><p>That house is gone.</p><button class="btn" data-act="go" data-to="town">Back to the listings</button></div>']];
 export function listing(G, ui) {
   const l = G.listings.find(x => x.id === ui.listing);
-  if (!l) return [['gone', '<div class="page"><p>That house is gone.</p><button class="btn" data-act="go" data-to="town">Back to the listings</button></div>']];
+  if (!l) return gone();
   const h = l.house, hd = HOODS[h.hood];
   const sel = null;
   const out = [];
@@ -241,7 +242,7 @@ export function planTarget(G, ui) {
 
 export function plan(G, ui) {
   const t = planTarget(G, ui);
-  if (!t) return [['x', '']];
+  if (!t) return gone();
   const { house: h, levels, plan: pl } = t;
   const after = levelsAfter(levels, pl);
   const shown = ui.view === 'now' ? levels : after;
@@ -352,8 +353,13 @@ function arvDelta(G, t, a) {
 // ---------- Offer ----------
 export function offerSheet(G, ui) {
   const l = G.listings.find(x => x.id === ui.listing);
-  if (!l) return null;
   const o = ui.offer;
+  // A hot listing lost to another buyer is gone from the market: the sheet tells you from what it kept when it opened.
+  if (!l) return o.result && o.address ? sheet(`offer:${ui.listing}`, 'Make an offer', [
+    ['head', `<div class="sheet-head"><h3>Offer on ${esc(o.address)}</h3>${closeX}</div>
+    <p class="small muted">Asking ${$(o.asking)}</p>`],
+    ['result', `<div class="result bad"><p>${esc(o.result.text)}</p></div><div class="actions"><button class="btn primary" data-act="go" data-to="town">Back to the listings</button></div>`],
+  ]) : null;
   const terms = S.offerTerms(G, l, o.amount, o.financing, o.inspection);
   const plan = l.draft ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
   const pct = Math.round((o.amount / l.asking) * 100);

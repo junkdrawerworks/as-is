@@ -115,7 +115,7 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
       return { status: 'countered', amount: counter, text: `The seller countered at ${money(counter)}.` };
     }
     l.lowballs++;
-    return { status: 'rejected', text: l.lowballs > 1 ? 'The seller\'s agent stopped returning calls.' : 'The seller turned it down flat.' };
+    return { status: 'rejected', text: l.lowballs > 1 ? 'The seller turned it down again. Every lowball makes them firmer.' : 'The seller turned it down flat.' };
   });
 }
 

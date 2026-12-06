@@ -554,3 +554,13 @@ test('the same drawing is the same HTML, and each drawing\'s ids are its own', a
   const a = ids(A.exterior(h, lv)), b = ids(A.exterior(h, up));
   assert.ok(a.every(x => !b.includes(x)), 'two different drawings share an id');
 });
+
+test('a second lowball is turned down again, and the seller can still be asked', () => {
+  const G = S.newGame(5);
+  const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
+  const low = Math.round(l.asking * 0.5 / 500) * 500;
+  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, 'The seller turned it down flat.');
+  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, 'The seller turned it down again. Every lowball makes them firmer.');
+  const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
+  assert.ok(['accepted', 'countered'].includes(r.status), `a fair offer after two lowballs was ${r.status}`);
+});

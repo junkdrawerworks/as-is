@@ -218,7 +218,7 @@ const actions = {
     const l = G.listings.find(x => x.id === ui.listing);
     if (!l || G.deal) return;
     ui.area = null;
-    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null };
+    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking };
     render();
   },
   amt: el => { ui.offer.amount = Math.max(1000, ui.offer.amount + num(el.dataset.d)); render(); },
@@ -264,7 +264,6 @@ function afterOffer(r) {
     commit(); window.scrollTo(0, 0);
     return;
   }
-  if (r.status === 'lost') ui.listing = ui.listing; // the sheet says so; the listing is gone
   commit();
 }
 
