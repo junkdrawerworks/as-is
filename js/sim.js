@@ -242,6 +242,12 @@ export function startWork(G) {
     d.renoStart = G.week;
     d.crewStart = G.week + c.start;
     d.workers = d.contractor;
+    // A problem the inspection found comes up when the crew reaches its part of the house. If no planned work
+    // reaches it, it comes up now, so it's decided rather than forgotten.
+    for (const [iid, s] of Object.entries(d.issues)) {
+      const is = ISSUES[iid];
+      if (s.state === 'known' && !s.decided && !d.tasks.some(t => t.area === is.area || (is.also || []).includes(t.area))) foundIssue(G, d, iid);
+    }
     if (!d.tasks.length) { d.phase = 'ready'; d.workDone = G.week; return; }
     d.phase = 'reno';
     note(d, G.week, `${c.name} starts in ${c.start === 1 ? 'a week' : `${c.start} weeks`}. Permits are filed.`, 'info');

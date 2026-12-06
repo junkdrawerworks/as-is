@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
-import { AREA_IDS, FINISHES, HOODS } from '../js/data.js';
+import { AREA_IDS, FINISHES, HOODS, ISSUES } from '../js/data.js';
 import { playRun } from './bot.mjs';
 
 const total = lines => lines.reduce((s, l) => s + l.amount, 0);
@@ -347,4 +347,39 @@ test('a house sold as-is in the middle of the job lists only the surprises that 
     assert.ok(itemsAdd(s), `the items under a line don't add up to it: ${JSON.stringify(s.lines.filter(x => x.items || x.areas))}`);
   }
   assert.ok(checked >= 4, `only ${checked} as-is sales mid-job`);
+});
+
+test('a problem the inspection found comes up as a decision even when no planned work reaches it', () => {
+  let none = 0, some = 0;
+  for (let seed = 1; seed <= 300 && (none < 4 || some < 4); seed++) {
+    const G = S.newGame(seed);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'full').ok);
+    if (!l) continue;
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'full');
+    if (G.deal?.pending?.kind !== 'inspection' || !G.deal.pending.found.length) continue;
+    S.inspectionChoice(G, 'proceed');
+    const d = G.deal;
+    const known = Object.keys(d.issues).filter(iid => d.issues[iid].state === 'known');
+    // Either no work at all, or the plan a sharp investor would run minus anything that would reach the problems.
+    const plain = none <= some;
+    if (!plain) {
+      const p = M.bestPlan(d.house, d.levels, G.market);
+      for (const a of AREA_IDS) if (!M.tierUseful(d.levels, a, p[a] || 0)) p[a] = 0;
+      for (const iid of known) for (const a of AREA_IDS) if (a === ISSUES[iid].area || (ISSUES[iid].also || []).includes(a)) p[a] = 0;
+      if (!AREA_IDS.some(a => p[a])) continue;
+      Object.assign(d.plan, p);
+    }
+    S.startWork(G);
+    const asked = [d.pending, ...d.queue].filter(q => q?.kind === 'issue').map(q => q.iid);
+    assert.deepEqual(asked.sort(), known.slice().sort(), `seed ${seed}: problems known before buying, never raised`);
+    if (plain) {
+      assert.equal(d.phase, 'ready');
+      // With no job to add it to, fixing it is paid at once.
+      const before = G.cash, cost = d.pending.cost;
+      S.resolve(G, 'fix');
+      assert.ok(Math.abs(before - G.cash - cost) < 1, 'the fix was not paid');
+      none++;
+    } else some++;
+  }
+  assert.ok(none >= 4 && some >= 4, `only ${none} houses with no work and ${some} with other work`);
 });
