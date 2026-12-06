@@ -3,11 +3,13 @@ import * as S from '../js/sim.js';
 import { bestPlan } from '../js/model.js';
 import { AREA_IDS } from '../js/data.js';
 
+// opts.game plays on from a saved run instead of a new one; opts.stop(G) ends the run early when it returns true.
 export function playRun(seed, opts = {}) {
   const { maxWeeks = 520, style = 'sensible', inspection = 'general', contractor = 'gc', log = false } = opts;
-  const G = S.newGame(seed);
+  const G = opts.game || S.newGame(seed);
   let guard = 0;
   while (!G.over && G.week < maxWeeks && guard++ < 20000) {
+    if (opts.stop?.(G)) break;
     if (G.won && !opts.keepGoing) break;
     const d = G.deal;
     if (!d) {

@@ -1,10 +1,15 @@
 // The engine, without a browser:  node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
 import { AREA_IDS, FINISHES, HOODS } from '../js/data.js';
 import { playRun } from './bot.mjs';
+
+const total = lines => lines.reduce((s, l) => s + l.amount, 0);
+// A ledger adds up when its lines come to the cash that moved (each line is rounded, hence the slack).
+const adds = s => Math.abs(total(s.lines) - s.profit) <= s.lines.length + 2;
 
 test('the value curve rewards meeting expectations and barely rewards going past them', () => {
   for (let d = -5; d < 3; d += 0.25) assert.ok(M.curve(d + 0.25) >= M.curve(d), `curve not rising at ${d}`);
@@ -111,4 +116,23 @@ test('listings are priced between what an investor and an owner would want', () 
     assert.ok(l.asking < M.value(h, M.levelsAfter(h.levels, M.bestPlan(h, h.levels, G.market)), G.market) * 1.05, 'asking more than it could ever sell for');
   }
   void FINISHES;
+});
+
+// Runs saved by earlier versions of the game, at the points where a change to the engine is most likely to trip
+// over them: mid-job with a problem waiting on a decision, listed, under contract with a credit agreed, rented out,
+// and out of cash. Each must load and play on to a ledger that adds up.
+test('saved runs from earlier versions play on to a ledger that adds up', () => {
+  const dir = new URL('./fixtures/', import.meta.url);
+  const names = readdirSync(dir).filter(f => f.endsWith('.json'));
+  assert.ok(names.length >= 5, `only ${names.length} saved runs`);
+  for (const f of names) {
+    const G = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    assert.equal(G.v, 1, `${f}: not a version 1 save`);
+    const n = G.flips.length;
+    playRun(0, { game: G, stop: g => g.flips.length > n, maxWeeks: G.week + 300, keepGoing: true });
+    const s = G.flips[n];
+    assert.ok(s, `${f}: the house never sold`);
+    assert.ok(adds(s), `${f}: ${s.address} lines add to ${total(s.lines)}, profit ${s.profit}`);
+    assert.ok(Number.isFinite(G.cash), `${f}: cash went bad`);
+  }
 });
