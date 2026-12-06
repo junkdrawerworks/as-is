@@ -603,6 +603,35 @@ test('a second lowball is turned down again, and the seller can still be asked',
   assert.ok(['accepted', 'countered'].includes(r.status), `a fair offer after two lowballs was ${r.status}`);
 });
 
+// A seller whose reserve has crept over the asking price (lowballs firm it up; a price cut drops the reserve less than
+// the asking) caps the counter at the asking price, which can be under the offer: then it takes the offer instead.
+test('a seller never counters below the offer it was sent', () => {
+  const G = S.newGame(5);
+  G.cash = 2e6;
+  const l = G.listings.find(x => x.kind !== 'hot');
+  l.reserve = l.asking * 1.03;
+  const amount = l.asking + 400;
+  const r = S.makeOffer(JSON.parse(JSON.stringify(G)), l.id, amount, 'hard', 'general');
+  assert.ok(!(r.status === 'countered' && r.amount <= amount), `offered ${amount}, countered at ${r.amount} (asking ${l.asking})`);
+  assert.equal(r.status, 'accepted');
+  // And across a year of ordinary listings, offered at the offer sheet's Asking chip (the asking, to the $500).
+  let checked = 0;
+  for (let s = 0; s < 20; s++) {
+    const g = S.newGame(70000 + s);
+    g.cash = 2e6;
+    for (let m = 0; m < 12; m++) {
+      S.waitMonth(g);
+      for (const x of g.listings) {
+        if (x.kind === 'hot') continue;
+        const amt = Math.round(x.asking / 500) * 500, res = S.makeOffer(JSON.parse(JSON.stringify(g)), x.id, amt, 'hard', 'general');
+        assert.ok(!(res.status === 'countered' && res.amount <= amt), `seed ${70000 + s}: offered ${amt}, countered at ${res.amount} (asking ${x.asking})`);
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 1000, `only ${checked} offers`);
+});
+
 // A listing with a plan, for the screens that show what a plan makes.
 function planned(seed) {
   const G = S.newGame(seed);

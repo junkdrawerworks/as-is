@@ -121,6 +121,9 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
     if (eff >= reserve) return accept(G, l, amount, financing, inspection, rng);
     if (eff >= reserve * 0.93) {
       const counter = Math.min(l.asking, Math.ceil(Math.max(reserve / (eff / amount), (amount + l.asking) / 2) / 1000) * 1000);
+      // A counter at or under what was offered is no counter (the asking price caps it, and the reserve can have crept
+      // over the asking): the seller takes the offer.
+      if (counter <= amount) return accept(G, l, amount, financing, inspection, rng);
       l.counter = { amount: counter, financing, inspection };
       return { status: 'countered', amount: counter, text: `The seller countered at ${money(counter)}.` };
     }
