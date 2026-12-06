@@ -1,0 +1,339 @@
+// The economics: what a house is worth, what work costs and how long it takes, and how houses come onto the market.
+import { Rng } from './rng.js';
+import {
+  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, COST, LANES, CONTRACTORS, ISSUES, REMARKS, COLORS,
+  TIER_TARGET, isSystem,
+} from './data.js';
+
+export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+export const round = (x, to = 1) => Math.round(x / to) * to;
+
+// ---- Size ----
+export const footprint = h => h.sqft / h.stories;
+export const roofArea = h => footprint(h) * 1.35;
+export const bathRooms = h => Math.floor(h.baths) + (h.baths % 1 ? 0.45 : 0);
+const size = h => Math.sqrt(h.sqft / 1500);
+
+// ---- Work ----
+export function tierCost(h, area, tier, from = h.levels[area]) {
+  if (!tier) return 0;
+  const c = COST[area];
+  let cost;
+  switch (area) {
+    case 'kitchen': cost = c.flat[tier] * Math.sqrt(clamp(h.sqft / 1500, 0.7, 2.2)); break;
+    case 'baths': cost = c.perBath[tier] * bathRooms(h); break;
+    case 'floors': case 'paint': cost = c.perSqft[tier] * h.sqft; break;
+    case 'curb': cost = c.flat[tier] * size(h); break;
+    case 'roof': cost = c.flat[tier] + c.perRoof[tier] * roofArea(h); break;
+    case 'foundation': cost = c.flat[tier] * Math.sqrt(footprint(h) / 1200); break;
+    default: cost = c.flat[tier] + (c.perSqft?.[tier] || 0) * h.sqft;
+  }
+  // Worse shape means more demo, more prep, more of everything.
+  if (isSystem(area)) { if (tier === 1) cost *= from <= 0 ? 1.8 : from === 1 ? 1.3 : 1; }
+  else cost *= from <= 0 ? 1.35 : from === 1 ? 1.15 : 1;
+  return round(cost * HOODS[h.hood].costF, 100);
+}
+
+// Crew-weeks of work: a crew that does two crew-weeks a week finishes a four-crew-week kitchen in two.
+export function tierWeeks(h, area, tier) {
+  if (!tier) return 0;
+  let w = COST[area].weeks[tier];
+  if (area === 'baths') w *= bathRooms(h);
+  if (['floors', 'paint', 'electric', 'plumbing'].includes(area)) w *= size(h);
+  if (area === 'kitchen' || area === 'curb') w *= Math.sqrt(size(h));
+  return Math.round(w * 10) / 10;
+}
+
+export const needsPermit = (area, tier) => tier > 0 && tier >= (COST[area].permit || 9);
+export const laneOf = area => Object.keys(LANES).find(l => LANES[l].includes(area));
+
+// A tier is worth offering only if it takes the area somewhere better than it is.
+export const tierUseful = (levels, area, tier) => tier === 0 || TIER_TARGET[tier] > levels[area];
+
+export function levelsAfter(levels, plan) {
+  const out = { ...levels };
+  for (const a of AREA_IDS) if (plan[a]) out[a] = Math.max(levels[a], TIER_TARGET[plan[a]]);
+  return out;
+}
+
+export function planCost(h, levels, plan, contractor = 'gc') {
+  const f = CONTRACTORS[contractor].cost;
+  let total = 0;
+  for (const a of AREA_IDS) if (plan[a] && tierUseful(levels, a, plan[a])) total += round(tierCost(h, a, plan[a], levels[a]) * f, 100);
+  return total;
+}
+
+// ---- Value ----
+// How much a finish level above or below what the neighborhood expects moves the price, as a share of that area's weight.
+// Below expectations hurts a lot; above it barely helps. That asymmetry is the whole game.
+const CURVE = [[-5, -0.8], [-3, -0.66], [-2, -0.5], [-1, -0.3], [-0.5, -0.15], [0, 0], [0.5, 0.035], [1, 0.06], [2, 0.09], [3, 0.1]];
+export function curve(d) {
+  if (d <= CURVE[0][0]) return CURVE[0][1];
+  for (let i = 1; i < CURVE.length; i++) {
+    const [x1, y1] = CURVE[i], [x0, y0] = CURVE[i - 1];
+    if (d <= x1) return y0 + (y1 - y0) * (d - x0) / (x1 - x0);
+  }
+  return CURVE[CURVE.length - 1][1];
+}
+
+// Near the top of the neighborhood, every dollar of improvement buys less.
+export function softCap(x, cap) {
+  const k = 0.85 * cap, span = 0.18 * cap;
+  return x <= k ? x : k + span * (1 - Math.exp(-(x - k) / span));
+}
+
+export const featureMult = h => h.features.reduce((m, [, f]) => m * (1 + f), 1);
+
+// What the house would sell for to an ordinary buyer today. hidden: include the things only the market knows
+// (light, layout, the neighbors) that no estimate catches.
+export function value(h, levels, market, { hidden = true } = {}) {
+  const hood = HOODS[h.hood];
+  let F = 0, S = 0;
+  for (const a of FINISHES) F += AREAS[a].w * curve(levels[a] - hood.expect);
+  for (const a of SYSTEMS) S += AREAS[a].bump[Math.round(levels[a])] * (h.hood === 'ridgeline' ? 1.5 : 1);
+  let v = h.sqft * hood.ppsf * market.index * featureMult(h) * (1 + F + S) * (hidden ? h.factor : 1);
+  v = softCap(v, hood.ceiling * market.index * (hidden ? h.factor : 1));
+  // A failing roof or furnace is in the listing photos and the disclosure: buyers knock some of it off up front.
+  for (const a of SYSTEMS) if (levels[a] <= 1) v -= (levels[a] <= 0 ? 0.8 : 0.5) * tierCost(h, a, 2, levels[a]);
+  return Math.max(v, 0.25 * h.sqft * hood.ppsf * market.index);
+}
+
+// What a buyer's inspection will want for failing systems left alone.
+export function expectedCredits(h, levels) {
+  let c = 0;
+  for (const a of SYSTEMS) if (levels[a] <= 1) c += 0.8 * tierCost(h, a, 2, levels[a]);
+  return c;
+}
+
+// The plan a sharp investor would run on what they can see: area by area, the tier that adds the most value over cost.
+export function bestPlan(h, levels, market, contractor = 'gc') {
+  const f = CONTRACTORS[contractor].cost;
+  const plan = Object.fromEntries(AREA_IDS.map(a => [a, 0]));
+  const score = p => {
+    const after = levelsAfter(levels, p);
+    return value(h, after, market, { hidden: false }) - planCost(h, levels, p, contractor) - expectedCredits(h, after);
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const a of AREA_IDS) {
+      let best = plan[a], bestS = -Infinity;
+      for (let t = 0; t <= 3; t++) {
+        if (!tierUseful(levels, a, t)) continue;
+        const s = score({ ...plan, [a]: t });
+        if (s > bestS + 1) { bestS = s; best = t; }
+      }
+      plan[a] = best;
+    }
+  }
+  void f;
+  return plan;
+}
+
+// What an investor would pay: k of the finished value, less the work. The classic rule of thumb is k = 0.70.
+export function investorPrice(h, levels, market, k = 0.7) {
+  const plan = bestPlan(h, levels, market);
+  const arv = value(h, levelsAfter(levels, plan), market, { hidden: false });
+  return Math.max(0.3 * arv, k * arv - planCost(h, levels, plan));
+}
+
+// ---- How long a job takes ----
+// Each week, the outside crew works the roof and yard; inside, the rough-in (foundation, plumbing, electrical, HVAC)
+// comes before the finishes, which can only get to demo (30%) until it's done. Kitchen and baths go first,
+// then paint, then floors. A task can't start before its permit.
+export const MAX_RATE = { kitchen: 1.3, baths: 1.2 };
+export function workWeek(tasks, week, capIn, capOut) {
+  const avail = t => !t.complete && week >= (t.permitWeek || 0) && week >= (t.pausedUntil || 0);
+  const by = id => tasks.find(t => t.area === id);
+  const share = (cap, list, limit = () => Infinity) => {
+    let left = cap, open = list.filter(t => avail(t) && limit(t) > 1e-6);
+    const got = new Map();
+    for (let i = 0; i < 4 && left > 1e-6 && open.length; i++) {
+      const each = left / open.length;
+      for (const t of open) {
+        const room = Math.min(MAX_RATE[t.area] || 1, t.total - t.done) - (got.get(t) || 0);
+        const g = Math.max(0, Math.min(each, room, limit(t) - (got.get(t) || 0)));
+        got.set(t, (got.get(t) || 0) + g); left -= g;
+      }
+      open = open.filter(t => (got.get(t) || 0) < Math.min(MAX_RATE[t.area] || 1, t.total - t.done, limit(t)) - 1e-6);
+    }
+    return got;
+  };
+  const progress = new Map();
+  const add = m => m.forEach((g, t) => progress.set(t, (progress.get(t) || 0) + g));
+  add(share(capOut, tasks.filter(t => LANES.outside.includes(t.area))));
+  const rough = tasks.filter(t => LANES.rough.includes(t.area) && !t.complete);
+  const fin = tasks.filter(t => LANES.finish.includes(t.area));
+  const frac = id => { const t = by(id); return !t ? 1 : t.complete ? 1 : t.done / t.total; };
+  const ready = id => {
+    if (id === 'paint') return Math.min(frac('kitchen'), frac('baths')) >= 0.6;
+    if (id === 'floors') return by('paint') ? frac('paint') >= 0.5 : Math.min(frac('kitchen'), frac('baths')) >= 0.8;
+    return true;
+  };
+  if (rough.length) {
+    const got = share(capIn, rough);
+    add(got);
+    const used = [...got.values()].reduce((s, g) => s + g, 0);
+    add(share(capIn - used, fin.filter(t => t.area === 'kitchen' || t.area === 'baths'), t => Math.max(0, 0.3 * t.total - t.done)));
+  } else {
+    add(share(capIn, fin.filter(t => ready(t.area))));
+  }
+  return progress;
+}
+
+export function makeTasks(h, levels, plan, contractor, permitAt) {
+  const f = CONTRACTORS[contractor].cost;
+  return AREA_IDS.filter(a => plan[a] && tierUseful(levels, a, plan[a])).map(a => ({
+    area: a, tier: plan[a], total: tierWeeks(h, a, plan[a]), done: 0,
+    cost: round(tierCost(h, a, plan[a], levels[a]) * f, 100), spent: 0,
+    permit: needsPermit(a, plan[a]), permitWeek: needsPermit(a, plan[a]) ? permitAt : 0, complete: false,
+  }));
+}
+
+// Weeks from today until the work is done if nothing goes wrong: the crew's start, permits, then the work.
+export function estimateWeeks(h, levels, plan, contractor = 'gc') {
+  const c = CONTRACTORS[contractor];
+  const tasks = makeTasks(h, levels, plan, contractor, 3);
+  if (!tasks.length) return 0;
+  let w = c.start;
+  while (tasks.some(t => !t.complete) && w < 200) {
+    workWeek(tasks, w, c.speed, c.outside).forEach((g, t) => { t.done += g; if (t.done >= t.total - 1e-6) t.complete = true; });
+    w++;
+  }
+  return w;
+}
+
+// ---- Money over time ----
+export const BUY_CLOSING = 0.02;
+export const COMMISSION = 0.05;
+export const SELL_CLOSING = 0.015;
+export const HM = { ltv: 0.85, arvCap: 0.7, rate: 0.12, points: 0.02, term: 52 };
+
+export function weeklyHolding(h, price, loanDrawn = 0, rate = HM.rate) {
+  const hood = HOODS[h.hood];
+  return {
+    interest: loanDrawn * rate / 52,
+    tax: price * hood.tax / 52,
+    insurance: price * 0.011 / 52 + 8,
+    utilities: 55 + h.sqft * 0.012,
+  };
+}
+export const sumObj = o => Object.values(o).reduce((s, v) => s + v, 0);
+
+// ---- Market ----
+export function newMarket() {
+  return { index: 1, trend: 0.003, rate: 6.4, mood: 'Steady', news: '', history: [{ w: 0, i: 1, r: 6.4 }] };
+}
+// Once a month: prices drift with a trend that wanders, and rates move. A rate jump cools demand and dents the trend.
+export function stepMarket(m, rng, week) {
+  let news = '';
+  const shock = rng.chance(0.05) ? (rng.chance(0.55) ? 1 : -1) : 0;
+  let dr = rng.normal(0, 0.07) + 0.08 * (6.6 - m.rate);
+  if (shock > 0) { dr += rng.float(0.45, 0.8); news = 'Mortgage rates jumped. Buyers are pulling back.'; }
+  if (shock < 0) { dr -= rng.float(0.4, 0.7); news = 'Rates dropped. Buyers are back out looking.'; }
+  m.rate = clamp(m.rate + dr, 4.2, 9.5);
+  m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.08 * (0.0028 - m.trend) - dr * 0.004, -0.012, 0.012);
+  m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 2.5);
+  m.mood = m.trend > 0.006 ? 'Hot' : m.trend > 0.0015 ? 'Steady' : m.trend > -0.002 ? 'Flat' : 'Cooling';
+  m.news = news;
+  m.history.push({ w: week, i: m.index, r: m.rate });
+  if (m.history.length > 160) m.history.shift();
+}
+export const demand = m => Math.exp(-0.28 * (m.rate - 6.4));
+
+// ---- Houses and listings ----
+const half = (rng, lo, hi) => lo + 0.5 * rng.int(0, Math.round((hi - lo) * 2));
+
+export function makeHouse(rng, hoodId, id) {
+  const hood = HOODS[hoodId];
+  const style = rng.pick(hood.styles);
+  const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
+  const sqft = round(rng.int(hood.sqft[0], hood.sqft[1]), 10);
+  const year = rng.int(hood.years[0], hood.years[1]);
+  const kind = rng.weighted({ cosmetic: 3, tired: 4, distressed: 2, partial: 2.5, estate: 2 });
+  const L = {};
+  const r = (a, b) => rng.int(a, b);
+  for (const a of FINISHES) L[a] = { cosmetic: r(1, 2), tired: r(1, 2), distressed: r(0, 1), partial: r(1, 2), estate: 2 }[kind];
+  for (const a of SYSTEMS) L[a] = { cosmetic: r(2, 3), tired: r(1, 3), distressed: r(0, 2), partial: r(1, 3), estate: r(1, 2) }[kind];
+  if (kind === 'estate') { L.baths = r(1, 2); L.kitchen = r(1, 2); }
+  if (kind === 'partial') {
+    for (const a of rng.shuffle(['kitchen', 'roof', 'hvac', 'baths', 'floors', 'curb']).slice(0, r(1, 2))) L[a] = isSystem(a) ? 4 : r(3, 4);
+  }
+  if (hoodId === 'ridgeline' || hoodId === 'brookfield') for (const a of FINISHES) L[a] = Math.max(L[a], kind === 'distressed' ? 1 : 2);
+  if (L.foundation < 2 && !rng.chance(0.35)) L.foundation = 2;
+  const feats = rng.shuffle(hood.features).slice(0, rng.weighted({ 0: 3, 1: 4, 2: 2 }) | 0);
+  const h = {
+    id, hood: hoodId, style, stories, sqft, year, kind,
+    beds: r(hood.beds[0], hood.beds[1]), baths: half(rng, hood.baths[0], hood.baths[1]),
+    address: `${r(2, 98) * (hoodId === 'ridgeline' ? 7 : 1) + (hoodId === 'ridgeline' ? 100 : 0)} ${rng.pick(hood.streets)}`,
+    levels: L, features: feats, factor: clamp(rng.normal(1, 0.04), 0.9, 1.1),
+    colors: {
+      siding: rng.pick(COLORS.siding), trim: rng.pick(COLORS.trim), roof: rng.pick(COLORS.roof),
+      door: rng.pick(COLORS.door), bold: rng.pick(COLORS.bold), tree: rng.int(0, 3),
+    },
+    issues: [],
+  };
+  // What's behind the walls. Rougher houses hide more.
+  const mult = { cosmetic: 0.85, tired: 1.2, distressed: 1.6, partial: 1.05, estate: 1.25 }[kind];
+  for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
+    if (year < is.years[0] || year > is.years[1]) continue;
+    if (h.issues.length >= 4) break;
+    if (is.area === 'electric' && L.electric >= 4) continue;
+    if (is.area === 'plumbing' && iid === 'galv' && L.plumbing >= 4) continue;
+    if (is.area === 'roof' && L.roof >= 4) continue;
+    if (is.area === 'hvac' && L.hvac >= 4) continue;
+    if (rng.chance(Math.min(0.9, is.p * mult))) h.issues.push(iid);
+  }
+  if (h.issues.includes('knob') && h.issues.includes('panel')) h.issues.splice(h.issues.indexOf('panel'), 1);
+  return h;
+}
+
+// What fixing an issue costs on this house.
+export function issueCost(h, iid) {
+  const is = ISSUES[iid];
+  let c = is.extra + (is.perRoof || 0) * roofArea(h);
+  if (iid === 'hx') c += 1200;
+  return round(c * HOODS[h.hood].costF, 100);
+}
+
+const nice = p => (p < 100000 ? round(p, 500) : round(p, 1000) - 100);
+
+export function makeListing(rng, hoodId, market, week, id) {
+  const house = makeHouse(rng, hoodId, id);
+  const kind = rng.weighted({ motivated: 2.2, normal: 5, hot: 2 });
+  const k = { motivated: rng.float(0.74, 0.8), normal: rng.float(0.8, 0.87), hot: rng.float(0.86, 0.93) }[kind];
+  const plan = bestPlan(house, house.levels, market);
+  const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });
+  // Sellers price off what a regular buyer would pay for it as it stands, or what an investor would, whichever is more.
+  const asIs = value(house, house.levels, market, { hidden: false });
+  const q = { motivated: rng.float(0.84, 0.92), normal: rng.float(0.92, 1.0), hot: rng.float(1.0, 1.06) }[kind];
+  const asking = nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * asIs));
+  const dom = { motivated: rng.int(35, 150), normal: rng.int(4, 55), hot: rng.int(0, 4) }[kind];
+  const reserve = kind === 'hot' ? asking * rng.float(1.02, 1.09) : asking * clamp(rng.float(0.91, 0.99) - dom * 0.0005, 0.84, 1);
+  return { id, house, asking, kind, dom, reserve, week, remark: rng.pick(REMARKS[kind]), lowballs: 0 };
+}
+
+// Recent sales in a neighborhood, for the comps list: a spread of conditions, priced by the same model.
+export function makeComps(rng, market) {
+  const comps = {};
+  for (const hid of HOOD_IDS) {
+    const hood = HOODS[hid];
+    const list = [];
+    for (const lvl of rng.shuffle([1.4, 2, 3, 3.6, 4, 4.6, 5]).slice(0, 4)) {
+      const h = makeHouse(rng, hid, 0);
+      const L = {};
+      for (const a of FINISHES) L[a] = clamp(Math.round(lvl + rng.normal(0, 0.35)), 0, 5);
+      for (const a of SYSTEMS) L[a] = lvl < 2.5 ? rng.int(1, 3) : rng.int(3, 4);
+      h.levels = L;
+      const avg = FINISHES.reduce((s, a) => s + L[a] * AREAS[a].w, 0);
+      const price = value(h, L, market) * rng.normal(1, 0.02);
+      list.push({
+        address: h.address, sqft: h.sqft, beds: h.beds, baths: h.baths,
+        cond: avg < 1.6 ? 'Rough' : avg < 2.5 ? 'Dated' : avg < 3.5 ? 'Clean' : avg < 4.5 ? 'Updated' : 'High-end',
+        avg, price: nice(price), days: Math.max(1, Math.round(rng.normal(30 / hood.heat, 14))),
+      });
+    }
+    comps[hid] = list.sort((a, b) => a.price - b.price);
+  }
+  return comps;
+}
+
+export { Rng };

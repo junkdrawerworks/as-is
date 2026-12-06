@@ -1,0 +1,614 @@
+// The pictures: every house is drawn from its numbers, so each area looks the way its level says, before and after.
+// exterior(): the front of the house. cutaway(): the front wall off, roof to basement. detail(): one area up close.
+import { ISSUES } from './data.js';
+
+const INK = '#3d352d';
+let uid = 0;
+const id = p => `${p}${++uid}`;
+const f = n => Math.round(n * 10) / 10;
+const R = (x, y, w, h, fill, extra = '') => `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${fill}" ${extra}/>`;
+const P = (pts, fill, extra = '') => `<polygon points="${pts.map(p => p.map(f).join(',')).join(' ')}" fill="${fill}" ${extra}/>`;
+const L = (x1, y1, x2, y2, stroke, w = 1, extra = '') => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${stroke}" stroke-width="${w}" ${extra}/>`;
+const C = (x, y, r, fill, extra = '') => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${fill}" ${extra}/>`;
+const E = (x, y, rx, ry, fill, extra = '') => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rx)}" ry="${f(ry)}" fill="${fill}" ${extra}/>`;
+const PATH = (d, fill, extra = '') => `<path d="${d}" fill="${fill}" ${extra}/>`;
+const ST = (w = 1) => `stroke="${INK}" stroke-width="${w}" stroke-linejoin="round"`;
+
+// A tiny seeded random, so the same house always gets the same cracks and weeds.
+function rnd(seed) { let s = seed >>> 0 || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+const shade = (hex, k) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k))));
+  return `#${c.map(v => v.toString(16).padStart(2, '0')).join('')}`;
+};
+
+// ================= Outside =================
+const GRASS = ['#a89b6a', '#9fa167', '#8ea563', '#7dab60', '#6fab5b', '#64a657'];
+
+function layout(h) {
+  switch (h.style) {
+    case 'colonial': return { body: [115, 92, 170, 106], roof: [[101, 95], [200, 50], [299, 95]], door: [189, 157, 22, 41], wins: [[130, 150, 28, 32], [242, 150, 28, 32], [130, 106, 28, 30], [186, 106, 28, 30], [242, 106, 28, 30]], chimney: [254, 56, 15, 34] };
+    case 'bungalow': return { body: [95, 120, 210, 78], roof: [[83, 124], [200, 66], [317, 124]], door: [189, 150, 22, 45], wins: [[118, 153, 38, 28], [244, 153, 38, 28], [186, 92, 28, 18]], porch: true, chimney: [262, 76, 14, 30] };
+    case 'cape': return { body: [105, 136, 190, 62], roof: [[93, 139], [200, 58], [307, 139]], door: [189, 152, 22, 46], wins: [[124, 153, 30, 28], [246, 153, 30, 28]], dormers: [[136, 100], [236, 100]] };
+    default: return { body: [62, 128, 276, 70], roof: [[48, 131], [200, 88], [352, 131]], door: [152, 152, 22, 46], wins: [[78, 148, 42, 28], [186, 146, 52, 32]], garage: [262, 144, 62, 54] };
+  }
+}
+
+function roofDraw(pts, lv, color, seed, isHouse = true) {
+  const r = rnd(seed), cid = id('rc');
+  const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
+  const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
+  let base = lv >= 5 ? '#4b5259' : lv === 4 ? shade(color, -0.12) : lv <= 1 ? shade(color, 0.12) : lv === 2 ? shade(color, 0.06) : color;
+  let s = `<clipPath id="${cid}"><polygon points="${pts.map(p => p.join(',')).join(' ')}"/></clipPath>`;
+  s += P(pts, base, ST(1.2));
+  s += `<g clip-path="url(#${cid})">`;
+  if (lv >= 5) {
+    for (let x = minX; x < maxX; x += 7) s += L(x, minY, x, maxY, '#3a4046', 1.6) + L(x + 1.5, minY, x + 1.5, maxY, '#616a72', 0.6);
+  } else {
+    for (let y = maxY - 5; y > minY; y -= 6) {
+      s += L(minX, y, maxX, y, shade(base, -0.25), 0.8);
+      if (lv === 4) s += L(minX, y + 2, maxX, y + 2, shade(base, -0.12), 0.5);
+      if (lv <= 3) for (let x = minX + (y % 12 ? 0 : 5); x < maxX; x += 10) s += L(x, y, x, y + 6, shade(base, -0.2), 0.5);
+    }
+    if (lv <= 2) for (let i = 0; i < 9; i++) { const x = minX + r() * (maxX - minX); s += L(x, minY + r() * 10, x + 2, maxY, shade(base, -0.18), 3, 'opacity=".25"'); }
+    if (lv <= 1) {
+      for (let i = 0; i < 10; i++) s += R(minX + r() * (maxX - minX), minY + 8 + r() * (maxY - minY - 10), 7, 5, '#2e2a26', 'opacity=".85"');
+      for (let i = 0; i < 6; i++) s += E(minX + r() * (maxX - minX), minY + 10 + r() * (maxY - minY - 10), 8, 3, '#6d7a3b', 'opacity=".7"');
+    }
+    if (lv === 3) for (let i = 0; i < 4; i++) s += R(minX + 20 + r() * (maxX - minX - 40), minY + 10 + r() * (maxY - minY - 16), 12, 6, shade(base, -0.3));
+    if (lv === 0) {
+      const cx = minX + (maxX - minX) * (0.3 + r() * 0.3), cy = minY + (maxY - minY) * 0.55;
+      s += P([[cx - 30, cy - 12], [cx + 28, cy - 16], [cx + 34, cy + 14], [cx - 26, cy + 18]], '#2d6fb0', ST(1));
+      s += L(cx - 30, cy - 12, cx + 34, cy + 14, '#5b93cc', 1) + C(cx - 28, cy - 11, 1.5, '#ddd') + C(cx + 32, cy + 13, 1.5, '#ddd');
+    }
+  }
+  s += '</g>';
+  if (isHouse) {
+    const eave = pts.filter(p => p[1] === maxY);
+    if (eave.length === 2) {
+      const [a, b] = eave[0][0] < eave[1][0] ? eave : [eave[1], eave[0]];
+      if (lv <= 1) s += L(a[0], a[1] + 2, (a[0] + b[0]) / 2, a[1] + 2, '#8a8a84', 3) + L((a[0] + b[0]) / 2, a[1] + 2, (a[0] + b[0]) / 2 + 40, a[1] + 16, '#8a8a84', 3);
+      else s += L(a[0], a[1] + 2, b[0], b[1] + 2, lv >= 4 ? '#ece9e2' : '#bdb8ad', 3);
+    }
+  }
+  return s;
+}
+
+function sidingDraw(x, y, w, hgt, color, lv, seed) {
+  const r = rnd(seed);
+  const c = lv <= 2 ? shade(color, lv <= 1 ? 0.18 : 0.1) : lv === 5 ? shade(color, -0.04) : color;
+  let s = R(x, y, w, hgt, c, ST(1.2));
+  for (let yy = y + 6; yy < y + hgt; yy += 6) s += L(x, yy, x + w, yy, shade(c, -0.12), 0.6);
+  if (lv <= 1) for (let i = 0; i < 9; i++) s += E(x + 8 + r() * (w - 16), y + 6 + r() * (hgt - 12), 4 + r() * 6, 2 + r() * 3, '#efe9dc', 'opacity=".9"');
+  if (lv <= 2) for (let i = 0; i < 5; i++) { const xx = x + r() * w; s += L(xx, y + 2, xx, y + hgt * (0.3 + r() * 0.4), '#6b6152', 2, 'opacity=".15"'); }
+  if (lv === 5) {
+    s += R(x, y + hgt - 20, w, 20, '#b9ab97', ST(1));
+    for (let i = 0; i < 14; i++) { const yy = y + hgt - 17 + (i % 3) * 6; s += R(x + 2 + ((i * 37) % (w - 14)), yy, 12, 5, i % 2 ? '#a39580' : '#cbbfae', 'rx="1"'); }
+  }
+  return s;
+}
+
+function windowDraw([x, y, w, hgt], lv, trim, seed, shutters, bold) {
+  const r = rnd(seed);
+  let s = '';
+  if (shutters && lv >= 3) {
+    const sc = lv >= 4 ? bold : shade(bold, 0.3);
+    s += R(x - 9, y - 1, 7, hgt + 2, sc, ST(0.8)) + R(x + w + 2, y - 1, 7, hgt + 2, sc, ST(0.8));
+  }
+  if (shutters && lv === 1) s += `<rect x="${x + w + 2}" y="${y + 2}" width="7" height="${hgt}" fill="${shade(bold, 0.4)}" ${ST(0.8)} transform="rotate(14 ${x + w + 2} ${y + 2})"/>`;
+  const frame = lv >= 5 ? '#2b2b2b' : lv <= 1 ? '#d9d2c2' : trim;
+  s += R(x - 2, y - 2, w + 4, hgt + 4, frame, ST(1));
+  if (lv === 0) {
+    s += R(x, y, w, hgt, '#c8a96a', ST(0.8));
+    s += L(x, y, x + w, y + hgt, '#9c7f48', 1) + L(x + w, y, x, y + hgt, '#9c7f48', 1);
+    return s;
+  }
+  s += R(x, y, w, hgt, lv >= 4 ? '#a9c6d3' : '#bcd0d6');
+  s += P([[x + w * 0.15, y + hgt], [x + w * 0.55, y], [x + w * 0.75, y], [x + w * 0.35, y + hgt]], '#ffffff', 'opacity=".35"');
+  s += L(x + w / 2, y, x + w / 2, y + hgt, frame, 1.5) + L(x, y + hgt / 2, x + w, y + hgt / 2, frame, 1.5);
+  if (lv === 1) s += `<path d="M${x + 3} ${y + 3} l${w * 0.2} ${hgt * 0.25} l-3 ${hgt * 0.2}" stroke="#555" fill="none" stroke-width=".8"/>`;
+  s += R(x - 3, y + hgt + 1, w + 6, 3, frame, ST(0.8));
+  void r;
+  return s;
+}
+
+function doorDraw([x, y, w, hgt], lv, colors) {
+  let s = '';
+  const c = lv <= 1 ? '#8b7a62' : lv === 2 ? shade(colors.door, 0.2) : lv === 3 ? colors.door : lv === 4 ? colors.bold : '#8a5a3b';
+  if (lv === 5) s += R(x - 8, y, 6, hgt, '#cfe0e6', ST(0.8)) + R(x + w + 2, y, 6, hgt, '#cfe0e6', ST(0.8));
+  s += R(x - 2, y - 3, w + 4, hgt + 3, lv >= 5 ? '#2b2b2b' : '#efe9dc', ST(1));
+  s += R(x, y, w, hgt, c, ST(1));
+  if (lv === 5) { s += R(x + 4, y + 5, w - 8, hgt * 0.45, '#cfe0e6', ST(0.6)); for (let i = 1; i < 4; i++) s += L(x + 3, y + hgt * 0.55 + i * 5, x + w - 3, y + hgt * 0.55 + i * 5, '#6d4429', 0.8); }
+  else { s += R(x + 4, y + 5, w - 8, hgt * 0.35, shade(c, -0.12), ST(0.5)); s += R(x + 4, y + hgt * 0.5, w - 8, hgt * 0.4, shade(c, -0.12), ST(0.5)); }
+  if (lv <= 1) s += E(x + w * 0.6, y + hgt * 0.4, 4, 6, '#c9bda5') + E(x + w * 0.3, y + hgt * 0.75, 3, 4, '#c9bda5');
+  s += C(x + w - 4, y + hgt * 0.55, 1.4, lv >= 4 ? '#c8a24a' : '#777');
+  if (lv >= 4) s += R(x - 12, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x - 9.5, y + 11, 2, '#ffe9a8') + R(x + w + 7, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x + w + 9.5, y + 11, 2, '#ffe9a8');
+  if (lv >= 3) s += R(x + w / 2 - 6, y - 12, 12, 6, '#2b2b2b', 'rx="1"') + `<text x="${x + w / 2}" y="${y - 7.5}" font-size="5" text-anchor="middle" fill="#fff" font-family="sans-serif">${(colors.num || 12)}</text>`;
+  return s;
+}
+
+function bush(x, y, rr, lv, r) {
+  if (lv <= 1) {
+    let s = '';
+    for (let i = 0; i < 6; i++) s += E(x + (r() - 0.5) * rr * 2.2, y - r() * rr * 1.4, rr * (0.6 + r() * 0.6), rr * (0.5 + r() * 0.6), i % 2 ? '#6f7d45' : '#7d8a4c');
+    return s;
+  }
+  if (lv === 2) return E(x, y - rr * 0.6, rr * 0.9, rr * 0.7, '#73884f', ST(0.6)) + E(x + rr * 0.5, y - rr * 0.9, rr * 0.4, rr * 0.4, '#7d9157');
+  return E(x, y - rr * 0.65, rr, rr * 0.75, lv >= 4 ? '#4f8a4e' : '#5d8f52', ST(0.6)) + E(x - rr * 0.3, y - rr * 0.9, rr * 0.35, rr * 0.25, '#6ea563', 'opacity=".7"');
+}
+
+function treeDraw(x, base, kind, lv) {
+  const leaf = lv === 0 ? '#8d8a55' : ['#5f8f4f', '#6b9a52', '#4f7f4a', '#7a9a4f'][kind % 4];
+  let s = R(x - 4, base - 46, 8, 46, '#6b5240', ST(0.8));
+  if (kind % 2) s += E(x, base - 62, 30, 26, leaf, ST(0.8)) + E(x - 14, base - 50, 16, 13, shade(leaf, -0.08)) + E(x + 14, base - 72, 14, 11, shade(leaf, 0.1));
+  else s += P([[x - 26, base - 30], [x, base - 98], [x + 26, base - 30]], shade(leaf, -0.15), ST(0.8)) + P([[x - 20, base - 52], [x, base - 104], [x + 20, base - 52]], shade(leaf, -0.05));
+  return s;
+}
+
+function landscape(lay, lv, r, door) {
+  const [bx, , bw] = lay.body, base = 198;
+  let s = '';
+  if (lv >= 3) s += R(bx - 6, base - 4, bw + 12, 8, lv >= 4 ? '#5a3f2c' : '#6b4b35', 'rx="3"');
+  if (lv === 5) for (let x = bx - 6; x < bx + bw + 6; x += 7) s += E(x, base + 4, 3.5, 2, '#bdb4a4', ST(0.4));
+  const spots = [];
+  for (let x = bx + 10; x < bx + bw - 4; x += lv <= 1 ? 22 : 30) if (Math.abs(x - (door[0] + door[2] / 2)) > 22) spots.push(x);
+  for (const x of spots) s += bush(x, base + 2, lv <= 1 ? 13 : 10, lv, r);
+  if (lv >= 4) for (const x of spots) for (let i = 0; i < 4; i++) s += C(x - 8 + r() * 16, base - 3 - r() * 8, 1.6, ['#e86a7a', '#f2c94c', '#ffffff', '#b07ad8'][i % 4]);
+  if (lv === 5) s += R(door[0] - 18, base - 14, 9, 12, '#7b6a58', ST(0.6)) + E(door[0] - 13.5, base - 17, 7, 5, '#4f8a4e') + R(door[0] + door[2] + 9, base - 14, 9, 12, '#7b6a58', ST(0.6)) + E(door[0] + door[2] + 13.5, base - 17, 7, 5, '#4f8a4e');
+  if (lv <= 1) for (let i = 0; i < 18; i++) { const x = r() * 400, y = 205 + r() * 26; s += `<path d="M${f(x)} ${f(y)} l-2 -6 M${f(x)} ${f(y)} l1 -7 M${f(x)} ${f(y)} l3 -5" stroke="#6d7a3b" stroke-width="1" fill="none"/>`; }
+  if (lv === 0) s += E(70, 222, 9, 4, '#2c2c2c', ST(0.6)) + E(70, 222, 4, 1.8, '#6b6b6b') + E(330, 220, 8, 6, '#3d3d3d') + E(340, 223, 7, 5, '#2f2f2f');
+  return s;
+}
+
+export function exterior(h, lv, opts = {}) {
+  const lay = layout(h), r = rnd(h.id * 97 + 13), c = h.colors;
+  const curb = lv.curb, roof = lv.roof;
+  const [bx, by, bw, bh] = lay.body;
+  let s = `<svg viewBox="${opts.viewBox || '0 0 400 250'}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || 'The front of the house'}"${opts.fill ? ' preserveAspectRatio="xMidYMax slice"' : ''}>`;
+  const sky = id('sky');
+  s += `<defs><linearGradient id="${sky}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcd8e6"/><stop offset="1" stop-color="#eef0e4"/></linearGradient></defs>`;
+  s += R(0, 0, 400, 250, `url(#${sky})`);
+  s += E(80, 40, 30, 9, '#ffffff', 'opacity=".7"') + E(105, 36, 22, 8, '#ffffff', 'opacity=".7"') + E(310, 28, 26, 7, '#ffffff', 'opacity=".6"');
+  for (let i = 0; i < 9; i++) s += E(i * 50 + r() * 20, 196, 34, 22, i % 2 ? '#a9bca2' : '#9fb59a');
+  s += R(0, 196, 400, 54, GRASS[curb]);
+  s += R(0, 232, 400, 9, '#d9d3c7') + R(0, 241, 400, 9, '#8a8580');
+  // Walkway from the door to the sidewalk.
+  const dx = lay.door[0] + lay.door[2] / 2;
+  s += P([[dx - 11, 198], [dx + 11, 198], [dx + 15, 232], [dx - 15, 232]], curb >= 5 ? '#c9bfae' : '#cfc9bd', ST(0.8));
+  if (curb >= 5) for (let y = 203; y < 232; y += 6) s += L(dx - 13, y, dx + 13, y, '#a99e8b', 0.6);
+  if (curb <= 2) s += `<path d="M${dx - 6} 205 l5 7 l-3 6 l6 8" stroke="#8d877b" fill="none" stroke-width=".8"/>`;
+  if (curb === 5) for (const yy of [210, 224]) s += R(dx - 19, yy - 6, 2, 6, '#2b2b2b') + C(dx - 18, yy - 7, 1.6, '#ffe9a8') + R(dx + 17, yy - 6, 2, 6, '#2b2b2b') + C(dx + 18, yy - 7, 1.6, '#ffe9a8');
+  s += treeDraw(h.colors.tree % 2 ? 30 : 372, 206, h.colors.tree, curb);
+  if (lay.chimney) s += R(...lay.chimney, '#9c5b48', ST(1)) + R(lay.chimney[0] - 2, lay.chimney[1] - 3, lay.chimney[2] + 4, 4, '#7d4636', ST(0.8));
+  s += sidingDraw(bx, by, bw, bh, c.siding, curb, h.id + 3);
+  if (lay.garage) {
+    const [gx, gy, gw, gh] = lay.garage;
+    s += R(gx, gy, gw, gh, curb <= 1 ? '#e2dccd' : '#f1ede4', ST(1));
+    for (let y = gy + gh / 4; y < gy + gh; y += gh / 4) s += L(gx, y, gx + gw, y, '#bfb8a8', 1);
+    if (curb >= 4) s += R(gx + 4, gy + 5, gw - 8, 7, '#a9c6d3', ST(0.5));
+    s += P([[gx - 6, 198], [gx + gw + 6, 198], [gx + gw + 22, 241], [gx - 22, 241]], '#c9c3b6', ST(0.6));
+  }
+  s += roofDraw(lay.roof, roof, c.roof, h.id * 7 + 1);
+  if (lay.dormers) {
+    for (const [x, y] of lay.dormers) {
+      s += R(x, y + 14, 30, 24, c.siding, ST(1));
+      s += windowDraw([x + 7, y + 19, 16, 15], curb, c.trim, x, false, c.bold);
+      s += roofDraw([[x - 5, y + 16], [x + 15, y], [x + 35, y + 16]], roof, c.roof, x, false);
+    }
+  }
+  if (lay.porch) {
+    s += R(bx - 6, 133, bw + 12, 9, roof >= 5 ? '#4b5259' : shade(c.roof, -0.05), ST(1));
+    s += R(bx - 2, 190, bw + 4, 8, curb <= 1 ? '#b9ae99' : '#d8cfbf', ST(1));
+    for (const x of [bx + 6, bx + 62, bx + bw - 70, bx + bw - 14]) s += P([[x, 142], [x + 8, 142], [x + 10, 190], [x - 2, 190]], c.trim, ST(0.8));
+    if (curb >= 4) s += R(bx + 22, 176, 26, 6, '#7a5b42', 'rx="2"') + R(bx + 24, 182, 2, 8, '#5b4030') + R(bx + 44, 182, 2, 8, '#5b4030');
+  }
+  for (const w of lay.wins) s += windowDraw(w, curb, c.trim, w[0], h.style !== 'bungalow' || w[1] > 120, c.bold);
+  s += doorDraw(lay.door, curb, { ...c, num: (parseInt(h.address) || 12) % 1000 });
+  if (h.style === 'colonial' && curb >= 3) s += P([[lay.door[0] - 6, lay.door[1] - 4], [lay.door[0] + lay.door[2] / 2, lay.door[1] - 14], [lay.door[0] + lay.door[2] + 6, lay.door[1] - 4]], c.trim, ST(0.8));
+  s += landscape(lay, curb, r, lay.door);
+  // Props for where the house is in the flip.
+  if (opts.phase === 'reno') {
+    s += R(22, 208, 60, 24, '#2f6f9f', ST(1)) + P([[18, 208], [86, 208], [82, 214], [22, 214]], '#285e88') + `<text x="52" y="226" text-anchor="middle" font-size="7" fill="#fff" font-family="sans-serif" font-weight="700">ROLL-OFF</text>`;
+    s += R(30, 200, 14, 8, '#8a6a4a') + R(48, 198, 10, 10, '#b5b0a6') + R(62, 201, 12, 7, '#6f6150');
+  }
+  if (['listed', 'contract', 'sold'].includes(opts.phase)) {
+    const sx = 330;
+    s += R(sx, 176, 3, 56, '#3d352d') + R(sx, 176, 40, 3, '#3d352d') + R(sx + 6, 180, 30, 20, '#ffffff', ST(1));
+    s += `<text x="${sx + 21}" y="${189}" font-size="5.5" text-anchor="middle" fill="#a33a2c" font-family="sans-serif" font-weight="800">FOR SALE</text>`;
+    s += `<text x="${sx + 21}" y="${196}" font-size="4" text-anchor="middle" fill="#3d352d" font-family="sans-serif">ASHBY REALTY</text>`;
+    if (opts.phase !== 'listed') s += R(sx + 6, 202, 30, 8, opts.phase === 'sold' ? '#a33a2c' : '#2f5d86', ST(0.6)) + `<text x="${sx + 21}" y="${208}" font-size="4.6" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">${opts.phase === 'sold' ? 'SOLD' : 'PENDING'}</text>`;
+  }
+  if (opts.issues?.length) s += opts.issues.map((t, i) => flag(330 - i * 18, 70, t)).join('');
+  if (opts.tappable) {
+    s += `<g class="hot" data-area="roof"><title>Roof</title>${P(lay.roof, 'transparent')}</g>`;
+    s += `<g class="hot" data-area="curb"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
+  }
+  s += '</svg>';
+  return s;
+}
+
+export function roofBox(h) {
+  const pts = layout(h).roof;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs) - 12, w = Math.max(...xs) - x0 + 12;
+  const hgt = w * 0.6, mid = (Math.min(...ys) + Math.max(...ys)) / 2 + 12;
+  const y0 = Math.max(0, Math.min(250 - hgt, mid - hgt / 2));
+  return `${x0} ${f(y0)} ${w} ${f(hgt)}`;
+}
+
+function flag(x, y, text) {
+  return `<g class="flag">${R(x - 7, y - 7, 14, 14, '#c0392b', 'rx="3" stroke="#fff" stroke-width="1.5"')}<text x="${x}" y="${y + 3.5}" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">!</text><title>${text}</title></g>`;
+}
+
+// ================= Inside =================
+const WALL = ['#cfc5a6', '#d8cea3', '#e2c7b1', '#e4dfd5', '#ebe7df', '#cdd6cf'];
+
+function wallDraw(w, hgt, lv, r, room) {
+  let s = R(0, 0, w, hgt, WALL[lv]);
+  if (lv === 2 && room === 'living') { s = R(0, 0, w, hgt, '#9b7653'); for (let x = 4; x < w; x += 7) s += L(x, 0, x, hgt, '#7f5e40', 0.8); }
+  if (lv === 5) {
+    if (room === 'bedroom') s = R(0, 0, w, hgt, '#3d5a63');
+    s += R(0, hgt * 0.58, w, hgt * 0.42, '#f3f1ec');
+    for (let x = 6; x < w - 8; x += 16) s += R(x, hgt * 0.62, 12, hgt * 0.32, 'none', `stroke="#d9d5cc" stroke-width=".8"`);
+  }
+  if (lv >= 4) s += R(0, 0, w, 3, '#f6f4ef') + L(0, 3, w, 3, '#d8d3c8', 0.6);
+  if (lv <= 1) {
+    for (let i = 0; i < 3; i++) s += E(r() * w, r() * hgt * 0.4, 6 + r() * 10, 4 + r() * 8, '#b39b6e', 'opacity=".45"');
+    for (let i = 0; i < (lv === 0 ? 2 : 1); i++) { const x = 6 + r() * (w - 16), y = hgt * 0.3 + r() * hgt * 0.4; s += PATH(`M${f(x)} ${f(y)} l6 -4 l5 5 l-3 6 l-7 -1z`, lv === 0 ? '#5c5144' : '#bdb293'); }
+  }
+  return s;
+}
+
+const FLOOR = ['#c9a46a', '#8a6f55', '#b8a58a', '#d2b088', '#b98b5b', '#a87445'];
+function floorDraw(w, y, fh, lv, r, kind = 'room') {
+  let s = '';
+  if (kind === 'wet' && lv >= 1 && lv <= 2) {
+    s += R(0, y, w, fh, '#cfc8b5');
+    for (let x = 0; x < w; x += 8) for (let yy = y; yy < y + fh; yy += 4) if (((x / 8) + (yy - y) / 4) % 2 < 1) s += R(x, yy, 8, 4, lv === 1 ? '#b6ab8f' : '#bdb5a1');
+    return s;
+  }
+  if (kind === 'wet' && lv >= 4) {
+    s += R(0, y, w, fh, lv === 5 ? '#e9e6e0' : '#d8d4cc');
+    for (let x = 0; x < w; x += 12) s += L(x, y, x, y + fh, '#bfbab0', 0.6);
+    if (lv === 5) for (let i = 0; i < 3; i++) s += L(r() * w, y + 1, r() * w, y + fh, '#b9b4aa', 0.6);
+    return s;
+  }
+  s += R(0, y, w, fh, FLOOR[lv]);
+  if (lv === 0) { for (let x = 0; x < w; x += 28) s += L(x, y, x, y + fh, '#a8874f', 0.8); s += E(w * 0.6, y + fh / 2, 9, fh * 0.3, '#5c4630', 'opacity=".7"'); }
+  if (lv === 1) for (let i = 0; i < 3; i++) s += E(r() * w, y + fh * 0.5, 7, fh * 0.25, '#6d5641', 'opacity=".6"');
+  if (lv === 2) for (let x = 0; x < w; x += 5) s += L(x, y, x + 2, y + fh, '#a8957a', 0.4);
+  if (lv === 3) for (let x = 0; x < w; x += 18) s += L(x, y, x + 3, y + fh, '#b8956c', 0.7);
+  if (lv === 4) for (let x = 0; x < w; x += 24) s += L(x, y, x + 4, y + fh, '#9a7048', 0.8);
+  if (lv === 5) for (let x = -10; x < w; x += 8) s += PATH(`M${x} ${y + fh} l4 ${-fh / 2} l-4 ${-fh / 2} M${x + 4} ${y + fh / 2} l4 ${fh / 2}`, 'none', 'stroke="#8a5c35" stroke-width=".7"');
+  return s;
+}
+
+function baseboard(w, y, lv) { return R(0, y - 3, w, 3, lv >= 3 ? '#f6f4ef' : '#7a5c42'); }
+
+function winDraw(x, y, w, hgt, lv) {
+  let s = R(x - 2, y - 2, w + 4, hgt + 4, lv >= 5 ? '#2b2b2b' : '#f3f1ec', ST(0.7));
+  s += R(x, y, w, hgt, lv <= 0 ? '#c8a96a' : '#bfd8e2');
+  if (lv > 0) s += L(x + w / 2, y, x + w / 2, y + hgt, lv >= 5 ? '#2b2b2b' : '#f3f1ec', 1.2) + P([[x + w * 0.2, y + hgt], [x + w * 0.5, y], [x + w * 0.65, y], [x + w * 0.35, y + hgt]], '#fff', 'opacity=".35"');
+  return s;
+}
+
+function kitchen(w, hgt, lv, paint, r) {
+  const fh = hgt * 0.13, fy = hgt - fh, cy = hgt * 0.6;
+  let s = wallDraw(w, hgt, paint, r, 'kitchen') + floorDraw(w, fy, fh, lv, r, 'wet') + baseboard(w, fy, paint);
+  const cab = ['#6b4a35', '#5a3d2b', '#b88a4f', '#e9e6df', '#f3f1ec', '#253b55'][lv];
+  const counter = ['#b9a27a', '#c2a679', '#d9cba8', '#c79a5e', '#f6f5f1', '#ecebe7'][lv];
+  const appl = ['#cfcac0', '#c9a227', '#e8dcc2', '#f4f4f2', '#bfc4c7', '#c7ccd0'][lv];
+  const wx = w * 0.42, ww = w * 0.2;
+  s += winDraw(wx, hgt * 0.17, ww, hgt * 0.24, lv);
+  if (lv >= 4) { for (let y = cy - hgt * 0.17; y < cy; y += 4) s += L(w * 0.18, y, w * 0.98, y, '#d9d6cf', 0.5); s += R(w * 0.18, cy - hgt * 0.17, w * 0.8, hgt * 0.17, lv === 5 ? '#e7e2d8' : '#f7f6f2', 'opacity=".55"'); }
+  // Fridge
+  const fx = w * 0.03, fw = w * 0.14;
+  if (lv === 0) s += R(fx, hgt * 0.22, fw, fy - hgt * 0.22, 'none', 'stroke="#8f8676" stroke-dasharray="3 2" stroke-width="1"');
+  else { s += R(fx, hgt * 0.22, fw, fy - hgt * 0.22, appl, ST(0.9)); s += L(fx, hgt * 0.42, fx + fw, hgt * 0.42, shade(appl, -0.2), 0.8) + R(fx + fw - 4, hgt * 0.3, 1.5, 8, '#555') + R(fx + fw - 4, hgt * 0.47, 1.5, 12, '#555'); }
+  // Uppers
+  const upper = (x, ww2) => {
+    if (lv === 0) return L(x, hgt * 0.2, x + ww2, hgt * 0.2, '#8f8676', 1, 'stroke-dasharray="3 2"');
+    if (lv === 5) return R(x, hgt * 0.16, ww2, hgt * 0.22, '#f3f1ec', ST(0.8)) + L(x + ww2 / 2, hgt * 0.16, x + ww2 / 2, hgt * 0.38, INK, 0.5);
+    let u = R(x, hgt * 0.16, ww2, hgt * 0.22, lv === 1 ? cab : lv === 4 ? '#f3f1ec' : cab, ST(0.8));
+    for (let i = 0; i < 2; i++) u += R(x + 2 + i * ww2 / 2, hgt * 0.18, ww2 / 2 - 4, hgt * 0.18, 'none', `stroke="${shade(cab, -0.25)}" stroke-width=".6"`);
+    return u;
+  };
+  s += upper(w * 0.2, w * 0.2) + upper(w * 0.65, w * 0.32);
+  if (lv === 5) { s += P([[w * 0.72, hgt * 0.4], [w * 0.92, hgt * 0.4], [w * 0.87, hgt * 0.24], [w * 0.77, hgt * 0.24]], '#e7e4de', ST(0.8)) + R(w * 0.79, 0, w * 0.06, hgt * 0.24, '#e7e4de', ST(0.8)); }
+  // Base run and counter
+  s += R(w * 0.18, cy, w * 0.8, fy - cy, lv === 0 ? '#7e6a52' : cab, ST(0.9));
+  for (let x = w * 0.18; x < w * 0.97; x += w * 0.1) {
+    const missing = (lv === 0) || (lv === 1 && Math.abs(x - w * 0.38) < 2);
+    s += R(x + 2, cy + 5, w * 0.1 - 4, fy - cy - 8, missing ? '#2f2720' : 'none', `stroke="${shade(cab, -0.3)}" stroke-width=".7"`);
+    if (!missing && lv >= 1) s += lv >= 4 ? R(x + w * 0.05 - 3, cy + 7, 6, 1.4, lv === 5 ? '#c8a24a' : '#333') : C(x + w * 0.05, cy + 9, 1, lv === 1 ? '#c9a227' : '#555');
+  }
+  if (lv === 0) s += PATH(`M${w * 0.18} ${cy} l${w * 0.2} 0 l4 4 l6 -3 l${w * 0.15} 0 l0 4 l-${w * 0.39} 0z`, counter, ST(0.8));
+  else s += R(w * 0.17, cy - 3, w * 0.82, 4, counter, ST(0.8));
+  if (lv === 4 || lv === 5) s += L(w * 0.2, cy - 2, w * 0.35, cy - 1, '#c9c6c0', 0.5);
+  // Sink under the window, range at the right
+  if (lv > 0) s += R(wx + ww * 0.25, cy - 5, ww * 0.5, 2, lv >= 4 ? '#9aa0a4' : '#c2c2bd') + PATH(`M${wx + ww / 2} ${cy - 5} l0 -7 l4 0`, 'none', `stroke="${lv >= 4 ? (lv === 5 ? '#c8a24a' : '#2b2b2b') : '#999'}" stroke-width="1.4"`);
+  const rx = w * 0.76, rw = w * 0.15;
+  if (lv > 0) { s += R(rx, cy - 1, rw, fy - cy + 1, appl, ST(0.9)); s += R(rx + 2, cy + 6, rw - 4, (fy - cy) * 0.6, shade(appl, -0.3), ST(0.5)); s += L(rx + 2, cy + 1, rx + rw - 2, cy + 1, '#444', 1); }
+  if (lv === 5) {
+    s += R(w * 0.28, fy - hgt * 0.24, w * 0.34, hgt * 0.24, '#253b55', ST(0.9)) + R(w * 0.27, fy - hgt * 0.26, w * 0.36, 4, '#ecebe7', ST(0.7));
+    for (const x of [w * 0.34, w * 0.56]) s += L(x, 0, x, hgt * 0.32, '#2b2b2b', 0.7) + PATH(`M${x - 5} ${hgt * 0.32} l10 0 l-2 -5 l-6 0z`, '#c8a24a', ST(0.5));
+  }
+  // Light
+  if (lv === 2) s += R(w * 0.4, 1, w * 0.24, 5, '#f4f0e0', ST(0.6));
+  else if (lv === 1 || lv === 0) s += L(w * 0.5, 0, w * 0.5, 10, '#333', 0.7) + C(w * 0.5, 12, 2.5, lv ? '#fff3b0' : '#999');
+  else if (lv >= 3 && lv < 5) s += L(w * 0.52, 0, w * 0.52, hgt * 0.1, '#2b2b2b', 0.7) + PATH(`M${w * 0.52 - 5} ${hgt * 0.1 + 6} l10 0 l-3 -6 l-4 0z`, lv === 4 ? '#2b2b2b' : '#f3f1ec', ST(0.5));
+  if (lv === 0) s += E(w * 0.8, hgt * 0.32, 14, 10, '#a8925f', 'opacity=".5"');
+  return s;
+}
+
+function bath(w, hgt, lv, paint, r) {
+  const fh = hgt * 0.13, fy = hgt - fh;
+  let s = wallDraw(w, hgt, paint, r, 'bath') + floorDraw(w, fy, fh, lv, r, 'wet');
+  if (lv === 1) { s += R(0, hgt * 0.45, w, fy - hgt * 0.45, '#e7a9b0'); for (let x = 0; x < w; x += 6) s += L(x, hgt * 0.45, x, fy, '#d48e97', 0.4); for (let y = hgt * 0.45; y < fy; y += 6) s += L(0, y, w, y, '#d48e97', 0.4); s += R(0, hgt * 0.45 - 2, w, 3, '#2b2b2b'); }
+  if (lv >= 4) { const x0 = 0, x1 = w * 0.42; s += R(x0, hgt * 0.08, x1, fy - hgt * 0.08, '#f4f3ef'); for (let y = hgt * 0.08; y < fy; y += 4) s += L(x0, y, x1, y, '#dcd9d2', 0.4); }
+  // Tub or shower on the left
+  if (lv === 5) {
+    s += PATH(`M${w * 0.06} ${fy - hgt * 0.2} q0 ${hgt * 0.2} ${w * 0.17} ${hgt * 0.2} q${w * 0.17} 0 ${w * 0.17} ${-hgt * 0.2}z`, '#ffffff', ST(0.9));
+    s += PATH(`M${w * 0.42} ${fy} l0 ${-hgt * 0.3} q0 -5 -5 -5`, 'none', 'stroke="#c8a24a" stroke-width="1.6"');
+  } else if (lv === 4) {
+    s += R(w * 0.41, hgt * 0.1, 2, fy - hgt * 0.1, '#2b2b2b') + R(w * 0.02, hgt * 0.1, w * 0.39, fy - hgt * 0.1, '#dfeef3', 'opacity=".35"');
+    s += PATH(`M${w * 0.2} ${hgt * 0.18} l0 -6 l6 0`, 'none', 'stroke="#2b2b2b" stroke-width="1.4"') + R(w * 0.18, hgt * 0.18, 8, 2, '#2b2b2b');
+  } else if (lv > 0) {
+    const tub = ['#ffffff', '#e7a9b0', '#e8dcc2', '#ffffff'][lv];
+    s += R(w * 0.02, fy - hgt * 0.22, w * 0.4, hgt * 0.22, tub, ST(0.9));
+    if (lv === 2 || lv === 3) { s += L(w * 0.02, hgt * 0.12, w * 0.42, hgt * 0.12, '#888', 1); s += PATH(`M${w * 0.04} ${hgt * 0.12} q${w * 0.06} ${hgt * 0.3} 0 ${fy - hgt * 0.36}`, lv === 3 ? '#e8eef0' : '#cdbf9a', 'opacity=".85"'); }
+    if (lv === 1) s += E(w * 0.22, fy - hgt * 0.12, w * 0.1, 3, '#b58a5b', 'opacity=".5"');
+  } else {
+    s += R(w * 0.02, fy - hgt * 0.22, w * 0.4, hgt * 0.22, '#d8d1c1', ST(0.9)) + PATH(`M${w * 0.1} ${fy - hgt * 0.22} l5 8 l-3 6`, 'none', 'stroke="#555" stroke-width=".8"');
+  }
+  // Vanity and mirror on the right
+  const vx = w * 0.56, vw = w * (lv === 5 ? 0.42 : 0.3), vy = hgt * 0.6;
+  const vcol = ['#8d7a5f', '#ffffff', '#b88a4f', '#f3f1ec', '#9b7653', '#f3f1ec'][lv];
+  if (lv === 1) s += R(vx + vw * 0.3, vy, vw * 0.4, fy - vy, '#fff', ST(0.8)) + R(vx, vy - 4, vw, 6, '#fff', ST(0.8));
+  else if (lv === 4) s += R(vx, vy, vw, (fy - vy) * 0.7, vcol, ST(0.8)) + R(vx, vy - 3, vw, 4, '#f4f3ef', ST(0.7));
+  else s += R(vx, vy, vw, fy - vy, vcol, ST(0.8)) + R(vx - 1, vy - 3, vw + 2, 4, lv === 5 ? '#ecebe7' : '#e8e0cf', ST(0.7));
+  const mirrors = lv === 5 ? [vx + vw * 0.25, vx + vw * 0.75] : [vx + vw / 2];
+  for (const mx of mirrors) {
+    if (lv === 0) s += R(mx - 9, hgt * 0.22, 18, 22, '#9fb2b8', ST(0.7)) + PATH(`M${mx - 7} ${hgt * 0.24} l6 8 l-3 9 M${mx} ${hgt * 0.32} l6 -5`, 'none', 'stroke="#fff" stroke-width=".8"');
+    else if (lv >= 4) s += E(mx, hgt * 0.33, 9, 11, '#cfe0e6', `stroke="${lv === 5 ? '#c8a24a' : '#2b2b2b'}" stroke-width="1.4"`);
+    else s += R(mx - 10, hgt * 0.22, 20, 22, lv === 1 ? '#b9c7cc' : '#cfe0e6', ST(0.7));
+    if (lv >= 1 && lv <= 4) s += PATH(`M${mx} ${vy - 3} l0 -5 l3 0`, 'none', `stroke="${lv === 4 ? '#2b2b2b' : '#999'}" stroke-width="1.2"`);
+    if (lv === 5) s += PATH(`M${mx} ${vy - 3} l0 -5 l3 0`, 'none', 'stroke="#c8a24a" stroke-width="1.2"');
+  }
+  if (lv === 2) for (let i = 0; i < 4; i++) s += C(vx + vw * 0.2 + i * vw * 0.2, hgt * 0.18, 2, '#fff8d0', ST(0.4));
+  if (lv === 1) s += R(vx + vw * 0.75, hgt * 0.25, 4, 3, '#a0522d', 'opacity=".7"');
+  // Toilet between them
+  const tx = w * 0.47;
+  if (lv === 0) s += E(tx, fy - 1, 5, 1.6, '#3a3530');
+  else s += R(tx - 4, fy - hgt * 0.22, 8, hgt * 0.08, '#fdfdfb', ST(0.7)) + PATH(`M${tx - 6} ${fy - hgt * 0.12} l12 0 l-2 ${hgt * 0.12} l-8 0z`, '#fdfdfb', ST(0.7));
+  if (lv === 0) for (let i = 0; i < 7; i++) s += E(w * 0.05 + r() * w * 0.12, hgt * 0.1 + r() * hgt * 0.2, 2 + r() * 3, 1.5 + r() * 2, '#2f3a2c', 'opacity=".6"');
+  if (lv === 5) s += C(w * 0.5, 6, 4, '#c8a24a', 'opacity=".9"') + L(w * 0.5, 0, w * 0.5, 3, '#c8a24a', 0.8);
+  return s;
+}
+
+function sofa(x, y, w, kind) {
+  if (kind === 'old') return R(x, y - 16, w, 16, '#8b6b4a', ST(0.8)) + R(x - 3, y - 22, w + 6, 8, '#7a5c3e', ST(0.8)) + R(x - 4, y - 14, 6, 14, '#7a5c3e', ST(0.6)) + R(x + w - 2, y - 14, 6, 14, '#7a5c3e', ST(0.6)) + L(x + w / 3, y - 16, x + w / 3, y, '#6a4f36', 0.8) + L(x + 2 * w / 3, y - 16, x + 2 * w / 3, y, '#6a4f36', 0.8);
+  return R(x - 6, y + 1, w + 12, 3, '#d9c9a8', 'rx="1"') + R(x, y - 13, w, 11, '#8fa3a8', ST(0.8)) + R(x, y - 22, w, 10, '#9eb1b5', ST(0.8)) + R(x + 3, y - 2, 2, 3, '#2b2b2b') + R(x + w - 5, y - 2, 2, 3, '#2b2b2b') + R(x + w * 0.15, y - 20, 9, 7, '#e3b25a', 'rx="2"');
+}
+
+function living(w, hgt, floors, paint, r, furnish) {
+  const fh = hgt * 0.13, fy = hgt - fh;
+  let s = wallDraw(w, hgt, paint, r, 'living') + floorDraw(w, fy, fh, floors, r) + baseboard(w, fy, paint);
+  s += winDraw(w * 0.55, hgt * 0.2, w * 0.3, hgt * 0.32, paint);
+  if (furnish === 'old') { s += sofa(w * 0.12, fy, w * 0.36, 'old'); s += R(w * 0.66, fy - 12, 14, 12, '#c2a77d', ST(0.6)) + R(w * 0.7, fy - 22, 12, 10, '#b89a6c', ST(0.6)); }
+  if (furnish === 'staged') {
+    s += R(w * 0.1, fy - 1, w * 0.6, 2, '#c9b89a');
+    s += sofa(w * 0.14, fy, w * 0.4, 'new');
+    s += R(w * 0.18, hgt * 0.2, w * 0.2, hgt * 0.18, '#f2ede2', ST(0.7)) + PATH(`M${w * 0.19} ${hgt * 0.36} l${w * 0.06} ${-hgt * 0.08} l${w * 0.05} ${hgt * 0.05} l${w * 0.07} ${-hgt * 0.1} l0 ${hgt * 0.13}z`, '#7aa2a6');
+    s += R(w * 0.8, fy - 10, 8, 10, '#c9b08a', ST(0.6)) + E(w * 0.8 + 4, fy - 16, 9, 9, '#5e8f57');
+  }
+  return s;
+}
+
+function bedroom(w, hgt, floors, paint, r, furnish) {
+  const fh = hgt * 0.13, fy = hgt - fh;
+  let s = wallDraw(w, hgt, paint, r, 'bedroom') + floorDraw(w, fy, fh, floors, r) + baseboard(w, fy, paint);
+  s += winDraw(w * 0.12, hgt * 0.2, w * 0.24, hgt * 0.3, paint);
+  if (furnish === 'old') s += R(w * 0.45, fy - 14, w * 0.45, 10, '#d9d2c0', ST(0.7)) + R(w * 0.45, fy - 4, 3, 4, '#555') + R(w * 0.9 - 3, fy - 4, 3, 4, '#555') + PATH(`M${w * 0.45} ${fy - 14} q${w * 0.22} 6 ${w * 0.45} 0`, '#c4b8a0');
+  if (furnish === 'staged') {
+    s += R(w * 0.44, fy - 30, 4, 30, '#8a6d4f') + R(w * 0.44, fy - 30, w * 0.04, 22, '#8a6d4f', ST(0.6));
+    s += R(w * 0.44, fy - 14, w * 0.48, 12, '#f4f1ea', ST(0.7)) + R(w * 0.7, fy - 14, w * 0.22, 12, '#c9a46a', ST(0.5)) + R(w * 0.47, fy - 20, w * 0.1, 6, '#ffffff', ST(0.5) + ' rx="2"');
+    s += R(w * 0.32, fy - 12, 10, 12, '#b48d63', ST(0.5)) + PATH(`M${w * 0.32 - 1} ${fy - 20} l12 0 l-3 -7 l-6 0z`, '#efe3c6', ST(0.5));
+  }
+  return s;
+}
+
+const BLOCK = ['#a9a397', '#b1ab9f', '#b8b2a6', '#c4bfb4', '#bfc3c4', '#c9ccce'];
+function basement(w, hgt, lv, r, issues = []) {
+  const found = lv.foundation, hv = lv.hvac, el = lv.electric, pl = lv.plumbing;
+  let s = R(0, 0, w, hgt, BLOCK[found]);
+  for (let y = 0; y < hgt; y += 9) for (let x = (y / 9) % 2 ? 0 : 9; x < w; x += 18) s += R(x, y, 18, 9, 'none', `stroke="${shade(BLOCK[found], -0.12)}" stroke-width=".5"`);
+  const fy = hgt * 0.86;
+  s += R(0, fy, w, hgt - fy, found >= 5 ? '#8e9aa3' : '#a39e94');
+  if (found >= 5) s += R(0, fy, w, 2, '#b6c1c8') + E(w * 0.3, fy + 4, w * 0.15, 1.2, '#c9d3d9', 'opacity=".7"');
+  if (found <= 2) for (let i = 0; i < 4; i++) s += E(r() * w, hgt * (0.2 + r() * 0.5), 8, 14, '#8c8574', 'opacity=".25"');
+  if (found <= 1) {
+    s += PATH(`M${w * 0.62} 4 l6 9 l-4 6 l8 10 l-3 8 l7 12`, 'none', 'stroke="#3b342c" stroke-width="1.6"');
+    for (let i = 0; i < 5; i++) s += L(w * 0.05 + r() * w * 0.9, hgt * 0.5, w * 0.05 + r() * w * 0.9, hgt * 0.75, '#efede4', 2, 'opacity=".55"');
+  }
+  if (found === 0) s += E(w * 0.55, fy + 4, w * 0.2, 3, '#6d9fc4', 'opacity=".8"') + PATH(`M${w * 0.85} 0 q-12 ${hgt * 0.45} 0 ${fy}`, 'none', 'stroke="#3b342c" stroke-width="1.2" stroke-dasharray="4 2"');
+  if (found >= 4) s += R(w * 0.92, fy - 6, 14, 8, '#7a838a', ST(0.6)) + R(w * 0.92 + 4, fy - 20, 3, 14, '#e8e8e4', ST(0.4));
+  if (found === 3) for (let i = 0; i < 3; i++) s += L(w * (0.2 + i * 0.25), 10, w * (0.22 + i * 0.25), 30, '#d9d5cb', 2);
+  // Joists along the top and the supply pipes under them
+  s += R(0, 0, w, 6, '#9b7b55');
+  for (let x = 4; x < w; x += 14) s += R(x, 0, 5, 9, '#8a6b48');
+  const pipeA = pl >= 4 ? '#d24a3f' : pl === 3 ? '#c27c4a' : '#8d8478', pipeB = pl >= 4 ? '#3f7fd2' : pipeA;
+  s += L(0, 13, w * 0.55, 13, pipeA, 2.4) + L(0, 17, w * 0.55, 17, pipeB, 2.4);
+  if (pl <= 1) for (let i = 0; i < 5; i++) s += C(w * (0.05 + i * 0.1), 15, 1.6, '#a0522d');
+  // Furnace
+  const hx = w * 0.06, hw = w * 0.15;
+  if (hv === 1) {
+    s += E(hx + hw / 2, fy - hgt * 0.25, hw * 0.6, hgt * 0.26, '#8e8a80', ST(1));
+    for (const a of [-1, -0.4, 0.4, 1]) s += L(hx + hw / 2, fy - hgt * 0.45, hx + hw / 2 + a * hw * 0.9, 8, '#9c978c', 6, 'stroke-linecap="round"');
+  } else {
+    const col = ['#8a6a4a', '#8e8a80', '#d9cfb8', '#d9cfb8', '#f2f1ee', '#e9eaec'][hv];
+    s += R(hx, fy - hgt * 0.5, hw, hgt * 0.5, col, ST(1)) + R(hx + hw * 0.15, fy - hgt * 0.42, hw * 0.7, hgt * 0.12, shade(col, -0.15), ST(0.5));
+    s += R(hx + hw * 0.25, 6, hw * 0.5, fy - hgt * 0.5 - 6, '#b9b6ae', ST(0.7));
+    if (hv >= 4) s += L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#ffffff', 3) + L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#c9c6be', 0.5);
+    if (hv === 0) s += L(hx + 3, fy - hgt * 0.46, hx + hw - 3, fy - 4, '#c0392b', 2) + L(hx + hw - 3, fy - hgt * 0.46, hx + 3, fy - 4, '#c0392b', 2) + R(hx + hw * 0.3, fy - hgt * 0.3, hw * 0.4, 7, '#c0392b');
+    if (hv === 3) s += R(hx + hw * 0.6, fy - hgt * 0.28, 6, 8, '#2e8b57');
+    if (hv === 5) s += R(hx + hw + 6, hgt * 0.32, 9, 12, '#2b2b2b', 'rx="2"') + R(hx + hw + 7.5, hgt * 0.34, 6, 5, '#7fd1b9');
+  }
+  // Water heater
+  const wx = w * 0.3, ww = w * 0.1;
+  if (pl === 5) s += R(wx, hgt * 0.25, ww * 1.1, hgt * 0.24, '#f2f1ee', ST(0.9)) + R(wx + 2, hgt * 0.29, ww * 0.4, 4, '#7fd1b9') + R(wx + ww * 1.3, hgt * 0.3, ww * 0.35, hgt * 0.2, '#cfd6da', ST(0.6));
+  else {
+    const col = ['#8f8269', '#9a8f7a', '#cfc7b6', '#cfc7b6', '#f2f1ee'][pl];
+    s += R(wx, fy - hgt * 0.46, ww, hgt * 0.46, col, ST(0.9) + ' rx="3"') + L(wx + ww / 2, fy - hgt * 0.46, wx + ww / 2, 17, pipeA, 2);
+    if (pl <= 1) s += PATH(`M${wx + ww} ${fy - hgt * 0.2} q4 6 2 ${hgt * 0.2}`, 'none', 'stroke="#6d9fc4" stroke-width="1.4"') + E(wx + ww + 4, fy + 3, 8, 2, '#6d9fc4');
+    if (pl === 0) s += PATH(`M${w * 0.45} 15 l6 6 M${w * 0.45} 15 l8 1 M${w * 0.45} 15 l4 8`, 'none', 'stroke="#6d9fc4" stroke-width="1.6"') + E(w * 0.47, fy + 3, w * 0.08, 2.4, '#6d9fc4');
+    if (pl === 3) s += C(wx + ww / 2 - 4, 22, 2.2, '#c0392b') + C(wx + ww / 2 + 4, 22, 2.2, '#2f5d86');
+  }
+  // Electrical panel
+  const ex = w * 0.5, ew = w * (el >= 4 ? 0.09 : 0.07);
+  const ecol = el <= 1 ? '#7b7569' : '#9aa0a4';
+  s += R(ex, hgt * 0.24, ew, hgt * (el >= 4 ? 0.3 : 0.22), ecol, ST(0.9));
+  if (el <= 1) for (let i = 0; i < 4; i++) s += C(ex + ew * (i % 2 ? 0.68 : 0.32), hgt * 0.29 + Math.floor(i / 2) * 8, 2.4, '#c9a227', ST(0.4));
+  else for (let i = 0; i < (el >= 4 ? 6 : 4); i++) s += R(ex + 3, hgt * 0.27 + i * 4, ew - 6, 2, '#2b2b2b');
+  if (el === 3) s += R(ex + ew + 2, hgt * 0.26, 6, 8, '#fffbe6', ST(0.3));
+  if (el === 0) s += E(ex + ew / 2, hgt * 0.2, 9, 5, '#2b2520', 'opacity=".55"') + PATH(`M${ex + 4} ${hgt * 0.46} q4 12 -4 20 M${ex + ew - 4} ${hgt * 0.46} q6 8 2 16`, 'none', 'stroke="#2b2b2b" stroke-width="1"');
+  if (el >= 4) s += L(ex + ew / 2, hgt * 0.24, ex + ew / 2, 6, '#9aa0a4', 3);
+  if (el === 5) s += R(ex + ew + 8, hgt * 0.34, w * 0.05, hgt * 0.16, '#2b2b2b', 'rx="3"') + C(ex + ew + 8 + w * 0.025, hgt * 0.4, 2.5, '#7fd1b9');
+  // Stairs
+  const sx = w * 0.7;
+  for (let i = 0; i < 6; i++) s += R(sx + i * w * 0.03, fy - (i + 1) * hgt * 0.12, w * 0.06, 3, '#9b7b55', ST(0.5));
+  s += L(sx, fy, sx + w * 0.2, 6, '#7a5f40', 2);
+  void issues;
+  return s;
+}
+
+function atticDraw(pts, lv, roofColor) {
+  // Roof cut in section: the shingles on top, rafters and insulation under them.
+  const [[x0, y0], [xa, ya], [x1, y1]] = pts;
+  let s = P([[x0 - 6, y0 + 3], [xa, ya - 6], [x1 + 6, y1 + 3], [x1, y1], [xa, ya + 5], [x0, y0]], lv >= 5 ? '#4b5259' : lv <= 1 ? shade(roofColor, 0.12) : roofColor, ST(1));
+  s += P([[x0 + 6, y0], [xa, ya + 8], [x1 - 6, y1]], '#e3d4b8');
+  for (let i = 1; i < 6; i++) { const t = i / 6; s += L(xa, ya + 8, x0 + 6 + (x1 - x0 - 12) * t, y0, '#c9b28a', 1.2); }
+  s += PATH(`M${x0 + 10} ${y0} ` + Array.from({ length: 24 }, (_, i) => `q${(x1 - x0 - 20) / 48} -5 ${(x1 - x0 - 20) / 24} 0`).join(' '), lv <= 1 ? '#c9a3a3' : '#e9b3b3', 'opacity=".9"');
+  if (lv === 0) s += P([[xa - 70, ya + 20], [xa - 20, ya + 4], [xa - 12, ya + 10], [xa - 64, ya + 28]], '#2d6fb0', ST(0.8));
+  if (lv <= 1) for (let i = 0; i < 3; i++) s += PATH(`M${xa + 30 + i * 30} ${ya + 24 + i * 8} l-3 ${12 + i * 3}`, 'none', 'stroke="#fff7c2" stroke-width="2.4" opacity=".7"');
+  if (lv <= 1) s += E(xa + 50, y0 - 3, 10, 2, '#6d9fc4', 'opacity=".6"');
+  return s;
+}
+
+// Where each room sits in the cutaway, by style.
+function rooms(h) {
+  if (h.stories >= 2) return {
+    roof: [[16, 64], [200, 18], [384, 64]], floors: [[24, 66, 176, 68, 'bedroom'], [202, 66, 174, 68, 'bath'], [24, 138, 176, 68, 'living'], [202, 138, 174, 68, 'kitchen']],
+    base: [24, 214, 352, 72], ground: 208,
+  };
+  const apex = h.style === 'cape' ? 22 : h.style === 'bungalow' ? 36 : 50;
+  return {
+    roof: [[14, 98], [200, apex], [386, 98]], floors: [[22, 100, 98, 104, 'living'], [122, 100, 104, 104, 'kitchen'], [228, 100, 70, 104, 'bath'], [300, 100, 78, 104, 'bedroom']],
+    base: [22, 214, 356, 72], ground: 208,
+  };
+}
+
+const ROOM_AREA = { living: 'floors', kitchen: 'kitchen', bath: 'baths', bedroom: 'paint' };
+export const ROOM_LABEL = { living: 'Living room', kitchen: 'Kitchen', bath: 'Bathroom', bedroom: 'Bedroom' };
+
+function roomArt(kind, w, hgt, lv, r, furnish) {
+  if (kind === 'kitchen') return kitchen(w, hgt, lv.kitchen, lv.paint, r);
+  if (kind === 'bath') return bath(w, hgt, lv.baths, lv.paint, r);
+  if (kind === 'living') return living(w, hgt, lv.floors, lv.paint, r, furnish);
+  return bedroom(w, hgt, lv.floors, lv.paint, r, furnish);
+}
+
+// opts: furnish ('old' | 'empty' | 'staged'), tappable, progress ({ area: 0..1 }), issues ([{ area, name }]), selected.
+export function cutaway(h, lv, opts = {}) {
+  const lay = rooms(h), r = rnd(h.id * 31 + 7);
+  let s = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || 'Inside the house, with the front wall taken off'}">`;
+  s += R(0, 0, 400, 300, '#dfe9ec');
+  s += R(0, lay.ground, 400, 92, '#8b6a4a');
+  for (let i = 0; i < 70; i++) s += C(r() * 400, lay.ground + 4 + r() * 88, 0.6 + r() * 1.2, '#a5835f');
+  s += R(0, lay.ground - 4, 400, 5, GRASS[lv.curb]);
+  // The shell
+  const [, , , base] = lay.roof;
+  void base;
+  const [bx, by, bw, bh] = lay.base;
+  s += R(bx - 6, lay.floors[0][1] - 2, bw + 12, lay.ground - lay.floors[0][1] + 2, '#f1ece2', ST(1.2));
+  s += atticDraw(lay.roof, lv.roof, h.colors.roof);
+  for (const [x, y, w, hgt, kind] of lay.floors) {
+    s += `<svg x="${x}" y="${y}" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" overflow="hidden">${roomArt(kind, w, hgt, lv, r, opts.furnish)}</svg>`;
+    s += R(x, y, w, hgt, 'none', ST(1.2));
+  }
+  s += R(bx - 6, by - 6, bw + 12, bh + 10, '#8f8a80', ST(1.2));
+  s += `<svg x="${bx}" y="${by}" width="${bw}" height="${bh}" viewBox="0 0 ${bw} ${bh}" overflow="hidden">${basement(bw, bh, lv, r)}</svg>`;
+  s += R(bx, by, bw, bh, 'none', ST(1));
+  // Work in progress, issues, and the places you can tap.
+  const regions = [...lay.floors.map(([x, y, w, hgt, kind]) => ({ area: ROOM_AREA[kind], x, y, w, h: hgt, label: ROOM_LABEL[kind] })),
+    { area: 'roof', x: 30, y: lay.roof[1][1], w: 340, h: lay.roof[0][1] - lay.roof[1][1], label: 'Roof' },
+    { area: 'hvac', x: bx, y: by, w: bw * 0.24, h: bh, label: 'Heating & cooling' },
+    { area: 'plumbing', x: bx + bw * 0.24, y: by, w: bw * 0.2, h: bh, label: 'Plumbing' },
+    { area: 'electric', x: bx + bw * 0.44, y: by, w: bw * 0.18, h: bh, label: 'Electrical' },
+    { area: 'foundation', x: bx + bw * 0.62, y: by, w: bw * 0.38, h: bh, label: 'Foundation' }];
+  if (opts.progress) {
+    for (const g of regions) {
+      const p = opts.progress[g.area];
+      if (p == null) continue;
+      if (p < 1) {
+        const hid = id('hatch');
+        s += `<defs><pattern id="${hid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#f2c230" opacity=".28"/></pattern></defs>`;
+        if (g.area !== 'roof') s += R(g.x, g.y, g.w, g.h, `url(#${hid})`);
+        const bwid = Math.min(g.w - 10, 60);
+        const yy = g.area === 'roof' ? g.y + g.h - 16 : g.y + g.h - 10;
+        s += R(g.x + (g.w - bwid) / 2, yy, bwid, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(g.x + (g.w - bwid) / 2 + 1, yy + 1, Math.max(0, (bwid - 2) * p), 3, '#f2c230', 'rx="1.5"');
+      } else {
+        const cx = g.x + g.w - 10, cy = g.area === 'roof' ? g.y + g.h - 12 : g.y + 10;
+        s += C(cx, cy, 6, '#2e7d4f', 'stroke="#fff" stroke-width="1.2"') + PATH(`M${cx - 3} ${cy} l2 2.4 l4 -4.6`, 'none', 'stroke="#fff" stroke-width="1.6" stroke-linecap="round"');
+      }
+    }
+  }
+  if (opts.issues?.length) {
+    const seen = {};
+    for (const is of opts.issues) {
+      const g = regions.find(x => x.area === is.area) || regions[0];
+      const n = seen[g.area] = (seen[g.area] || 0) + 1;
+      s += flag(g.x + 10 + (n - 1) * 16, g.area === 'roof' ? g.y + g.h - 12 : g.y + 10, is.name);
+    }
+  }
+  if (opts.tappable) {
+    for (const g of regions) {
+      const sel = opts.selected === g.area ? ' sel' : '';
+      s += `<g class="hot${sel}" data-area="${g.area}" tabindex="0" role="button" aria-label="${g.label}"><title>${g.label}</title>`;
+      s += g.area === 'roof' ? P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
+      s += '</g>';
+    }
+  }
+  s += '</svg>';
+  return s;
+}
+
+// One area, up close. Systems show the whole basement with that piece in a spotlight.
+const SPOT = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [190, 32, 96, 100] };
+export function detail(h, lv, area, opts = {}) {
+  const r = rnd(h.id * 31 + 7);
+  if (area === 'curb') return exterior(h, lv, { ...opts, tappable: false });
+  if (area === 'roof') return exterior(h, lv, { ...opts, tappable: false, viewBox: roofBox(h) });
+  const kind = { kitchen: 'kitchen', baths: 'bath', floors: 'living', paint: 'bedroom' }[area];
+  if (kind) {
+    const w = 360, hgt = 220;
+    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}">${roomArt(kind, w, hgt, lv, r, opts.furnish)}${flags(opts.issues)}</svg>`;
+  }
+  const w = 400, hgt = 200;
+  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || area}">${basement(w, hgt, lv, r)}`;
+  if (SPOT[area]) {
+    const [x, y, sw, sh] = SPOT[area], m = id('spot');
+    s += `<mask id="${m}"><rect width="${w}" height="${hgt}" fill="#fff"/><rect x="${x}" y="${y}" width="${sw}" height="${sh}" rx="8" fill="#000"/></mask>`;
+    s += R(0, 0, w, hgt, '#1d1a16', `opacity=".5" mask="url(#${m})"`) + R(x, y, sw, sh, 'none', 'rx="8" stroke="#f2c230" stroke-width="2.5"');
+  }
+  return s + flags(opts.issues) + '</svg>';
+}
+function flags(list) {
+  return (list || []).map((t, i) => flag(14 + i * 18, 14, t.name)).join('');
+}
+
+export function issueList(d, areaFilter) {
+  return Object.entries(d.issues || {}).filter(([, s]) => ['known', 'found', 'patched'].includes(s.state) && s.decided !== false)
+    .map(([iid, s]) => ({ iid, area: ISSUES[iid].area, name: ISSUES[iid].name + (s.state === 'patched' ? ' (patched)' : '') }))
+    .filter(x => !areaFilter || x.area === areaFilter);
+}

@@ -1,0 +1,284 @@
+// The controller: the saved run, what's on screen, and what every button does.
+import * as S from './sim.js';
+import * as V from './views.js';
+import { guardEdges } from './edge-guard.js';
+import { AREA_IDS } from './data.js';
+
+const KEY = 'as-is.v1', RUNS = 'as-is.runs';
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
+};
+
+let G = store.get(KEY);
+if (G && G.v !== 1) G = null;
+const ui = {
+  screen: G && !G.over ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
+  hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, priceOpen: false,
+};
+if (ui.screen === 'home') ui.screen = G.deal ? 'deal' : 'town';
+
+const top = document.getElementById('top'), main = document.getElementById('main'), layer = document.getElementById('layer');
+const guard = guardEdges({ surfaces: [] });
+const watched = new WeakSet();
+
+// ---------- Drawing ----------
+const last = new Map();
+function patch(sections) {
+  const keys = sections.map(s => s[0]).join('|');
+  if (main.dataset.keys !== keys) {
+    main.dataset.keys = keys;
+    main.innerHTML = sections.map(([k]) => `<section data-k="${k}"></section>`).join('');
+    last.clear();
+  }
+  for (const [k, html] of sections) {
+    if (last.get(k) === html) continue;
+    last.set(k, html);
+    main.querySelector(`section[data-k="${k}"]`).innerHTML = html;
+  }
+}
+
+function screen() {
+  switch (ui.screen) {
+    case 'title': return V.title(G, ui, store.get(RUNS) || []);
+    case 'help': return V.help();
+    case 'town': return V.town(G, ui);
+    case 'listing': return V.listing(G, ui);
+    case 'plan': return V.plan(G, ui);
+    case 'deal': return V.deal(G, ui);
+    case 'record': return V.record(G);
+    case 'ledger': return V.ledger(G, ui, G.flips[ui.flip], false);
+    default: return V.town(G, ui);
+  }
+}
+
+let lastLayer = '', lastTop = '';
+function render() {
+  if (G && ui.screen !== 'title' && ui.screen !== 'help') {
+    if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
+    if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
+  }
+  document.body.classList.toggle('show-foot', ['title', 'help'].includes(ui.screen));
+  const t = V.header(G, ui);
+  if (t !== lastTop) { top.innerHTML = t; lastTop = t; }
+  top.hidden = !t;
+  patch(screen());
+  let l = '';
+  if (G && !['title', 'help'].includes(ui.screen)) {
+    if ((G.over || (G.won && !G.wonSeen)) && !G.deal) l = V.endCard(G);
+    else if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) l = V.decision(G, ui);
+    else if (ui.offer) l = V.offerSheet(G, ui);
+    else if (ui.area) l = V.areaSheet(G, ui);
+  }
+  if (l !== lastLayer) {
+    const opening = !lastLayer && l;
+    layer.innerHTML = l ? `<div class="scrim" data-act="${G?.deal?.pending || G?.over || (G?.won && !G.wonSeen) ? '' : 'close'}"></div>${l}` : '';
+    layer.hidden = !l;
+    document.body.classList.toggle('locked', !!l);
+    lastLayer = l;
+    if (opening) layer.querySelector('.sheet')?.focus?.();
+  }
+  for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
+}
+
+function save() { if (G) store.set(KEY, G); }
+function commit() { save(); render(); }
+
+// ---------- Moving between screens ----------
+function go(to) {
+  stop();
+  ui.area = null; ui.offer = null; ui.preview = null; ui.pick = null;
+  if (to === 'town') { ui.listing = null; ui.screen = 'town'; }
+  else if (to === 'deal') { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; ui.view = 'after'; }
+  else ui.screen = to;
+  render();
+  window.scrollTo(0, 0);
+}
+
+// ---------- Time ----------
+let timer = 0;
+function stop() { if (timer) { clearInterval(timer); timer = 0; } if (ui.running) { ui.running = false; render(); } }
+function run() {
+  if (!S.canTick(G)) return;
+  ui.running = true;
+  const phase = G.deal.phase;
+  const tickOnce = () => {
+    if (!G.deal || !S.canTick(G) || G.deal.phase !== phase) { stop(); commit(); return; }
+    S.tick(G);
+    const d = G.deal;
+    if (!d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
+    commit();
+  };
+  tickOnce();
+  if (ui.running) timer = setInterval(tickOnce, matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
+}
+
+// ---------- Runs ----------
+function newRun() {
+  if (G && !G.over && !G.won && G.flips.length + (G.deal ? 1 : 0) > 0) recordRun('quit');
+  G = S.newGame();
+  Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
+  commit();
+  window.scrollTo(0, 0);
+}
+function recordRun(result) {
+  const runs = store.get(RUNS) || [];
+  if (runs.some(r => r.seed === G.seed && r.result === result)) return;
+  runs.unshift({ seed: G.seed, result, weeks: result === 'won' ? G.won.week : G.week, flips: G.flips.length, cash: Math.round(G.cash), at: Date.now() });
+  store.set(RUNS, runs.slice(0, 20));
+}
+
+// ---------- Actions ----------
+const num = s => Number(String(s).replace(/[^0-9.-]/g, '')) || 0;
+const actions = {
+  title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
+  continue: () => go(G.deal ? 'deal' : 'town'),
+  new: () => { if (G && !G.over && (G.flips.length || G.deal) && !confirm('Start over? This run ends here.')) return; newRun(); },
+  'new-now': () => { if (G?.won) recordRun('won'); newRun(); },
+  'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
+  back: () => go(G ? (ui.prev && ui.prev !== 'help' && ui.prev !== 'title' ? ui.prev : 'title') : 'title'),
+  go: el => { if (el.dataset.to === 'help') ui.prev = ui.screen; go(el.dataset.to); },
+  hood: el => { ui.hood = ui.hood === el.dataset.id ? null : el.dataset.id; render(); },
+  listing: el => { stop(); ui.listing = +el.dataset.id; ui.screen = 'listing'; ui.pick = null; ui.area = null; render(); window.scrollTo(0, 0); },
+  tab: el => { ui.tab = el.dataset.tab; render(); },
+  view: el => { ui.view = el.dataset.v; render(); },
+  area: el => {
+    const a = el.dataset.area;
+    if (ui.screen === 'listing') { ui.pick = ui.pick === a ? null : a; if (el.closest('.cond')) ui.area = a; render(); return; }
+    if (ui.screen === 'deal' && G.deal && !['plan'].includes(G.deal.phase)) { ui.area = a; render(); return; }
+    ui.area = a; ui.preview = null; render();
+  },
+  tier: el => {
+    const t = V.planTarget(G, ui);
+    if (!t) return;
+    S.setTier(G, { plan: t.plan, levels: t.levels, house: t.house }, el.dataset.area, +el.dataset.t);
+    ui.preview = null;
+    commit();
+  },
+  crew: el => { const t = V.planTarget(G, ui); if (!t) return; t.obj.contractor = el.dataset.c; commit(); },
+  close: () => { ui.area = null; ui.offer = null; ui.preview = null; render(); },
+  plan: () => { ui.screen = 'plan'; ui.view = 'after'; render(); window.scrollTo(0, 0); },
+  offer: () => {
+    const l = G.listings.find(x => x.id === ui.listing);
+    if (!l || G.deal) return;
+    ui.area = null;
+    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null };
+    render();
+  },
+  amt: el => { ui.offer.amount = Math.max(1000, ui.offer.amount + num(el.dataset.d)); render(); },
+  'amt-set': el => { ui.offer.amount = num(el.dataset.v); render(); },
+  fin: el => { ui.offer.financing = el.dataset.f; render(); },
+  insp: el => { ui.offer.inspection = el.dataset.i; render(); },
+  'offer-again': () => { ui.offer.result = null; render(); },
+  'send-offer': () => {
+    const o = ui.offer;
+    const r = S.makeOffer(G, ui.listing, o.amount, o.financing, o.inspection);
+    afterOffer(r);
+  },
+  'take-counter': () => afterOffer(S.takeCounter(G, ui.listing)),
+  'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
+  'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
+  start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
+  step: () => { stop(); if (S.canTick(G)) { S.tick(G); commit(); } },
+  run: () => run(),
+  pause: () => stop(),
+  resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },
+  lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.priceOpen = true; render(); },
+  'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.priceOpen = true; render(); },
+  'price-open': () => { ui.priceOpen = !ui.priceOpen; },
+  list: () => { const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; commit(); },
+  reprice: () => { if (ui.listPrice) S.listHouse(G, ui.listPrice); ui.listPrice = null; ui.priceOpen = false; commit(); },
+  rent: () => { if (!confirm('Rent it out for a year, then sell it?')) return; S.rentOut(G); ui.tab = 'outside'; commit(); },
+  asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
+  finish: () => {
+    S.finishDeal(G);
+    if (G.over) recordRun('broke');
+    ui.tab = 'inside'; ui.screen = 'town'; ui.listing = null;
+    commit(); window.scrollTo(0, 0);
+  },
+  wait: () => { if (G.deal) return; S.waitMonth(G); toast(`${V.when(G.week)}. ${G.market.news || 'The listings turned over.'}`); commit(); },
+  flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
+};
+
+function afterOffer(r) {
+  ui.offer.result = r;
+  if (r.status === 'accepted') {
+    ui.offer = null; ui.listing = null; ui.screen = 'deal'; ui.view = 'after'; ui.tab = 'inside';
+    toast(r.text);
+    commit(); window.scrollTo(0, 0);
+    return;
+  }
+  if (r.status === 'lost') ui.listing = ui.listing; // the sheet says so; the listing is gone
+  commit();
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const a = actions[el.dataset.act];
+  if (!a) return;
+  if (el.tagName === 'SUMMARY') { a(el); return; }
+  e.preventDefault();
+  a(el);
+  if (ui.screen === 'deal' && G?.over && !G.deal) recordRun('broke');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && (ui.area || ui.offer)) { actions.close(); return; }
+  const hot = e.target.closest?.('g.hot');
+  if (hot && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); actions.area(hot); }
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.input;
+  if (k === 'amount') { ui.offer.amount = Math.max(1000, Math.round(num(e.target.value) / 100) * 100); render(); }
+  if (k === 'listPrice') { ui.listPrice = Math.max(10000, Math.round(num(e.target.value) / 100) * 100); ui.priceOpen = true; render(); }
+  if (k === 'stage') { ui.stage = e.target.checked; render(); }
+});
+
+// ---------- The before/after slider ----------
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const ba = e.target.closest('[data-ba]');
+  if (!ba) return;
+  drag = { ba, id: e.pointerId };
+  ba.setPointerCapture?.(e.pointerId);
+  slide(e);
+});
+document.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.id) slide(e); });
+const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+document.addEventListener('pointerup', end);
+document.addEventListener('pointercancel', end);
+function slide(e) {
+  const r = drag.ba.getBoundingClientRect();
+  const p = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+  setSlide(drag.ba, p);
+}
+function setSlide(ba, p) {
+  ba.style.setProperty('--p', `${p.toFixed(1)}%`);
+  ba.querySelector('.ba-knob')?.setAttribute('aria-valuenow', Math.round(p));
+}
+document.addEventListener('keydown', e => {
+  const k = e.target.closest?.('.ba-knob');
+  if (!k || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const ba = k.closest('[data-ba]');
+  const p = parseFloat(getComputedStyle(ba).getPropertyValue('--p')) || 50;
+  setSlide(ba, Math.max(0, Math.min(100, p + (e.key === 'ArrowLeft' ? -5 : 5))));
+});
+
+// ---------- Toasts ----------
+let toastTimer = 0;
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3800);
+}
+
+// ---------- Start ----------
+document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+render();
+if (!document.documentElement.hasAttribute('data-single') && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+// For tests and screenshots.
+window.__asis = { get G() { return G; }, set G(v) { G = v; render(); }, ui, render, S, AREA_IDS, commit };

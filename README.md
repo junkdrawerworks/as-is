@@ -1,0 +1,56 @@
+# As-Is
+
+**Play it: [as-is.junkdrawer.works](https://as-is.junkdrawer.works/)**
+
+**A house-flipping game where some flips lose money.** You start with $110,000 and a hard-money lender in a made-up town with four neighborhoods. Buy a house, decide what to fix and how far to take it, and live with what the walls were hiding, the crew you hired and the buyer's inspector. Every flip ends with a ledger of where the money went. Get to $1,000,000, or go broke trying.
+
+<p align="center">
+  <img src="docs/phone-town.png" alt="The listings screen: the market, four neighborhoods with their price per square foot, and houses for sale with drawings of each one" width="200">
+  &nbsp;
+  <img src="docs/phone-plan.png" alt="Planning a kitchen: a before-and-after slider between the dated oak kitchen and an updated white one, with four tiers and their costs" width="200">
+  &nbsp;
+  <img src="docs/phone-job.png" alt="The job site: the house drawn with its front wall off, rooms hatched where work is underway, and the week, money spent and crew" width="200">
+  &nbsp;
+  <img src="docs/phone-ledger.png" alt="The ledger after a sale: a Flipped stamp over a profit of $10,364, a before-and-after slider of the house, and the costs line by line" width="200">
+</p>
+
+## How it plays
+
+- **Every house is drawn from its condition.** Each area (kitchen, baths, floors, paint, curb appeal, roof, heating, electrical, plumbing, foundation) has a level from gutted to high-end, and the drawings show it. Pick a tier and a slider shows the area now and after.
+- **The neighborhood sets the ceiling.** Buyers in each one expect a finish level. Fall short and they pay much less; go past it and they barely pay more. Recent sales are there to read.
+- **Sellers price houses, not you.** Most listings don't pencil out. A hot listing takes one blind offer; a stale one takes a lowball. Waiting a month is free.
+- **Financing and inspections are choices.** Cash or hard money (85% of the price at 12% and 2 points, and most of the work if the after-repair value supports it, with three months of payments in reserve). Waive the inspection to win the house, or pay to find out what's hiding.
+- **The job runs week by week.** Crews differ in price, speed and how often they cut corners or walk off. Permits take weeks. Demo finds knob-and-tube wiring, rotted subfloors and mold. Every week costs interest, taxes, insurance and utilities, and running out of cash means a private lender at 15% or a sale to an investor at a discount.
+- **Selling is its own fight.** Offers come from cash, conventional and FHA buyers. Their inspectors find what you skipped, appraisals come in low, FHA lenders require repairs. You can rent it out for a year instead.
+- **The ledger.** Each flip ends with every dollar in and out, what each part of the work cost against what it added to the price, and a few lines on what went right or wrong.
+- No account and no server. The run is saved in your browser. It works offline and installs to a phone's home screen.
+
+## Running it
+
+It's a static site: plain HTML, CSS and JavaScript, with no build step.
+
+```sh
+npx serve .                   # or any static file server, then open the printed address
+npm test                      # the engine's tests, then a whole flip in Chromium through the real page (needs Playwright)
+node tools/screenshots.mjs    # redraws docs/*.png and og.png
+node tools/make-icons.mjs     # redraws the PNG icons from icon.svg
+npm run build                 # optional: dist/as-is.html, the whole game in one file (needs esbuild: npm install)
+```
+
+`tools/gallery.html` (served locally) draws every house style and every area at every level, for checking the art.
+
+To put it online with GitHub Pages: **Settings → Pages → Build and deployment → Deploy from a branch**, then pick `main` and `/ (root)`.
+
+### Files
+
+- `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews and the hidden problems.
+- `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
+- `js/sim.js`: the game: offers, inspections, closing, the weekly job, selling, renting, and the ledger.
+- `js/art.js`: the drawings, all SVG made from the house's numbers.
+- `js/views.js` and `js/app.js`: the screens and what the buttons do.
+- `js/edge-guard.js`: keeps a drag on the slider near the screen's edge from turning into Android's Back.
+- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `e2e.mjs` plays a flip in the real page.
+- `fonts/`: Bricolage Grotesque and Public Sans (SIL Open Font License), served from here so nothing loads from elsewhere.
+- `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.
+
+The town, streets and people are made up. The numbers are a model of how flipping works, not advice.

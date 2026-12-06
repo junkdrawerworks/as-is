@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>As-Is art gallery</title>
+<style>
+body { font: 12px sans-serif; margin: 10px; background: #eee; }
+.row { display: flex; gap: 6px; margin-bottom: 8px; align-items: flex-start; }
+.row > div { width: var(--w, 230px); background: #fff; }
+.row svg { width: 100%; display: block; }
+h3 { margin: 12px 0 4px; }
+</style>
+<div id="out"></div>
+<script type="module">
+import { exterior, cutaway, detail } from '../js/art.js';
+const q = new URLSearchParams(location.search);
+const what = q.get('what') || 'ext'; if (q.get('w')) document.body.style.setProperty('--w', q.get('w') + 'px');
+const styles = { colonial: 2, bungalow: 1, cape: 1.5, ranch: 1 };
+const lv = n => ({ kitchen: n, baths: n, floors: n, paint: n, curb: n, roof: n, hvac: n, electric: n, plumbing: n, foundation: n });
+const house = (style, i) => ({ id: 3 + i, style, stories: styles[style], address: '42 Depot St', colors: { siding: ['#c9b48f', '#9fb3a6', '#b7c4cc', '#d8cdb5'][i % 4], trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: i } });
+let html = '';
+if (what === 'ext' || what === 'cut') {
+  Object.keys(styles).forEach((st, i) => {
+    html += `<h3>${st}</h3><div class="row">`;
+    for (let n = 0; n <= 5; n++) html += `<div>${what === 'ext' ? exterior(house(st, i), lv(n), { phase: n === 3 ? 'reno' : n === 5 ? 'listed' : '' }) : cutaway(house(st, i), lv(n), { furnish: n <= 2 ? 'old' : n === 5 ? 'staged' : 'empty', progress: n === 3 ? { kitchen: 0.4, roof: 1, baths: 0.7 } : null, issues: n === 1 ? [{ area: 'electric', name: 'Knob' }] : null })}</div>`;
+    html += '</div>';
+  });
+} else {
+  for (const a of (q.get('areas') || 'kitchen,baths,floors,paint,roof,hvac,plumbing,electric,foundation').split(',')) {
+    html += `<h3>${a}</h3><div class="row">`;
+    for (let n = 0; n <= 5; n++) html += `<div>${detail(house('ranch', 1), lv(n), a, { furnish: n <= 2 ? 'old' : n === 5 ? 'staged' : 'empty' })}</div>`;
+    html += '</div>';
+  }
+}
+document.getElementById('out').innerHTML = html;
+</script>

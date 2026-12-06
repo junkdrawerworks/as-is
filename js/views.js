@@ -1,0 +1,639 @@
+// Every screen as HTML, built from the game and the screen's own state (ui). The controller (app.js) puts it on the page.
+import * as S from './sim.js';
+import { exterior, cutaway, detail, issueList } from './art.js';
+import {
+  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
+  isSystem, levelName, tierName, TOWN, BROKE_BELOW,
+} from './data.js';
+import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit } from './model.js';
+
+const $ = (n, o) => S.money(n, o);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const day = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const chip = (a, lv) => `<span class="lv l${Math.max(0, Math.min(5, Math.round(lv)))}">${levelName(a, lv)}</span>`;
+const styleName = { ranch: 'Ranch', colonial: 'Colonial', bungalow: 'Bungalow', cape: 'Cape Cod' };
+const facts = h => `${h.beds} bd · ${h.baths} ba · ${h.sqft.toLocaleString()} sq ft · ${styleName[h.style]}, ${h.year}`;
+const GROUPS = [['Inside', ['kitchen', 'baths', 'floors', 'paint']], ['Outside', ['curb', 'roof']], ['Systems', ['hvac', 'electric', 'plumbing', 'foundation']]];
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>',
+  step: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7zM16 5h3v14h-3z" fill="currentColor"/></svg>',
+};
+
+// ---------- Top bar ----------
+export function header(G, ui) {
+  if (!G || ui.screen === 'title') return '';
+  const pct = Math.max(0, Math.min(100, (G.cash / GOAL) * 100));
+  const d = G.deal;
+  const owed = d?.loan && d.phase !== 'closed' ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
+  return `<div class="bar">
+    <button class="brand" data-act="title" aria-label="As-Is menu">As-Is</button>
+    <div class="when">${when(G.week)}</div>
+    <div class="cash${G.cash < 0 ? ' neg' : ''}"><small>Cash</small><b>${$(G.cash)}</b>${owed ? `<small class="owed">Owed ${$(owed, { short: true })}</small>` : ''}</div>
+  </div>
+  <div class="goal" title="${Math.round(pct)}% of the way to ${$(GOAL)}"><i style="width:${pct.toFixed(1)}%"></i></div>
+  <nav class="tabs">
+    ${d ? `<button data-act="go" data-to="deal" class="${['deal', 'plan'].includes(ui.screen) && !ui.listing ? 'on' : ''}">Your house</button>` : ''}
+    <button data-act="go" data-to="town" class="${['town', 'listing'].includes(ui.screen) || (ui.screen === 'plan' && ui.listing) ? 'on' : ''}">For sale</button>
+    <button data-act="go" data-to="record" class="${ui.screen === 'record' || ui.screen === 'ledger' ? 'on' : ''}">Record</button>
+  </nav>`;
+}
+
+// ---------- Title ----------
+export function title(G, ui, runs) {
+  const demo = { id: 5, style: 'bungalow', stories: 1, address: '23 Coal Row', colors: { siding: '#9fb3a6', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+  const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
+  const live = G && !G.over;
+  return [['title', `<div class="title">
+    <h1>As-Is</h1>
+    <p class="tagline">Buy it, fix it, sell it, and see what's left.</p>
+    ${slider(exterior(demo, lv(1), { label: 'A rundown bungalow' }), exterior(demo, lv(4), { label: 'The same bungalow, fixed up', phase: 'listed' }), 'Before', 'After', 38)}
+    <p class="lede">You have ${$(START_CASH)} and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell and you're out.</p>
+    <div class="stack">
+      ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
+      <button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>
+      <button class="btn ghost" data-act="go" data-to="help">How it works</button>
+    </div>
+    ${runs.length ? `<h3>Past runs</h3><ul class="runs">${runs.slice(0, 8).map(r => `<li><span>${r.result === 'won' ? `Made ${$(GOAL, { short: true })}` : r.result === 'quit' ? 'Started over' : 'Went broke'}</span><span>${plural(r.flips, 'flip')}</span><span>${(r.weeks / 52).toFixed(1)} yrs</span><span>${$(r.cash, { short: true })}</span></li>`).join('')}</ul>` : ''}
+  </div>`]];
+}
+
+export function help() {
+  return [['help', `<div class="page prose">
+    <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
+    <h2>How it works</h2>
+    <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
+    <p><b>Offer.</b> Cash or hard money (85% of the price at 12% and 2 points, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
+    <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
+    <p><b>Build.</b> Cheap crews start sooner and cut corners. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities.</p>
+    <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, or sell it as-is to an investor at a discount.</p>
+    <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
+    <p class="fine">The town, the streets and the people are made up. The numbers are a model, close enough to real life to teach the shape of it, and not advice.</p>
+  </div>`]];
+}
+
+// ---------- Before / after ----------
+export function slider(before, after, l = 'Now', r = 'After', p = 50) {
+  return `<div class="ba" style="--p:${p}%" data-ba>
+    <div class="ba-after">${after}</div>
+    <div class="ba-before">${before}</div>
+    <div class="ba-line"></div>
+    <button class="ba-knob" role="slider" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span></span></button>
+    <span class="ba-tag left">${l}</span><span class="ba-tag right">${r}</span>
+  </div>`;
+}
+
+function views(ui, extra = '') {
+  return `<div class="seg" role="tablist">
+    <button role="tab" data-act="tab" data-tab="outside" aria-selected="${ui.tab === 'outside'}">Outside</button>
+    <button role="tab" data-act="tab" data-tab="inside" aria-selected="${ui.tab !== 'outside'}">Inside</button>
+  </div>${extra}`;
+}
+
+function houseArt(h, lv, ui, opts = {}) {
+  return ui.tab === 'outside' ? exterior(h, lv, opts) : cutaway(h, lv, opts);
+}
+
+// ---------- Town ----------
+export function town(G, ui) {
+  const m = G.market;
+  const d = G.deal;
+  const out = [];
+  out.push(['market', `<div class="market">
+    <div><small>Market</small><b>${m.mood}</b></div>
+    <div><small>Mortgage rates</small><b>${m.rate.toFixed(2)}%</b></div>
+    <div><small>Prices since you started</small><b class="${m.index >= 1 ? 'up' : 'down'}">${m.index >= 1 ? '+' : '−'}${Math.abs((m.index - 1) * 100).toFixed(1)}%</b></div>
+  </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}`]);
+  if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
+  out.push(['hoods', `<h2 class="h">Neighborhoods</h2><div class="hoods">${HOOD_IDS.map(id => {
+    const hd = HOODS[id], open = ui.hood === id;
+    return `<div class="hood${open ? ' open' : ''}">
+      <button data-act="hood" data-id="${id}" aria-expanded="${open}"><b>${hd.name}</b><span>${hd.short}</span><em>${$(Math.round(hd.ppsf * m.index))}/sq ft updated · tops out near ${$(round(hd.ceiling * m.index, 5000), { short: true })}</em></button>
+      ${open ? `<div class="hood-more"><p>${hd.blurb}</p>${comps(G, id)}</div>` : ''}
+    </div>`;
+  }).join('')}</div>`]);
+  const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
+  out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
+    <div class="cards">${list.map(l => card(G, l)).join('')}</div>
+    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
+    ${G.passed.length ? `<details class="passed"><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
+  return out;
+}
+
+function card(G, l) {
+  const h = l.house, hd = HOODS[h.hood];
+  const tag = l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : l.dom > 90 ? '<span class="tag stale">Stale</span>' : '';
+  return `<button class="card" data-act="listing" data-id="${l.id}">
+    <div class="thumb">${exterior(h, h.levels, { label: h.address, fill: true })}</div>
+    <div class="card-body">
+      <div class="price">${$(l.asking)} ${tag}</div>
+      <div class="addr">${esc(h.address)} <span>${hd.name}</span></div>
+      <div class="meta">${facts(h)}</div>
+      <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.remark)}</i></div>
+      ${l.draft ? `<div class="meta draft">Your plan: ${$(planCost(h, h.levels, l.draft.plan, l.draft.contractor))} of work</div>` : ''}
+    </div>
+  </button>`;
+}
+
+function comps(G, hid) {
+  const list = G.comps[hid] || [];
+  return `<table class="comps"><caption>Recent sales</caption><thead><tr><th>House</th><th>Shape</th><th>Sold</th><th>$/sq ft</th></tr></thead><tbody>${list.map(c => `<tr>
+    <td>${esc(c.address)}<small>${c.beds} bd · ${c.sqft.toLocaleString()} sq ft · ${c.days} days</small></td>
+    <td><span class="lv l${Math.round(Math.min(5, c.avg))}">${c.cond}</span></td><td>${$(c.price, { short: true })}</td><td>${$(c.price / c.sqft)}</td>
+  </tr>`).join('')}</tbody></table>`;
+}
+
+// ---------- A listing ----------
+export function listing(G, ui) {
+  const l = G.listings.find(x => x.id === ui.listing);
+  if (!l) return [['gone', '<div class="page"><p>That house is gone.</p><button class="btn" data-act="go" data-to="town">Back to the listings</button></div>']];
+  const h = l.house, hd = HOODS[h.hood];
+  const sel = ui.pick && ui.pick in AREAS ? ui.pick : null;
+  const out = [];
+  out.push(['top', `<div class="page"><button class="back" data-act="go" data-to="town">${ICON.back}<span>All listings</span></button>
+    <div class="headline"><h2>${esc(h.address)}</h2><p>${hd.name} · ${facts(h)}</p></div></div>`]);
+  out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, h.levels, ui, { tappable: true, furnish: 'old', selected: sel })}
+    <p class="caption">${sel ? `<b>${AREAS[sel].name}:</b> ${chip(sel, h.levels[sel])} ${LOOKS[sel][h.levels[sel]]}` : 'Tap any part of the house to see what shape it\'s in.'}</p></div>`]);
+  const ppsf = l.asking / h.sqft;
+  const draft = l.draft;
+  let numbers = '<p class="muted">Plan the work to see what it could sell for and what you\'d make.</p>';
+  if (draft) {
+    const p = S.projections(G, h, h.levels, draft.plan, draft.contractor, l.asking, 'hard');
+    numbers = projBox(p, l.asking, 'at the asking price');
+  }
+  out.push(['facts', `<div class="page">
+    <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : ''}</div>
+    <blockquote>${esc(l.remark)}</blockquote>
+    ${h.features.length ? `<ul class="feats">${h.features.map(([t, v]) => `<li class="${v > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('')}</ul>` : ''}
+    <h3 class="h">What you can see</h3>
+    ${condition(h, h.levels)}
+    <p class="muted small">What you can't see stays hidden until an inspection, the demo crew, or the buyer's inspector finds it.</p>
+    <h3 class="h">${hd.name}</h3>
+    <p class="small">${hd.blurb} Buyers here expect <b>${expectText(h.hood)}</b>.</p>
+    ${comps(G, h.hood)}
+    <h3 class="h">The numbers</h3>${numbers}
+    <div class="actions">
+      <button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button>
+      <button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>
+    </div>
+    ${G.deal ? '<p class="muted small center">You can only own one house at a time.</p>' : ''}
+  </div>`]);
+  return out;
+}
+
+export function expectText(hid) {
+  const e = HOODS[hid].expect;
+  return e <= 3.1 ? 'clean' : e < 3.8 ? 'clean to updated' : e < 4.3 ? 'updated' : 'updated to high-end';
+}
+
+function condition(h, lv, after) {
+  return `<div class="cond">${GROUPS.map(([g, list]) => `<div class="cond-g"><h4>${g}</h4>${list.map(a => `<button class="cond-row" data-act="area" data-area="${a}">
+    <span>${AREAS[a].name}</span>${chip(a, lv[a])}${after && after[a] !== lv[a] ? `<span class="to">→</span>${chip(a, after[a])}` : ''}
+  </button>`).join('')}</div>`).join('')}</div>`;
+}
+
+function projBox(p, price, label) {
+  return `<div class="proj">
+    <div><small>Work</small><b>${$(p.cost)}</b><span>about ${plural(p.weeks, 'week')}</span></div>
+    <div><small>Could sell for</small><b>${$(p.lo, { short: true })}–${$(p.hi, { short: true })}</b><span>the agent's range</span></div>
+    <div><small>Carrying and selling</small><b>${$(p.costs)}</b><span>${$(p.perWeek)} a week, ${plural(p.holdWeeks, 'week')}</span></div>
+    <div class="${p.profit >= 0 ? 'up' : 'down'}"><small>You'd make</small><b>${$(round(p.profit, 1000))}</b><span>${label}</span></div>
+  </div>
+  <p class="small muted">The 70% rule says pay no more than <b>${$(round(p.max70, 1000))}</b> for this plan. Surprises, delays and a soft market aren't in these numbers.</p>`;
+}
+
+// ---------- Planning ----------
+export function planTarget(G, ui) {
+  if (ui.listing) {
+    const l = G.listings.find(x => x.id === ui.listing);
+    if (!l) return null;
+    l.draft ||= { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+    return { draft: true, house: l.house, levels: l.house.levels, plan: l.draft.plan, contractor: l.draft.contractor, price: l.asking, financing: 'hard', obj: l.draft, listing: l };
+  }
+  const d = G.deal;
+  if (!d) return null;
+  return { draft: false, house: d.house, levels: d.levels, plan: d.plan, contractor: d.contractor, price: d.price, financing: d.financing, obj: d, deal: d };
+}
+
+export function plan(G, ui) {
+  const t = planTarget(G, ui);
+  if (!t) return [['x', '']];
+  const { house: h, levels, plan: pl } = t;
+  const after = levelsAfter(levels, pl);
+  const shown = ui.view === 'now' ? levels : after;
+  const out = [];
+  out.push(['top', `<div class="page">${t.draft ? `<button class="back" data-act="listing" data-id="${t.listing.id}">${ICON.back}<span>${esc(h.address)}</span></button>` : ''}
+    <div class="headline"><h2>${t.draft ? 'Plan the work' : `Plan the work at ${esc(h.address)}`}</h2><p>${t.draft ? 'A plan before you buy is only an estimate, but it\'s the only way to know what to offer.' : `You own it. The clock is running: ${$(S.projections(G, h, levels, pl, t.contractor, t.price, t.financing).perWeek)} a week until it sells.`}</p></div></div>`]);
+  const issues = t.deal ? issueList(t.deal) : [];
+  out.push(['art', `<div class="art-wrap">${views(ui, `<div class="seg small" role="tablist"><button role="tab" data-act="view" data-v="now" aria-selected="${ui.view === 'now'}">Now</button><button role="tab" data-act="view" data-v="after" aria-selected="${ui.view !== 'now'}">After</button></div>`)}
+    ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
+    <p class="caption">Tap a room, the roof or anything in the basement to choose what to do with it.</p></div>`]);
+  const hd = HOODS[h.hood];
+  out.push(['list', `<div class="page">
+    <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; above it they barely pay more.</p>
+    ${GROUPS.map(([g, list]) => `<h3 class="h">${g}</h3><div class="rows">${list.map(a => planRow(t, a)).join('')}</div>`).join('')}
+    <h3 class="h">Who does the work</h3>
+    <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
+      <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
+      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(c.start, 'week')} · ${c.speed >= 2.5 ? 'fast' : c.speed >= 2 ? 'steady' : 'slow'}</em>
+    </button>`).join('')}</div>
+  </div>`]);
+  const p = S.projections(G, h, levels, pl, t.contractor, t.price, t.financing);
+  out.push(['sum', `<div class="page">${t.draft ? projBox(p, t.price, 'at the asking price') : dealProj(G, t.deal, p)}
+    <div class="actions">${t.draft ? `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`
+    : `<button class="btn ghost" data-act="asis">Sell it as-is instead</button><button class="btn primary" data-act="start"${p.cost ? '' : ''}>${p.cost ? `Start the work: ${$(p.cost)}` : 'Skip the work and list it'}</button>`}</div>
+  </div>`]);
+  return out;
+}
+
+function dealProj(G, d, p) {
+  const spentSoFar = d.cashStart - G.cash;
+  const loanRoom = d.loan ? Math.max(0, 0.7 * p.arv - d.loan.purchase) : 0;
+  const fromCash = d.loan ? Math.max(0, p.cost - Math.min(p.cost, loanRoom)) : p.cost;
+  const short = fromCash > G.cash;
+  return `<div class="proj">
+    <div><small>Work</small><b>${$(p.cost)}</b><span>about ${plural(p.weeks, 'week')}</span></div>
+    <div><small>Could sell for</small><b>${$(p.lo, { short: true })}–${$(p.hi, { short: true })}</b><span>the agent's range</span></div>
+    <div><small>Already in</small><b>${$(spentSoFar)}</b><span>cash out so far</span></div>
+    <div class="${short ? 'down' : ''}"><small>From your cash</small><b>${$(fromCash)}</b><span>${d.loan ? 'after the lender\'s share' : 'cash deal'}</span></div>
+  </div>
+  ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}
+  <p class="small muted">Leave room for surprises: the last owner never opened the walls.</p>`;
+}
+
+function planRow(t, a) {
+  const lv = t.levels[a], tier = t.plan[a] || 0;
+  const target = tier ? TIER_TARGET[tier] : lv;
+  const cost = tier ? round(tierCost(t.house, a, tier, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
+  const known = t.deal ? issueList(t.deal, a) : [];
+  return `<button class="row" data-act="area" data-area="${a}">
+    <span class="row-name">${AREAS[a].name}${known.length ? ' <i class="flag-dot" title="Known issue">!</i>' : ''}</span>
+    <span class="row-lv">${chip(a, lv)}${tier ? `<span class="to">→</span>${chip(a, target)}` : ''}</span>
+    <span class="row-tier">${tier ? `${tierName(a, tier)} · ${$(cost)}` : '<em>Leave it</em>'}</span>
+  </button>`;
+}
+
+// The sheet for one area: what it looks like now, what each tier would make it, and the slider between.
+export function areaSheet(G, ui) {
+  const a = ui.area;
+  const t = ['plan'].includes(ui.screen) ? planTarget(G, ui) : null;
+  const l = ui.screen === 'listing' ? G.listings.find(x => x.id === ui.listing) : null;
+  const d = G.deal;
+  const h = t?.house || l?.house || d?.house;
+  if (!h) return '';
+  const levels = t?.levels || l?.house.levels || d.levels;
+  const lv = levels[a];
+  const tier = t ? (t.plan[a] || 0) : 0;
+  const after = { ...levels, [a]: tier ? Math.max(lv, TIER_TARGET[tier]) : lv };
+  const preview = ui.preview ?? tier;
+  const pv = { ...levels, [a]: preview ? Math.max(lv, TIER_TARGET[preview]) : lv };
+  const issues = d && (!t || !t.draft) ? issueList(d, a) : [];
+  const furnishNow = 'old', furnishAfter = 'staged';
+  const art = preview
+    ? slider(detail(h, levels, a, { furnish: furnishNow, issues, label: `${AREAS[a].name} now` }), detail(h, pv, a, { furnish: furnishAfter, label: `${AREAS[a].name} after` }), 'Now', tierName(a, preview), 50)
+    : `<div class="solo">${detail(h, levels, a, { furnish: furnishNow, issues })}</div>`;
+  void after;
+  const hd = HOODS[h.hood];
+  const tiers = t ? [0, 1, 2, 3].map(n => {
+    const ok = tierUseful(levels, a, n);
+    const cost = n ? round(tierCost(h, a, n, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
+    const wk = tierWeeks(h, a, n);
+    return `<button class="tier${tier === n ? ' on' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
+      <b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span><em>${!ok ? 'Already better' : n ? `${wk} crew-wk${needsPermit(a, n) ? ' · permit' : ''}` : chip(a, lv)}</em>
+    </button>`;
+  }).join('') : '';
+  const delta = t ? arvDelta(G, t, a) : null;
+  return `<div class="sheet" role="dialog" aria-modal="true" aria-label="${AREAS[a].name}">
+    <div class="sheet-head"><h3>${AREAS[a].name}</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
+    ${art}
+    <p class="now"><b>Now:</b> ${chip(a, lv)} ${LOOKS[a][lv]}</p>
+    ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
+    ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}</p>`).join('')}
+    ${t ? `<div class="tiers">${tiers}</div>
+      <p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>` : ''}
+    <button class="btn primary wide" data-act="close">Done</button>
+  </div>`;
+}
+
+function arvDelta(G, t, a) {
+  const tier = t.plan[a] || 0;
+  if (!tier) return null;
+  const withIt = levelsAfter(t.levels, t.plan), without = { ...withIt, [a]: t.levels[a] };
+  return round(value(t.house, withIt, G.market, { hidden: false }) - value(t.house, without, G.market, { hidden: false }), 1000);
+}
+
+// ---------- Offer ----------
+export function offerSheet(G, ui) {
+  const l = G.listings.find(x => x.id === ui.listing);
+  if (!l) return '';
+  const o = ui.offer;
+  const terms = S.offerTerms(G, l, o.amount, o.financing, o.inspection);
+  const plan = l.draft ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
+  const pct = Math.round((o.amount / l.asking) * 100);
+  const r = o.result;
+  let body;
+  if (r?.status === 'countered') {
+    body = `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>
+      <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter">Take it at ${$(r.amount)}</button></div>`;
+  } else if (r && ['rejected', 'lost', 'error'].includes(r.status)) {
+    body = `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`;
+  } else {
+    body = `<label class="field"><span>Your offer <em>${pct}% of asking</em></span>
+      <div class="stepper"><button data-act="amt" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="amt" data-d="-1000" aria-label="One thousand less">−1K</button>
+      <input type="text" inputmode="numeric" data-input="amount" value="${o.amount.toLocaleString('en-US')}" aria-label="Offer amount">
+      <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
+      <div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>
+      <h4>Paying with</h4>
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 12% + 2 points, and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>
+      <h4>Inspection</h4>
+      <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>
+      <div class="terms">
+        <div><span>Cash at closing</span><b>${$(terms.cashAtClosing + terms.fee)}</b></div>
+        <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
+        ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
+      </div>
+      ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
+      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}
+      <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`;
+  }
+  return `<div class="sheet" role="dialog" aria-modal="true" aria-label="Make an offer">
+    <div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market${l.kind === 'hot' ? ' · multiple offers expected, one shot' : ''}</p>
+    ${body}
+  </div>`;
+}
+
+// ---------- Your house ----------
+export function deal(G, ui) {
+  const d = G.deal;
+  if (!d) return town(G, ui);
+  if (d.phase === 'plan') return plan(G, ui);
+  if (d.phase === 'closed') return ledger(G, ui, d.summary, true);
+  const h = d.house, out = [];
+  const phaseName = { inspection: 'Inspection', closing: 'Closing', reno: 'Renovation', ready: 'Ready to list', listed: 'For sale', contract: 'Under contract', renting: 'Rented out', wholesale: 'Selling as-is' }[d.phase];
+  const owned = G.week - (d.ownedWeek ?? G.week);
+  out.push(['top', `<div class="page"><div class="headline"><h2>${esc(h.address)}</h2><p>${HOODS[h.hood].name} · ${facts(h)}</p>
+    <p class="phase"><span>${phaseName}</span>${d.owned ? `Owned ${plural(owned, 'week')} · bought for ${$(d.price)}` : ''}</p></div></div>`]);
+  const progress = d.phase === 'reno' ? Object.fromEntries(d.tasks.map(t => [t.area, t.complete ? 1 : t.done / t.total])) : null;
+  const ph = d.phase === 'reno' ? 'reno' : d.phase === 'listed' ? 'listed' : d.phase === 'contract' ? 'contract' : '';
+  const furnish = ['listed', 'contract', 'ready'].includes(d.phase) && d.staged !== false ? (d.staged || d.phase === 'ready' ? 'staged' : 'empty') : d.phase === 'reno' ? 'empty' : 'old';
+  out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, d.levels, ui, { tappable: true, progress, phase: ph, furnish, issues: issueList(d) })}</div>`]);
+  if (d.phase === 'reno') out.push(['job', job(G, d)]);
+  if (d.phase === 'ready') out.push(['ready', ready(G, d, ui)]);
+  if (d.phase === 'listed') out.push(['listed', listed(G, d, ui)]);
+  if (d.phase === 'contract') out.push(['contract', contract(G, d)]);
+  if (d.phase === 'renting') out.push(['renting', renting(G, d)]);
+  if (d.phase === 'wholesale') out.push(['ws', `<div class="page"><p>Selling to an investor for <b>${$(d.wholesalePrice)}</b>. Closing ${day(d.wholesaleWeek)}.</p></div>`]);
+  if (S.canTick(G)) out.push(['clock', clock(G, ui)]);
+  out.push(['log', logView(d)]);
+  return out;
+}
+
+function clock(G, ui) {
+  const d = G.deal;
+  const w = S.weeklyBurn(G);
+  return `<div class="clock">
+    <div class="clock-info"><b>Week of ${day(G.week)}</b><span>${$(w)} a week to hold it</span></div>
+    ${ui.running
+      ? `<button class="btn primary" data-act="pause">${ICON.pause}<span>Pause</span></button>`
+      : `<button class="btn" data-act="step">${ICON.step}<span>Next week</span></button><button class="btn primary" data-act="run">${ICON.play}<span>Keep going</span></button>`}
+  </div>${d.phase === 'reno' || d.phase === 'listed' ? '<p class="small muted center">Keep going stops when something needs you.</p>' : ''}`;
+}
+
+function job(G, d) {
+  const c = CONTRACTORS[d.workers];
+  const weeks = G.week - d.renoStart;
+  const spent = d.tasks.reduce((s, t) => s + t.spent, 0);
+  const committed = d.tasks.reduce((s, t) => s + t.cost, 0);
+  const total = d.tasks.reduce((s, t) => s + t.total, 0), done = d.tasks.reduce((s, t) => s + t.done, 0);
+  const rows = d.tasks.map(t => {
+    const p = t.complete ? 1 : t.done / t.total;
+    let state = t.complete ? 'Done' : G.week < d.crewStart ? `Crew starts ${day(d.crewStart)}` : t.permit && G.week < t.permitWeek ? `Waiting on the permit, ${day(t.permitWeek)}` : G.week < (t.pausedUntil || 0) ? `Backordered until ${day(t.pausedUntil)}` : t.done > 0 ? `${Math.round(p * 100)}%` : 'Not started';
+    return `<div class="task${t.complete ? ' done' : ''}"><span>${AREAS[t.area].name}${t.tier ? ` · ${tierName(t.area, t.tier).toLowerCase()}` : ' · fix'}</span><i><b style="width:${(p * 100).toFixed(0)}%"></b></i><em>${state}</em></div>`;
+  }).join('');
+  return `<div class="page">
+    <div class="stats">
+      <div><small>Week</small><b>${weeks}</b><span>estimate ${d.estimate.weeks}</span></div>
+      <div><small>Spent</small><b>${$(spent, { short: true })}</b><span>of ${$(committed, { short: true })}</span></div>
+      <div><small>Crew</small><b>${c.short}</b><span>${Math.round((done / Math.max(1, total)) * 100)}% done</span></div>
+    </div>
+    <div class="tasks">${rows}</div>
+    <button class="link" data-act="asis">Sell it as-is to an investor instead</button>
+  </div>`;
+}
+
+function ready(G, d, ui) {
+  const a = S.agentRange(G, d);
+  const price = ui.listPrice ?? a.mid;
+  const rt = S.rentTerms(G);
+  return `<div class="page">
+    <h3 class="h">List it</h3>
+    <p>The agent says <b>${$(a.lo)} to ${$(a.hi)}</b>, most likely about <b>${$(a.mid)}</b>.</p>
+    ${comps(G, d.house.hood)}
+    ${priceField(price, a.mid)}
+    <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</span></label>
+    <div class="actions"><button class="btn primary wide" data-act="list">List it at ${$(price)}</button></div>
+    <details class="alt"><summary>Or don't sell it yet</summary>
+      <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
+      <button class="btn" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.ok ? 'Rent it out' : 'Not enough cash to refinance'}</button>
+      <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
+      <button class="btn" data-act="asis">Get an investor's offer</button>
+    </details>
+  </div>`;
+}
+
+function priceField(price, mid) {
+  return `<label class="field"><span>List price <em>${price >= mid ? '+' : '−'}${Math.abs(Math.round((price / mid - 1) * 100))}% vs. the agent</em></span>
+    <div class="stepper"><button data-act="lp" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="lp" data-d="-1000" aria-label="One thousand less">−1K</button>
+    <input type="text" inputmode="numeric" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
+    <button data-act="lp" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="lp" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
+    <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => `<button data-act="lp-set" data-v="${round(mid * (1 + k), 1000) - 100}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
+}
+
+function listed(G, d, ui) {
+  const s = d.sale, a = S.agentRange(G, d);
+  const price = ui.listPrice ?? s.price;
+  return `<div class="page">
+    <div class="stats">
+      <div><small>Listed at</small><b>${$(s.price, { short: true })}</b><span>${s.drops ? plural(s.drops, 'price drop') : `started ${$(s.start, { short: true })}`}</span></div>
+      <div><small>On market</small><b>${plural(s.weeks, 'wk')}</b><span>${plural(s.offers, 'offer')} so far</span></div>
+      <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
+    </div>
+    <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
+    <details class="alt"${ui.priceOpen ? ' open' : ''}><summary data-act="price-open">Change the price</summary>
+      ${priceField(price, a.mid)}
+      <button class="btn" data-act="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
+    </details>
+    <details class="alt"><summary>Rent it out or sell it as-is</summary>
+      <button class="btn" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month</button>
+      <button class="btn" data-act="asis">Get an investor's offer</button>
+    </details>
+  </div>`;
+}
+
+function contract(G, d) {
+  const k = d.contract;
+  const step = (done, label) => `<li class="${done ? 'done' : ''}">${label}</li>`;
+  return `<div class="page">
+    <div class="stats">
+      <div><small>Sale price</small><b>${$(k.price, { short: true })}</b><span>${S.buyerName(k.type)} buyer</span></div>
+      <div><small>Closing</small><b>${day(k.close)}</b><span>in ${plural(Math.max(0, k.close - G.week), 'week')}</span></div>
+      <div><small>Credits</small><b>${$((k.credit || 0) + (k.concession || 0), { short: true })}</b><span>to the buyer</span></div>
+    </div>
+    <ol class="steps">${step(true, 'Offer accepted')}${step(k.inspected, k.type === 'cash' ? 'Inspection (cash buyers sometimes skip it)' : 'Buyer\'s inspection')}${k.type !== 'cash' ? step(k.appraised, 'Appraisal') : ''}${step(false, 'Closing')}</ol>
+  </div>`;
+}
+
+function renting(G, d) {
+  const r = d.rental;
+  return `<div class="page"><div class="stats">
+    <div><small>Rent</small><b>${$(r.rent)}</b><span>a month</span></div>
+    <div><small>Lease</small><b>${52 - r.weeks} wk</b><span>left, then it sells</span></div>
+    <div><small>Collected</small><b>${$(d.ledger.rent, { short: true })}</b><span>${$(d.ledger.rentCosts, { short: true })} out</span></div>
+  </div></div>`;
+}
+
+function logView(d) {
+  const list = d.log.slice(-14).reverse();
+  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${list.map(e => `<li class="${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`).join('')}</ul></div>`;
+}
+
+// ---------- Decisions ----------
+export function decision(G, ui) {
+  const d = G.deal, p = d?.pending;
+  if (!p) return '';
+  const h = d.house;
+  const opt = (c, label, sub, primary) => `<button class="btn${primary ? ' primary' : ''}" data-act="resolve" data-c="${c}"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+  let head = '', body = '', opts = '';
+  switch (p.kind) {
+    case 'inspection': {
+      head = 'The inspection report';
+      body = p.found.length
+        ? `<p>The inspector found:</p><ul class="items">${p.found.map(f => `<li><span>${esc(f.name)}</span><b>${$(f.cost)}</b></li>`).join('')}</ul><p class="small muted">Inspections never find everything.</p>`
+        : '<p>Nothing major turned up. That doesn\'t mean nothing is there.</p>';
+      if (p.refused) body += '<p class="warn">The seller won\'t give a credit.</p>';
+      opts = `<button class="btn" data-act="insp-choice" data-c="walk"><span>Walk away</span><small>lose the ${$(d.ledger.inspection)} fee</small></button>
+        ${p.found.length && !p.asked ? '<button class="btn" data-act="insp-choice" data-c="credit"><span>Ask for a credit</span><small>the seller may say no</small></button>' : ''}
+        <button class="btn primary" data-act="insp-choice" data-c="proceed"><span>Go ahead and close</span><small>${d.financing === 'cash' ? 'in two weeks' : 'in three weeks'}</small></button>`;
+      break;
+    }
+    case 'issue': {
+      const is = ISSUES[p.iid];
+      head = p.known ? `As expected: ${is.name.toLowerCase()}` : `Found: ${is.name.toLowerCase()}`;
+      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ name: is.name }] })}</div><p>${esc(is.text)}</p>`;
+      opts = opt('fix', 'Fix it properly', `${$(p.cost)} and more time`, true)
+        + (is.safety ? '' : opt('patch', 'Patch it', `${$(round(Math.max(500, p.cost * 0.3), 100))}; a buyer's inspector may still find it`))
+        + opt('leave', 'Leave it and disclose it', is.safety ? 'FHA buyers can\'t close; others want the full cost' : 'buyers will want a credit');
+      break;
+    }
+    case 'sloppy': head = `Sloppy work on the ${AREAS[p.area].name.toLowerCase()}`; body = `<p>The crew rushed it. Crooked tile, gaps in the trim, paint on the hardware. It won't fool a buyer.</p>`;
+      opts = opt('redo', 'Make them redo it', `${$(p.redo)} in materials, ${p.weeks} more crew-weeks`, true) + opt('keep', 'Live with it', 'it counts as one level worse'); break;
+    case 'walkoff': head = 'The crew walked off the job';
+      body = `<p>${CONTRACTORS.budget.name} took the deposit and stopped answering. ${$(p.lost)} is gone, and ${$(p.left)} of work is left.</p>`;
+      opts = opt('gc', 'Hire Northgate Builders', 'licensed, starts in 3 weeks, their prices', true) + opt('another', 'Find another handyman', 'starts in 2 weeks, same risks'); break;
+    case 'done': head = 'The work is done';
+      body = `<p>${plural(p.weeks, 'week')} (the estimate was ${p.est}). ${$(p.spent)} spent of ${$(p.planned)} planned${p.spent > p.planned * 1.03 ? `, ${$(p.spent - p.planned)} over` : ''}.</p>`;
+      opts = opt('ok', 'Get it ready to list', '', true); break;
+    case 'crisis': head = 'You\'re out of cash';
+      body = `<p>The bills don't stop: interest, taxes, the crew. You're ${$(-G.cash)} short.</p>`;
+      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, '15% interest and 3 points', true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, 'an investor closes in two weeks', !p.canBorrow); break;
+    case 'wholesale': head = 'An investor\'s offer';
+      body = `<p>An investor will pay <b>${$(p.offer)}</b> for it as it stands, closing in two weeks with no commission.</p><p class="small muted">They'll do their own math, and it includes their profit.</p>`;
+      opts = opt('keep', 'No thanks') + opt('sell', `Sell for ${$(p.offer)}`, '', true); break;
+    case 'offer': case 'final': {
+      const s = d.sale;
+      head = p.kind === 'final' ? 'Their last offer' : `An offer${p.multiple ? ', one of several' : ''}`;
+      body = `<div class="offer-card"><b>${$(p.amount)}</b><span>from a ${S.buyerName(p.type)} buyer, closing in ${p.weeks} weeks${p.concession ? `, asking ${$(p.concession)} toward closing costs` : ''}</span></div>
+        <p class="small">You're listed at ${$(s.price)}. ${p.type === 'cash' ? 'Cash buyers close fast and don\'t need an appraisal.' : p.type === 'fha' ? 'FHA loans come with a strict appraisal and required repairs.' : 'A conventional loan needs an appraisal.'}</p>`;
+      const mid = round((s.price + p.amount) / 2, 500);
+      opts = opt('decline', 'Turn it down') + (p.kind === 'offer' && p.amount < s.price ? opt('list', `Counter at ${$(s.price)}`) + (mid > p.amount && mid < s.price ? opt('mid', `Counter at ${$(mid)}`) : '') : '') + opt('accept', `Accept ${$(p.amount)}`, p.concession ? `nets ${$(p.amount - p.concession)} before costs` : '', true);
+      break;
+    }
+    case 'buyerInspection': head = 'The buyer\'s inspection';
+      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`;
+      opts = opt('refuse', 'Refuse', 'they may walk') + (p.halfTried ? '' : opt('half', `Offer ${$(round(p.amount / 2, 100))}`, 'half')) + opt('credit', `Give the ${$(p.amount)} credit`, '', true); break;
+    case 'fha': head = 'Repairs the FHA lender requires';
+      body = `<p>The buyer's FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
+      opts = opt('walk', 'Don\'t do them', 'the deal dies') + opt('fix', `Do the repairs: ${$(p.cost)}`, 'pushes closing two weeks', true); break;
+    case 'appraisal': head = 'The appraisal came in low';
+      body = `<p>The appraiser says <b>${$(p.appraised)}</b>. You're under contract at ${$(p.price)}. The lender won't lend on the gap.</p>`;
+      opts = opt('hold', 'Hold your price', 'they may walk') + opt('split', `Split it: ${$(round((p.price + p.appraised) / 2, 500))}`, 'they may walk') + opt('match', `Drop to ${$(p.appraised)}`, '', true); break;
+    case 'news': head = 'Back on the market'; body = `<p>${esc(p.text)}</p>`; opts = opt('ok', 'OK', '', true); break;
+    default: head = 'Something happened'; opts = opt('ok', 'OK', '', true);
+  }
+  return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="${esc(head)}">
+    <div class="sheet-head"><h3>${esc(head)}</h3></div>${body}<div class="opts">${opts}</div></div>`;
+}
+
+// ---------- The ledger ----------
+export function ledger(G, ui, sum, fresh) {
+  if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
+  const h = sum.house;
+  const out = [];
+  const tone = sum.profit > 2000 ? 'up' : sum.profit < -2000 ? 'down' : '';
+  out.push(['head', `<div class="page"><div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
+    <div class="verdict ${tone}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.</small></div></div>`]);
+  out.push(['art', `<div class="art-wrap">${slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: 'sold' }), 'Bought', 'Sold', 42)}</div>`]);
+  const lines = sum.lines.map(l => {
+    const sub = l.areas || l.items;
+    return `<li class="${l.strong ? 'strong' : ''}"><div><span>${esc(l.label)}</span><b class="${l.amount < 0 ? 'down' : 'up'}">${l.amount < 0 ? '−' : '+'}${$(Math.abs(l.amount)).replace('−', '')}</b></div>${sub?.length ? `<ul>${sub.map(([n, v]) => `<li><span>${esc(n)}</span><b>${$(Math.abs(v))}</b></li>`).join('')}</ul>` : ''}</li>`;
+  }).join('');
+  out.push(['lines', `<div class="page"><h3 class="h">Where the money went</h3><ul class="ledger">${lines}<li class="total"><div><span>${sum.profit >= 0 ? 'Profit' : 'Loss'}</span><b class="${tone}">${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b></div></li></ul></div>`]);
+  if (sum.perArea.length) {
+    const max = Math.max(...sum.perArea.map(p => Math.max(p.spent, p.added, 1)));
+    out.push(['areas', `<div class="page"><h3 class="h">What the work was worth</h3><p class="small muted">What each part of the job cost, against what it added to the sale price.</p>
+      <div class="worth">${sum.perArea.map(p => `<div class="w-row"><span>${AREAS[p.area].name}<small>${p.tier ? tierName(p.area, p.tier) : 'Required fix'}</small></span>
+        <div class="bars"><i class="spent" style="width:${(100 * p.spent / max).toFixed(1)}%"></i><i class="added" style="width:${(100 * Math.max(0, p.added) / max).toFixed(1)}%"></i></div>
+        <em class="${p.added >= p.spent ? 'up' : 'down'}">${p.added >= p.spent ? '+' : '−'}${$(Math.abs(p.added - p.spent), { short: true }).replace('−', '')}</em></div>`).join('')}
+      <p class="legend"><i class="spent"></i>Cost <i class="added"></i>Added to the price</p></div></div>`]);
+  }
+  if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
+  out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
+  return out;
+}
+
+// ---------- Record ----------
+export function record(G) {
+  const f = G.flips;
+  const won = f.filter(x => x.profit > 2000).length, lost = f.filter(x => x.profit < -2000).length;
+  const total = f.reduce((s, x) => s + x.profit, 0);
+  return [['rec', `<div class="page">
+    <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · started with ${$(START_CASH)}</p></div>
+    ${chart(G)}
+    <div class="stats"><div><small>Made money</small><b>${won}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
+    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${x.how !== 'sold' ? ` · ${x.how === 'rental' ? 'rented' : 'as-is'}` : ''}</small></span><em class="${x.profit > 2000 ? 'up' : x.profit < -2000 ? 'down' : ''}">${x.profit >= 0 ? '+' : ''}${$(x.profit, { short: true })}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
+    <div class="actions"><button class="btn ghost" data-act="title">Menu</button></div>
+  </div>`]];
+}
+
+function chart(G) {
+  const pts = G.history;
+  if (pts.length < 2) return '';
+  const W = 340, H = 120, maxW = Math.max(52, pts[pts.length - 1].w), maxC = Math.max(GOAL * 0.25, ...pts.map(p => p.c)), minC = Math.min(0, ...pts.map(p => p.c));
+  const x = w => 4 + (W - 8) * w / maxW, y = c => H - 14 - (H - 24) * (c - minC) / (maxC - minC);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(p.c).toFixed(1)}`).join(' ');
+  const goalY = y(Math.min(maxC, GOAL));
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time">
+    <line x1="4" x2="${W - 4}" y1="${y(START_CASH)}" y2="${y(START_CASH)}" class="ref"/>
+    ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/><text x="${W - 6}" y="${goalY - 3}" text-anchor="end">$1M</text>` : ''}
+    <path d="${line}" class="cash-line"/>
+    <text x="6" y="${H - 2}">${when(0)}</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${when(G.week)}</text>
+  </svg>`;
+}
+
+export function endCard(G) {
+  if (G.over) return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="Out of the business">
+    <div class="sheet-head"><h3>Out of the business</h3></div>
+    <p>${G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
+    <p class="small muted">The ledgers are all still in your record.</p>
+    <div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div></div>`;
+  return `<div class="sheet decide" role="dialog" aria-modal="true" aria-label="You made it">
+    <div class="sheet-head"><h3>${$(GOAL)}</h3></div>
+    <p>You turned ${$(START_CASH)} into ${$(G.cash)} in ${(G.won.week / 52).toFixed(1)} years and ${plural(G.won.flips, 'flip')}.</p>
+    <div class="opts"><button class="btn" data-act="new-now">Start a new run</button><button class="btn primary" data-act="keep-going">Keep flipping</button></div></div>`;
+}
+
+export { when, day, plural };

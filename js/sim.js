@@ -1,0 +1,1009 @@
+// The game itself: a run is a bankroll, a town of listings, and at most one house at a time.
+// Every function here changes the game object G in place and is deterministic given G (its rng lives in G.rng),
+// so the same choices from the same save always play out the same way.
+import { Rng } from './rng.js';
+import {
+  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, CONTRACTORS, ISSUES, TIER_TARGET,
+  START_CASH, GOAL, BROKE_BELOW, isSystem, levelName, tierName,
+} from './data.js';
+import {
+  clamp, round, value, bestPlan, levelsAfter, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
+  makeListing, makeComps, newMarket, stepMarket, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
+  needsPermit, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
+} from './model.js';
+
+const withRng = (G, fn) => { const rng = new Rng(G.rng); try { return fn(rng); } finally { G.rng = rng.s; } };
+export const INSPECTIONS = {
+  none: { name: 'Waive it', fee: 0, blurb: 'Your offer looks stronger. You find out what\'s wrong after you own it.' },
+  general: { name: 'General inspection', fee: 450, blurb: 'Finds a good share of what\'s hiding, not all of it.' },
+  full: { name: 'Full inspection + sewer scope', fee: 1100, blurb: 'Adds a camera down the sewer line and a structural look.' },
+};
+export const STAGING = { upfront: 2200, weekly: 70 };
+
+// ---------- A new run ----------
+export function newGame(seed = (Math.random() * 2 ** 32) >>> 0) {
+  const G = {
+    v: 1, seed, rng: seed, week: 0, cash: START_CASH, nextId: 1,
+    market: newMarket(), comps: {}, listings: [], deal: null, flips: [], passed: [],
+    history: [{ w: 0, c: START_CASH }], won: null, over: null, news: [],
+  };
+  withRng(G, rng => {
+    G.comps = makeComps(rng, G.market);
+    refill(G, rng, true);
+  });
+  return G;
+}
+
+// Keep five to seven houses on the market, with something affordable while the bankroll is small.
+function refill(G, rng, first = false) {
+  const want = first ? 6 : rng.int(5, 7);
+  const cheap = ['railside', 'maple'];
+  while (G.listings.length < want) {
+    let hood;
+    const cheapCount = G.listings.filter(l => cheap.includes(l.house.hood)).length;
+    if (first && G.listings.length < 4) hood = HOOD_IDS[G.listings.length];
+    else if (G.cash < 220000 && cheapCount < 3) hood = rng.pick(cheap);
+    else hood = rng.weighted({ railside: 3, maple: 3, brookfield: 2.2, ridgeline: 1.2 });
+    G.listings.push(makeListing(rng, hood, G.market, G.week, G.nextId++));
+  }
+}
+
+function monthly(G, rng) {
+  stepMarket(G.market, rng, G.week);
+  if (G.market.news) G.news.unshift({ w: G.week, text: G.market.news });
+  G.comps = makeComps(rng, G.market);
+  for (const l of G.listings.slice()) {
+    if (G.deal && G.deal.listingId === l.id) continue;
+    l.dom += 28;
+    const gone = { hot: 0.8, normal: 0.3, motivated: 0.16 }[l.kind];
+    if (rng.chance(gone)) { G.listings.splice(G.listings.indexOf(l), 1); continue; }
+    if (l.kind !== 'hot' && rng.chance(l.kind === 'motivated' ? 0.35 : 0.15)) {
+      const cut = rng.float(0.03, 0.06);
+      l.asking = Math.round(l.asking * (1 - cut) / 1000) * 1000 - 100;
+      l.reserve *= 1 - cut * 0.8;
+      l.reduced = true;
+    }
+  }
+  refill(G, rng);
+  G.news = G.news.slice(0, 12);
+}
+
+export const dateOf = week => new Date(Date.UTC(2027, 2, 1) + week * 7 * 864e5);
+const monthOf = week => dateOf(week).getUTCMonth();
+
+// ---------- Buying ----------
+// What the lender thinks the house will be worth fixed up: the plan a sharp investor would run, at today's market.
+export function lenderArv(G, h, levels = h.levels) {
+  return value(h, levelsAfter(levels, bestPlan(h, levels, G.market)), G.market, { hidden: false });
+}
+
+export function offerTerms(G, listing, amount, financing, inspection) {
+  const h = listing.house;
+  const fee = INSPECTIONS[inspection].fee;
+  const closing = round(amount * BUY_CLOSING, 10);
+  let loan = 0, points = 0;
+  if (financing === 'hard') {
+    loan = round(Math.min(HM.ltv * amount, HM.arvCap * lenderArv(G, h)), 100);
+    points = round(loan * HM.points, 10);
+  }
+  const cashAtClosing = amount - loan + closing + points;
+  const need = cashAtClosing + fee;
+  // Hard-money lenders want to see about three months of payments left in the bank after closing.
+  const reserve = loan ? round(13 * sumObj(weeklyHolding(h, amount, loan)), 1000) : 0;
+  return { amount, loan, points, closing, fee, cashAtClosing, need, reserve, ok: need + reserve <= G.cash, left: G.cash - need };
+}
+
+export function makeOffer(G, listingId, amount, financing, inspection) {
+  return withRng(G, rng => {
+    const l = G.listings.find(x => x.id === listingId);
+    if (!l || G.deal) return { status: 'error', text: 'That house isn\'t available.' };
+    const t = offerTerms(G, l, amount, financing, inspection);
+    if (!t.ok) return { status: 'error', text: t.left < 0 ? 'You don\'t have the cash to close on that.' : 'The lender won\'t fund it without more cash in reserve.' };
+    const eff = amount * (1 + (financing === 'cash' ? 0.015 : 0) + (inspection === 'none' ? 0.015 : 0));
+    if (l.kind === 'hot') {
+      if (eff >= l.reserve) return accept(G, l, amount, financing, inspection, rng);
+      G.listings.splice(G.listings.indexOf(l), 1);
+      const sold = Math.round(l.reserve * rng.float(1.0, 1.03) / 1000) * 1000;
+      G.passed.unshift({ w: G.week, address: l.house.address, text: `Went to another buyer for about ${money(sold)}.` });
+      return { status: 'lost', text: `Highest and best went to another buyer, for about ${money(sold)}.` };
+    }
+    const reserve = l.reserve * (1 + 0.012 * l.lowballs);
+    if (eff >= reserve) return accept(G, l, amount, financing, inspection, rng);
+    if (eff >= reserve * 0.93) {
+      const counter = Math.min(l.asking, Math.ceil(Math.max(reserve / (eff / amount), (amount + l.asking) / 2) / 1000) * 1000);
+      l.counter = { amount: counter, financing, inspection };
+      return { status: 'countered', amount: counter, text: `The seller countered at ${money(counter)}.` };
+    }
+    l.lowballs++;
+    return { status: 'rejected', text: l.lowballs > 1 ? 'The seller\'s agent stopped returning calls.' : 'The seller turned it down flat.' };
+  });
+}
+
+export function takeCounter(G, listingId) {
+  return withRng(G, rng => {
+    const l = G.listings.find(x => x.id === listingId);
+    if (!l?.counter) return { status: 'error' };
+    const { amount, financing, inspection } = l.counter;
+    if (!offerTerms(G, l, amount, financing, inspection).ok) return { status: 'error', text: 'You don\'t have the cash to close at that price.' };
+    return accept(G, l, amount, financing, inspection, rng);
+  });
+}
+
+function accept(G, l, amount, financing, inspection, rng) {
+  const h = JSON.parse(JSON.stringify(l.house));
+  const d = G.deal = {
+    listingId: l.id, house: h, asking: l.asking, kind: l.kind, remark: l.remark, dom: l.dom,
+    price: amount, offer: amount, financing, inspection, cashStart: G.cash, minCash: G.cash, offerWeek: G.week,
+    phase: 'inspection', owned: false,
+    levels: { ...h.levels }, startLevels: { ...h.levels },
+    issues: Object.fromEntries(h.issues.map(i => [i, { state: 'hidden' }])),
+    plan: { ...(l.draft?.plan || Object.fromEntries(AREA_IDS.map(a => [a, 0]))) },
+    contractor: l.draft?.contractor || 'gc',
+    tasks: [], log: [], pending: null, queue: [], loan: null, privateUsed: false,
+    ledger: {
+      price: amount, sellerCredit: 0, buyClosing: 0, inspection: 0, points: 0, interest: 0, tax: 0, insurance: 0,
+      utilities: 0, staging: 0, reno: {}, surprise: {}, surprises: [], events: [], commission: 0, sellClosing: 0,
+      credits: [], sale: 0, rent: 0, rentCosts: 0, how: 'sold',
+    },
+  };
+  G.listings.splice(G.listings.indexOf(l), 1);
+  const fee = INSPECTIONS[inspection].fee;
+  pay(G, d, fee, 'inspection');
+  note(d, G.week, `Offer accepted at ${money(amount)}.`, 'good');
+  if (inspection === 'none') { proceed(G, d, rng); return { status: 'accepted', text: `Accepted at ${money(amount)}. Closing in ${closeWeeks(d)} weeks.` }; }
+  // The inspection takes a week.
+  G.week++;
+  const found = [];
+  for (const iid of h.issues) {
+    const is = ISSUES[iid];
+    const p = inspection === 'full' ? Math.min(0.97, (is.scope || is.inspect) + (is.scope ? 0 : 0.2)) : is.inspect;
+    if (rng.chance(p)) { d.issues[iid].state = 'known'; d.issues[iid].preBuy = true; found.push({ iid, name: is.name, cost: issueCost(h, iid) }); }
+  }
+  d.report = found;
+  d.pending = { kind: 'inspection', found, asked: false };
+  return { status: 'accepted', text: `Accepted at ${money(amount)}. The inspection is done.` };
+}
+
+const closeWeeks = d => (d.financing === 'cash' ? 2 : 3);
+
+// After the inspection: go ahead, ask the seller for a credit, or walk away (you lose only the fee).
+export function inspectionChoice(G, choice) {
+  return withRng(G, rng => {
+    const d = G.deal;
+    if (d?.pending?.kind !== 'inspection') return;
+    const total = d.pending.found.reduce((s, f) => s + f.cost, 0);
+    if (choice === 'walk') {
+      G.passed.unshift({ w: G.week, address: d.house.address, text: `Walked away after the inspection. Lost the ${money(d.ledger.inspection)} fee.` });
+      G.deal = null;
+      checkBroke(G);
+      return { text: 'You walked away. The inspection fee is gone, nothing else.' };
+    }
+    if (choice === 'credit' && !d.pending.asked) {
+      const p = { motivated: 0.7, normal: 0.5, hot: 0.25 }[d.kind];
+      if (rng.chance(p)) {
+        const credit = Math.round(total * rng.float(0.45, 0.85) / 500) * 500;
+        d.price -= credit; d.ledger.sellerCredit = credit;
+        note(d, G.week, `The seller knocked ${money(credit)} off for the inspection findings.`, 'good');
+        d.pending = null; proceed(G, d, rng);
+        return { text: `The seller agreed to ${money(credit)} off.` };
+      }
+      d.pending.asked = true; d.pending.refused = true;
+      return { text: 'The seller said no. Take it as it is, or walk.' };
+    }
+    d.pending = null;
+    proceed(G, d, rng);
+  });
+}
+
+function proceed(G, d, rng) {
+  d.pending = null;
+  d.phase = 'closing';
+  for (let i = 0; i < closeWeeks(d); i++) tick(G, rng);
+  // Closing.
+  const h = d.house;
+  const t = offerTerms(G, { house: h }, d.price, d.financing, 'none');
+  if (d.financing === 'hard') {
+    d.loan = { purchase: t.loan, holdback: 0, reno: 0, priv: 0, rate: HM.rate, start: G.week, ext: 0 };
+    pay(G, d, t.points, 'points');
+  }
+  pay(G, d, d.price - t.loan, 'purchase');
+  pay(G, d, t.closing, 'buyClosing');
+  d.owned = true; d.ownedWeek = G.week; d.phase = 'plan';
+  note(d, G.week, `Closed. You own ${h.address}.`, 'info');
+}
+
+// ---------- Planning ----------
+export function setTier(G, target, area, tier) {
+  const plan = target.plan;
+  const levels = target.levels || target.house.levels;
+  if (!tierUseful(levels, area, tier)) return;
+  plan[area] = tier;
+}
+
+export function startWork(G) {
+  return withRng(G, rng => {
+    const d = G.deal;
+    if (d?.phase !== 'plan') return;
+    const h = d.house, c = CONTRACTORS[d.contractor];
+    d.tasks = makeTasks(h, d.levels, d.plan, d.contractor, G.week + rng.int(2, 5));
+    for (const t of d.tasks) { t.base = t.cost; t.extra = 0; }
+    d.estimate = {
+      weeks: estimateWeeks(h, d.levels, d.plan, d.contractor),
+      cost: d.tasks.reduce((s, t) => s + t.cost, 0),
+      arv: value(h, levelsAfter(d.levels, d.plan), G.market, { hidden: false }),
+    };
+    if (d.loan) {
+      const room = Math.max(0, HM.arvCap * d.estimate.arv - d.loan.purchase);
+      d.loan.holdback = round(Math.min(d.estimate.cost, room), 100);
+      if (d.loan.holdback) pay(G, d, round(d.loan.holdback * HM.points, 10), 'points');
+      if (d.loan.holdback < d.estimate.cost) note(d, G.week, `The lender is funding ${money(d.loan.holdback)} of the work. The rest comes out of your cash.`, 'money');
+    }
+    d.renoStart = G.week;
+    d.crewStart = G.week + c.start;
+    d.workers = d.contractor;
+    if (!d.tasks.length) { d.phase = 'ready'; d.workDone = G.week; return; }
+    d.phase = 'reno';
+    note(d, G.week, `${c.name} starts in ${c.start === 1 ? 'a week' : `${c.start} weeks`}. Permits are filed.`, 'info');
+  });
+}
+
+// ---------- Time ----------
+export function tick(G, rngIn) {
+  const run = rng => {
+    G.week++;
+    if (G.week % 4 === 0) monthly(G, rng);
+    const d = G.deal;
+    if (d && !d.pending) {
+      if (d.owned) holding(G, d, rng);
+      if (d.phase === 'reno') renoWeek(G, d, rng);
+      else if (d.phase === 'listed') listedWeek(G, d, rng);
+      else if (d.phase === 'contract') contractWeek(G, d, rng);
+      else if (d.phase === 'renting') rentingWeek(G, d, rng);
+      else if (d.phase === 'wholesale' && G.week >= d.wholesaleWeek) closeSale(G, d, d.wholesalePrice, rng);
+      if (d.owned && ['reno', 'ready', 'listed', 'plan'].includes(d.phase)) leaks(G, d, rng);
+      d.minCash = Math.min(d.minCash, G.cash);
+      crisis(G, d);
+    }
+    if (G.week % 2 === 0) G.history.push({ w: G.week, c: Math.round(G.cash) });
+  };
+  if (rngIn) run(rngIn); else withRng(G, run);
+}
+
+// Waiting with no house: the market moves and listings turn over.
+export function waitMonth(G) {
+  withRng(G, rng => { const end = G.week + 4 - (G.week % 4 || 0); while (G.week < end) tick(G, rng); });
+}
+
+export function canTick(G) {
+  const d = G.deal;
+  return !!d && !d.pending && ['reno', 'listed', 'contract', 'renting', 'wholesale'].includes(d.phase);
+}
+
+// ---------- Paying for things ----------
+function pay(G, d, amount, account, label) {
+  if (!amount) return;
+  const L = d.ledger;
+  if (account === 'reno' || account === 'surprise') {
+    // The lender's holdback pays for work first, then your cash.
+    const fromLoan = d.loan ? Math.min(amount, d.loan.holdback - d.loan.reno) : 0;
+    if (fromLoan > 0) d.loan.reno += fromLoan;
+    G.cash -= amount - Math.max(0, fromLoan);
+    L[account][label] = (L[account][label] || 0) + amount;
+    return;
+  }
+  G.cash -= amount;
+  if (account === 'purchase') return;
+  if (account === 'event') { L.events.push({ label, amount }); return; }
+  L[account] = (L[account] || 0) + amount;
+}
+
+function holding(G, d, rng) {
+  const h = d.house;
+  if (d.phase === 'renting') return;
+  const drawn = d.loan ? d.loan.purchase + d.loan.reno : 0;
+  const w = weeklyHolding(h, d.price, drawn, d.loan?.rate);
+  if (d.loan?.priv) w.interest += d.loan.priv * 0.15 / 52;
+  pay(G, d, w.interest, 'interest');
+  pay(G, d, w.tax, 'tax');
+  pay(G, d, w.insurance, 'insurance');
+  pay(G, d, w.utilities, 'utilities');
+  if (d.staged && d.phase === 'listed') pay(G, d, STAGING.weekly, 'staging');
+  // Hard money is a one-year loan. Past that, each extra quarter costs a point.
+  if (d.loan && !d.loan.refi && G.week - d.loan.start >= HM.term + 13 * d.loan.ext) {
+    const fee = round(drawn * 0.01, 10);
+    d.loan.ext++;
+    pay(G, d, fee, 'points');
+    note(d, G.week, `Your hard-money loan hit its ${d.loan.ext === 1 ? 'one-year term' : 'extension'}. Another quarter: ${money(fee)}.`, 'bad');
+  }
+  void rng;
+}
+
+function crisis(G, d) {
+  if (G.cash >= 0 || d.pending || ['closed', 'wholesale'].includes(d.phase)) return;
+  const est = lenderArv(G, d.house, d.levels);
+  const amount = round(Math.max(20000, 0.08 * est), 1000);
+  ask(d, {
+    kind: 'crisis', amount,
+    offer: round(asIsOffer(G, d), 500),
+    canBorrow: !d.privateUsed,
+  });
+}
+
+// What an investor would pay for it right now, work half done and all.
+function asIsOffer(G, d) {
+  const h = d.house;
+  let p = investorPrice(h, d.levels, G.market, 0.72);
+  for (const [iid, s] of Object.entries(d.issues)) if (s.state === 'known') p -= issueCost(h, iid);
+  return Math.max(p, 0.25 * h.sqft * HOODS[h.hood].ppsf * G.market.index);
+}
+
+// ---------- The job ----------
+function renoWeek(G, d, rng) {
+  const c = CONTRACTORS[d.workers];
+  if (G.week < d.crewStart) return;
+  const winter = [11, 0, 1].includes(monthOf(G.week));
+  const noShow = rng.chance(c.risk.noshow);
+  const cold = winter && rng.chance(0.5);
+  if (noShow) note(d, G.week, 'The crew didn\'t show up this week.', 'bad');
+  const outsideOpen = d.tasks.some(t => !t.complete && ['roof', 'curb'].includes(t.area) && G.week >= t.permitWeek);
+  if (cold && outsideOpen && !noShow) note(d, G.week, 'Too cold and wet to work outside this week.', 'bad');
+  if (d.contractor === 'premium' && rng.chance(0.04)) note(d, G.week, 'The crew put in a Saturday.', 'good');
+  const capIn = noShow ? 0 : c.speed * (d.contractor === 'premium' && rng.chance(0.04) ? 1.25 : 1);
+  const capOut = noShow || cold ? 0 : c.outside;
+  const progress = workWeek(d.tasks, G.week, capIn, capOut);
+
+  for (const [t, g] of progress) {
+    if (g <= 0) continue;
+    const first = t.done === 0;
+    if (first) startTask(G, d, t, rng);
+    if (G.week < (t.pausedUntil || 0)) continue;
+    t.done = Math.min(t.total, t.done + g);
+    const target = t.cost * Math.min(1, t.done / t.total);
+    const spend = Math.max(0, target - t.spent);
+    if (spend > 0) {
+      const extraShare = t.extra > 0 ? Math.min(spend, Math.max(0, t.extra - (t.extraSpent || 0)) * spend / Math.max(1, t.cost - t.spent)) : 0;
+      if (extraShare > 0) { pay(G, d, extraShare, 'surprise', t.area); t.extraSpent = (t.extraSpent || 0) + extraShare; }
+      pay(G, d, spend - extraShare, 'reno', t.area);
+      t.spent += spend;
+    }
+    if (!t.checked && t.done >= 0.08 * t.total) { t.checked = true; reveal(G, d, t, rng); }
+    if (t.done >= t.total - 1e-6 && !t.complete) finishTask(G, d, t, rng);
+  }
+
+  // Bad luck that can hit any job site.
+  const working = d.tasks.some(t => !t.complete && t.done > 0);
+  if (working) {
+    if (rng.chance(0.007)) { const a = round(rng.int(1500, 2600), 100); pay(G, d, a, 'event', 'Copper pipe and tools stolen from the site'); note(d, G.week, `Someone cleaned out the copper and the tools overnight: ${money(a)}.`, 'bad'); }
+    if (rng.chance(0.006)) { pay(G, d, 350, 'event', 'City fine for the dumpster'); note(d, G.week, 'A neighbor complained about the dumpster. The city fined you $350.', 'bad'); }
+    if (!d.priced && rng.chance(0.012)) {
+      d.priced = true;
+      let total = 0;
+      for (const t of d.tasks) if (!t.complete) { const up = round((t.cost - t.spent) * 0.07, 10); t.cost += up; t.extra += up; total += up; }
+      d.ledger.surprises.push({ label: 'Lumber and drywall prices went up 7%', amount: total });
+      note(d, G.week, 'Lumber and drywall went up 7%. Everything left on the job costs more.', 'bad');
+    }
+    if (c.risk.walkoff && rng.chance(c.risk.walkoff)) {
+      const left = d.tasks.reduce((s, t) => s + (t.complete ? 0 : t.cost - t.spent), 0);
+      const lost = round(left * 0.12, 100);
+      pay(G, d, lost, 'event', 'Deposit lost when the crew walked off');
+      note(d, G.week, `${c.name} walked off the job and kept the ${money(lost)} deposit.`, 'bad');
+      ask(d, { kind: 'walkoff', lost, left });
+    }
+  }
+  checkDone(G, d);
+}
+
+function checkDone(G, d) {
+  if (d.phase !== 'reno' || !d.tasks.every(t => t.complete) || d.pending || d.queue.length) return;
+  d.phase = 'ready'; d.workDone = G.week;
+  const spent = d.tasks.reduce((s, t) => s + t.spent, 0);
+  note(d, G.week, `The work is done: ${G.week - d.renoStart} weeks (the estimate was ${d.estimate.weeks}), ${money(spent)} spent of ${money(d.estimate.cost)} planned.`, 'info');
+  ask(d, { kind: 'done', weeks: G.week - d.renoStart, est: d.estimate.weeks, spent, planned: d.estimate.cost });
+}
+
+function startTask(G, d, t, rng) {
+  const h = d.house;
+  if (['kitchen', 'baths'].includes(t.area) && t.tier >= 2 && rng.chance(0.14)) {
+    const w = rng.int(1, 3);
+    t.pausedUntil = G.week + w;
+    note(d, G.week, `${t.area === 'kitchen' ? 'The cabinets are' : 'The tile and vanity are'} backordered: ${w} week${w > 1 ? 's' : ''}.`, 'bad');
+  }
+  if (t.area === 'floors' && h.year < 1960 && d.startLevels.floors <= 2 && !d.hardwood && rng.chance(0.4)) {
+    d.hardwood = true;
+    const save = round((t.cost - t.spent) * 0.4, 100);
+    t.cost -= save; t.base -= save;
+    d.ledger.hardwood = save;
+    note(d, G.week, `Pulled up the carpet: oak floors underneath, ready to refinish. Saved ${money(save)}.`, 'good');
+  }
+}
+
+function reveal(G, d, t, rng) {
+  for (const [iid, s] of Object.entries(d.issues)) {
+    if (s.state !== 'hidden' && !(s.state === 'known' && !s.decided)) continue;
+    const is = ISSUES[iid];
+    const main = is.area === t.area, side = (is.also || []).includes(t.area);
+    if (!main && !side) continue;
+    const p = main ? (isSystem(t.area) && t.tier === 1 ? 0.6 : 1) : 0.55;
+    if (s.state === 'known' || rng.chance(p)) foundIssue(G, d, iid);
+  }
+}
+
+function foundIssue(G, d, iid) {
+  const s = d.issues[iid];
+  if (s.decided) return;
+  s.decided = true;
+  if (s.state === 'hidden') s.state = 'found';
+  ask(d, { kind: 'issue', iid, cost: fixCost(d, iid), known: !!s.preBuy });
+}
+
+// Fixing an issue: its own cost, plus the work it forces (knob-and-tube means a rewire, whatever you'd planned).
+export function fixCost(d, iid) {
+  const is = ISSUES[iid], h = d.house;
+  let c = issueCost(h, iid);
+  if (is.needs) {
+    const t = d.tasks.find(x => x.area === is.area);
+    const have = t ? t.tier : 0;
+    if (have < is.needs) c += round((tierCost(h, is.area, is.needs, d.startLevels[is.area]) - (t ? tierCost(h, is.area, have, d.startLevels[is.area]) : 0)) * CONTRACTORS[d.workers].cost, 100);
+  }
+  return c;
+}
+
+function finishTask(G, d, t, rng) {
+  const c = CONTRACTORS[d.workers];
+  if (t.permit && !t.inspected) {
+    t.inspected = true;
+    if (rng.chance(c.risk.inspect)) {
+      const fee = rng.int(5, 18) * 100;
+      t.total += 0.6;
+      pay(G, d, fee, 'event', `Failed the ${AREAS[t.area].name.toLowerCase()} inspection`);
+      note(d, G.week, `Failed the ${AREAS[t.area].name.toLowerCase()} inspection. Fixes and a re-inspection: ${money(fee)}, another week.`, 'bad');
+      return;
+    }
+  }
+  t.complete = true;
+  const sloppyArea = !isSystem(t.area) || t.area === 'roof';
+  if (sloppyArea && !t.redone && rng.chance(c.risk.sloppy)) {
+    ask(d, { kind: 'sloppy', area: t.area, redo: round(t.base * 0.22, 100), weeks: Math.max(0.5, round(t.total * 0.4, 0.5)) });
+    return;
+  }
+  d.levels[t.area] = Math.max(d.levels[t.area], TIER_TARGET[t.tier]);
+  note(d, G.week, `${AREAS[t.area].name}: done. Now ${levelName(t.area, d.levels[t.area]).toLowerCase()}.`, 'good');
+}
+
+// Sewer lines and wet basements don't wait to be found.
+function leaks(G, d, rng) {
+  for (const [iid, s] of Object.entries(d.issues)) {
+    if (s.state !== 'hidden') continue;
+    const is = ISSUES[iid];
+    if (is.leaks && rng.chance(is.leaks)) {
+      note(d, G.week, iid === 'sewer' ? 'Sewage backed up into the basement floor drain.' : 'A heavy rain flooded the basement.', 'bad');
+      if (d.phase === 'reno' || d.phase === 'plan') foundIssue(G, d, iid);
+      else { s.state = 'found'; s.decided = true; ask(d, { kind: 'issue', iid, cost: fixCost(d, iid), known: false, late: true }); }
+    }
+  }
+}
+
+// ---------- Decisions ----------
+function ask(d, p) { if (d.pending) d.queue.push(p); else d.pending = p; }
+function next(d) { d.pending = d.queue.shift() || null; }
+
+export function resolve(G, choice) {
+  return withRng(G, rng => {
+    const d = G.deal, p = d?.pending;
+    if (!p) return;
+    const h = d.house;
+    switch (p.kind) {
+      case 'issue': {
+        const is = ISSUES[p.iid], s = d.issues[p.iid];
+        if (choice === 'fix' && d.phase !== 'reno') {
+          s.state = 'fixed';
+          if (is.needs) d.levels[is.area] = Math.max(d.levels[is.area], TIER_TARGET[is.needs]);
+          d.ledger.surprises.push({ label: is.name, amount: p.cost });
+          pay(G, d, p.cost, 'surprise', is.area);
+          note(d, G.week, `Fixed the ${is.name.toLowerCase()}: ${money(p.cost)}.`, 'money');
+        } else if (choice === 'fix') {
+          s.state = 'fixed';
+          let t = d.tasks.find(x => x.area === is.area);
+          if (!t) {
+            t = { area: is.area, tier: 0, total: 0, done: 0, cost: 0, spent: 0, base: 0, extra: 0, permit: false, permitWeek: 0, complete: false, checked: true, fix: true };
+            d.tasks.push(t);
+          }
+          const cost = p.cost;
+          if (is.needs && t.tier < is.needs) {
+            t.total += tierWeeks(h, is.area, is.needs) - tierWeeks(h, is.area, t.tier);
+            t.tier = is.needs; t.permit = needsPermit(is.area, t.tier);
+            if (t.permit && !t.permitWeek) t.permitWeek = G.week + 2;
+          }
+          t.total += is.weeks; t.cost += cost; t.extra += cost;
+          if (t.complete) t.complete = false;
+          d.ledger.surprises.push({ label: is.name, amount: cost });
+          note(d, G.week, `Fixing the ${is.name.toLowerCase()}: ${money(cost)}.`, 'money');
+        } else if (choice === 'patch') {
+          s.state = 'patched';
+          const cost = round(Math.max(500, issueCost(h, p.iid) * 0.3), 100);
+          pay(G, d, cost, 'event', `Patched: ${is.name.toLowerCase()}`);
+          note(d, G.week, `Patched the ${is.name.toLowerCase()} for ${money(cost)}. A good inspector may still find it.`, 'money');
+        } else {
+          s.state = 'known';
+          note(d, G.week, `Leaving the ${is.name.toLowerCase()}. It has to be disclosed when you sell.`, 'bad');
+        }
+        break;
+      }
+      case 'sloppy': {
+        const t = d.tasks.find(x => x.area === p.area);
+        if (choice === 'redo') {
+          t.redone = true; t.complete = false; t.total += p.weeks; t.cost += p.redo; t.extra += p.redo;
+          d.ledger.surprises.push({ label: `Redoing sloppy ${AREAS[p.area].name.toLowerCase()} work`, amount: p.redo });
+          note(d, G.week, `Redoing the ${AREAS[p.area].name.toLowerCase()}: ${money(p.redo)} and ${p.weeks} more weeks of work.`, 'money');
+        } else {
+          d.levels[p.area] = Math.max(d.levels[p.area], TIER_TARGET[t.tier] - 1);
+          d.sloppyKept = [...(d.sloppyKept || []), p.area];
+          note(d, G.week, `Living with the ${AREAS[p.area].name.toLowerCase()}. It came out ${levelName(p.area, d.levels[p.area]).toLowerCase()}.`, 'bad');
+        }
+        break;
+      }
+      case 'walkoff': {
+        const now = d.workers;
+        const to = choice === 'gc' ? 'gc' : 'budget';
+        const mult = (CONTRACTORS[to].cost / CONTRACTORS[now].cost) * 1.1;
+        let total = 0;
+        for (const t of d.tasks) if (!t.complete) { const up = round((t.cost - t.spent) * (mult - 1), 10); t.cost += up; t.extra += up; total += up; }
+        d.workers = to;
+        d.crewStart = G.week + (to === 'gc' ? 3 : 2);
+        d.ledger.surprises.push({ label: 'A new crew\'s prices for the rest of the job', amount: total });
+        note(d, G.week, to === 'gc' ? 'Hired Northgate Builders to finish. They start in three weeks, at their prices.' : 'Found another handyman. Starts in two weeks.', 'info');
+        break;
+      }
+      case 'done': break;
+      case 'crisis': {
+        if (choice === 'borrow' && p.canBorrow) {
+          d.privateUsed = true;
+          if (!d.loan) d.loan = { purchase: 0, holdback: 0, reno: 0, priv: 0, rate: 0, start: G.week, ext: 0, refi: true };
+          d.loan.priv += p.amount;
+          G.cash += p.amount;
+          pay(G, d, round(p.amount * 0.03, 10), 'points');
+          note(d, G.week, `Borrowed ${money(p.amount)} from a private lender at 15% and 3 points.`, 'bad');
+          next(d);
+          crisis(G, d);
+          return;
+        }
+        d.wholesalePrice = p.offer; d.wholesaleWeek = G.week + 2; d.phase = 'wholesale';
+        note(d, G.week, `Out of cash. Selling as-is to an investor for ${money(p.offer)}.`, 'bad');
+        break;
+      }
+      case 'wholesale': {
+        if (choice === 'sell') {
+          d.wholesalePrice = p.offer; d.wholesaleWeek = G.week + 2; d.phase = 'wholesale';
+          note(d, G.week, `Selling as-is to an investor for ${money(p.offer)}. Closing in two weeks.`, 'info');
+        }
+        break;
+      }
+      case 'offer': case 'final': offerChoice(G, d, p, choice, rng); return;
+      case 'buyerInspection': buyerInspectionChoice(G, d, p, choice, rng); return;
+      case 'fha': fhaChoice(G, d, p, choice); return;
+      case 'appraisal': appraisalChoice(G, d, p, choice, rng); return;
+      case 'news': break;
+      case 'rentDone': break;
+    }
+    next(d);
+    checkDone(G, d);
+  });
+}
+
+// ---------- Selling ----------
+export function saleValue(G, d, hidden = true) {
+  let v = value(d.house, d.levels, G.market, { hidden });
+  if (d.staged) v *= 1.015;
+  return v;
+}
+
+// The agent's number: what comps say, without the things only buyers notice.
+export function agentRange(G, d) {
+  const v = saleValue(G, d, false);
+  return { lo: round(v * 0.96, 5000), mid: round(v, 1000), hi: round(v * 1.04, 5000) };
+}
+
+export function listHouse(G, price, staged) {
+  const d = G.deal;
+  if (!d || !['ready', 'listed'].includes(d.phase)) return;
+  if (d.phase === 'ready') {
+    d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0 };
+    d.staged = !!staged;
+    if (staged) pay(G, d, STAGING.upfront, 'staging');
+    d.phase = 'listed';
+    note(d, G.week, `Listed at ${money(price)}${staged ? ', staged' : ''}.`, 'info');
+  } else if (price !== d.sale.price) {
+    if (price < d.sale.price) d.sale.drops++;
+    note(d, G.week, `${price < d.sale.price ? 'Dropped' : 'Raised'} the price to ${money(price)}.`, 'info');
+    d.sale.price = price;
+  }
+}
+
+function listedWeek(G, d, rng) {
+  const s = d.sale, hood = HOODS[d.house.hood];
+  s.weeks++;
+  const P = saleValue(G, d) * (1 - 0.004 * Math.max(0, s.weeks - 5));
+  const ratio = s.price / P;
+  const heat = hood.heat * demand(G.market) * (d.staged ? 1.15 : 1) * (([11, 0].includes(monthOf(G.week))) ? 0.7 : 1);
+  const shows = clamp(rng.poisson(4.5 * heat * Math.exp(-6 * (ratio - 1))), 0, 30);
+  s.showings += shows;
+  s.lastShowings = shows;
+  const lambda = 0.42 * heat * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
+  if (!rng.chance(1 - Math.exp(-lambda))) return;
+  const type = rng.weighted(Object.fromEntries(Object.entries(hood.buyers).filter(([, w]) => w > 0)));
+  const multiple = ratio < 0.975 && rng.chance(0.6);
+  let amt = P * rng.normal(0.975, 0.02);
+  if (multiple) amt = Math.max(amt, s.price * rng.float(1.0, 1.04));
+  amt = round(clamp(amt, s.price * 0.86, s.price * (multiple ? 1.06 : 1)), 500);
+  const concession = type === 'fha' && rng.chance(0.6) ? round(amt * 0.03, 100) : type === 'conventional' && rng.chance(0.22) ? round(amt * 0.02, 100) : 0;
+  const max = Math.max(amt, P * rng.normal(1.0, 0.015) + (multiple ? 0.02 * P : 0));
+  s.offers++;
+  ask(d, { kind: 'offer', type, amount: amt, concession, multiple, max: round(max, 500), weeks: { cash: 3, conventional: 5, fha: 6 }[type] });
+  note(d, G.week, `An offer: ${money(amt)} from a ${buyerName(type)} buyer${multiple ? ', one of several' : ''}.`, 'good');
+}
+
+export const buyerName = t => ({ cash: 'cash', conventional: 'conventional-loan', fha: 'FHA-loan' }[t]);
+
+function offerChoice(G, d, p, choice, rng) {
+  const s = d.sale;
+  const contract = amount => {
+    d.contract = { type: p.type, price: amount, concession: p.concession, start: G.week, close: G.week + p.weeks, inspected: false, appraised: p.type === 'cash' };
+    d.phase = 'contract';
+    note(d, G.week, `Under contract at ${money(amount)}. Closing in ${p.weeks} weeks if all goes well.`, 'good');
+    next(d);
+  };
+  if (choice === 'accept') return contract(p.amount);
+  if (choice === 'decline') { note(d, G.week, 'Turned the offer down.', 'info'); return next(d); }
+  const c = choice === 'list' ? s.price : round((s.price + p.amount) / 2, 500);
+  if (c <= p.max) return contract(c);
+  if (p.kind === 'final' || rng.chance(0.5)) { note(d, G.week, 'The buyer walked away from the counter.', 'bad'); return next(d); }
+  d.pending = { ...p, kind: 'final', amount: Math.min(p.max, c - 500), multiple: false };
+  note(d, G.week, `The buyer came back with ${money(d.pending.amount)}, their last offer.`, 'info');
+}
+
+function contractWeek(G, d, rng) {
+  const k = d.contract, h = d.house;
+  if (!k.inspected && G.week >= k.start + 1) {
+    k.inspected = true;
+    if (k.type === 'cash' && rng.chance(0.35)) { note(d, G.week, 'The cash buyer waived the inspection.', 'good'); return; }
+    const items = [], must = [];
+    for (const a of SYSTEMS) {
+      const lv = d.levels[a];
+      if (lv > 1) continue;
+      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, fix: round(tierCost(h, a, 2, lv), 100) };
+      const safety = lv === 0 || ['roof', 'electric', 'foundation'].includes(a);
+      (k.type === 'fha' && safety ? must : items).push(item);
+    }
+    for (const [iid, s] of Object.entries(d.issues)) {
+      const is = ISSUES[iid], cost = issueCost(h, iid);
+      let item = null;
+      if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * cost, 100), iid };
+      else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * cost, 100), iid }; }
+      else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid }; }
+      if (!item) continue;
+      item.fix = cost;
+      (k.type === 'fha' && is.safety ? must : items).push(item);
+    }
+    if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100 });
+    if (must.length) ask(d, { kind: 'fha', items: must, cost: must.reduce((s, i) => s + i.fix, 0) });
+    if (items.length) ask(d, { kind: 'buyerInspection', items, amount: items.reduce((s, i) => s + i.amount, 0) });
+    if (!must.length && !items.length) note(d, G.week, 'The buyer\'s inspection came back clean.', 'good');
+    return;
+  }
+  if (!k.appraised && G.week >= k.start + 3) {
+    k.appraised = true;
+    const appraised = round(saleValue(G, d, false) * rng.normal(1.0, 0.03), 500);
+    if (k.price > appraised + 1000) ask(d, { kind: 'appraisal', appraised, price: k.price });
+    else note(d, G.week, 'The appraisal came in at the contract price.', 'good');
+    return;
+  }
+  if (G.week === k.close - 1 && k.type !== 'cash' && !k.financingChecked) {
+    k.financingChecked = true;
+    if (rng.chance(0.04)) { backOnMarket(d, G.week, 'The buyer\'s financing fell through a week before closing. Back on the market.'); return; }
+  }
+  if (G.week >= k.close) closeSale(G, d, k.price, rng);
+}
+
+function backOnMarket(d, week, text) {
+  d.contract = null; d.phase = 'listed';
+  note(d, week, text, 'bad');
+  ask(d, { kind: 'news', text });
+}
+
+function buyerInspectionChoice(G, d, p, choice, rng) {
+  const k = d.contract;
+  if (choice === 'credit') {
+    d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount });
+    k.credit = (k.credit || 0) + p.amount;
+    note(d, G.week, `Gave the buyer a ${money(p.amount)} credit.`, 'money');
+    return next(d);
+  }
+  if (choice === 'half') {
+    const half = round(p.amount / 2, 100);
+    if (rng.chance(0.55)) {
+      d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection (negotiated)', amount: half });
+      k.credit = (k.credit || 0) + half;
+      note(d, G.week, `The buyer took ${money(half)}.`, 'good');
+      return next(d);
+    }
+    d.pending = { ...p, halfTried: true };
+    note(d, G.week, 'The buyer wants the full amount.', 'bad');
+    return;
+  }
+  // Refuse.
+  const walk = Math.min(0.85, 0.1 + 12 * p.amount / k.price);
+  if (rng.chance(walk)) { d.queue = d.queue.filter(x => x.kind !== 'fha'); next(d); return backOnMarket(d, G.week, 'You wouldn\'t budge, so the buyer walked.'); }
+  note(d, G.week, 'You held firm, and the buyer let it go.', 'good');
+  next(d);
+}
+
+function fhaChoice(G, d, p, choice) {
+  const k = d.contract;
+  if (choice === 'fix') {
+    for (const it of p.items) {
+      if (it.area) d.levels[it.area] = Math.max(d.levels[it.area], 3);
+      if (it.iid) d.issues[it.iid].state = 'fixed';
+      d.ledger.surprises.push({ label: `Required by the buyer's FHA lender: ${it.label.toLowerCase()}`, amount: it.fix });
+      pay(G, d, it.fix, 'surprise', it.area || ISSUES[it.iid].area);
+    }
+    k.close += 2;
+    note(d, G.week, `Made the repairs the FHA appraiser required: ${money(p.cost)}. Closing pushed back two weeks.`, 'money');
+    return next(d);
+  }
+  d.queue = d.queue.filter(x => x.kind !== 'buyerInspection');
+  next(d);
+  backOnMarket(d, G.week, 'Without the repairs, the FHA loan can\'t close. The buyer is gone.');
+}
+
+function appraisalChoice(G, d, p, choice, rng) {
+  const k = d.contract;
+  if (choice === 'match') { k.price = p.appraised; note(d, G.week, `Dropped the price to the appraisal, ${money(p.appraised)}.`, 'money'); return next(d); }
+  if (choice === 'split') {
+    if (rng.chance(0.6)) { k.price = round((p.price + p.appraised) / 2, 500); note(d, G.week, `Met the buyer halfway at ${money(k.price)}.`, 'info'); return next(d); }
+    next(d); return backOnMarket(d, G.week, 'The buyer couldn\'t cover the gap and walked.');
+  }
+  if (rng.chance(0.3)) { note(d, G.week, 'The buyer brought extra cash to cover the gap.', 'good'); return next(d); }
+  next(d); backOnMarket(d, G.week, 'You held the price over the appraisal, and the buyer walked.');
+}
+
+function closeSale(G, d, price, rng) {
+  const L = d.ledger;
+  const whole = d.phase === 'wholesale';
+  L.sale = price;
+  if (whole) { L.how = 'wholesale'; pay(G, d, round(price * 0.01, 10), 'sellClosing'); }
+  else {
+    pay(G, d, round(price * COMMISSION, 10), 'commission');
+    pay(G, d, round(price * SELL_CLOSING, 10), 'sellClosing');
+    const k = d.contract;
+    if (k?.concession) L.credits.push({ label: 'Closing-cost help for the buyer', amount: k.concession });
+  }
+  for (const c of L.credits) G.cash -= c.amount;
+  G.cash += price;
+  if (d.loan) G.cash -= d.loan.purchase + d.loan.reno + d.loan.priv;
+  d.minCash = Math.min(d.minCash, G.cash);
+  d.phase = 'closed'; d.closedWeek = G.week;
+  d.summary = summarize(G, d);
+  note(d, G.week, `Sold for ${money(price)}.`, 'good');
+  void rng;
+}
+
+// Sell to an investor as-is, any time before it's under contract.
+export function offerAsIs(G) {
+  const d = G.deal;
+  if (!d || !['plan', 'reno', 'ready', 'listed'].includes(d.phase) || d.pending) return;
+  withRng(G, rng => ask(d, { kind: 'wholesale', offer: round(asIsOffer(G, d) * rng.normal(1, 0.03), 500) }));
+}
+
+// ---------- Renting it out instead ----------
+export function rentTerms(G) {
+  const d = G.deal;
+  const h = d.house, hood = HOODS[h.hood];
+  const v = saleValue(G, d);
+  const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
+  const refi = owed ? round(Math.min(0.75 * v, owed + 0), 1000) : 0;
+  const costs = round(refi * 0.02, 10);
+  const cashNeeded = Math.max(0, owed - refi) + costs;
+  const rent = round(v * hood.rentYield / 12, 25);
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate: round(G.market.rate + 0.9, 0.05), ok: cashNeeded <= G.cash };
+}
+
+export function rentOut(G) {
+  const d = G.deal;
+  if (!d || !['ready', 'listed'].includes(d.phase) || d.pending) return;
+  const t = rentTerms(G);
+  if (!t.ok) return;
+  if (d.loan) {
+    G.cash -= Math.max(0, t.owed - t.refi);
+    pay(G, d, t.costs, 'points');
+    d.loan = { purchase: t.refi, holdback: 0, reno: 0, priv: 0, rate: t.rate / 100, start: G.week, ext: 0, refi: true };
+  }
+  d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4 };
+  d.phase = 'renting';
+  d.ledger.how = 'rental';
+  note(d, G.week, `Renting it out at ${money(t.rent)} a month. It goes back on the market in a year.`, 'info');
+}
+
+function rentingWeek(G, d, rng) {
+  const r = d.rental, h = d.house, hood = HOODS[h.hood];
+  r.weeks++;
+  const occupied = G.week >= r.vacantUntil;
+  const rent = occupied ? r.rent * 12 / 52 : 0;
+  G.cash += rent; d.ledger.rent += rent;
+  const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 : 0;
+  const costs = d.price * hood.tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
+  G.cash -= costs; d.ledger.rentCosts += costs;
+  if (rng.chance(0.035)) {
+    const fix = rng.int(3, 20) * 100;
+    G.cash -= fix; d.ledger.rentCosts += fix;
+    note(d, G.week, rng.pick(['The tenant\'s dishwasher died', 'A pipe froze and split', 'The garage door opener quit', 'A storm took down a gutter']) + `: ${money(fix)}.`, 'bad');
+  }
+  if (r.weeks === 30 && rng.chance(0.2)) { r.vacantUntil = G.week + rng.int(4, 9); note(d, G.week, 'The tenant broke the lease and moved out. It\'s empty until a new one moves in.', 'bad'); }
+  if (r.weeks >= 52) {
+    // A year in, sell it with the tenant gone.
+    const price = round(saleValue(G, d) * rng.normal(0.975, 0.02), 500);
+    d.contract = null;
+    note(d, G.week, 'The lease is up. Selling it.', 'info');
+    for (let i = 0; i < 6; i++) {
+      G.week++;
+      if (G.week % 4 === 0) monthly(G, rng);
+      const w = sumObj(weeklyHolding(h, d.price, d.loan ? d.loan.purchase : 0, d.loan?.rate));
+      G.cash -= w; d.ledger.rentCosts += w;
+    }
+    closeSale(G, d, price, rng);
+  }
+}
+
+// ---------- The ledger ----------
+export function ledgerLines(d) {
+  const L = d.ledger;
+  const sum = o => Object.values(o).reduce((s, v) => s + v, 0);
+  const lines = [];
+  const add = (label, amount, extra = {}) => { if (Math.round(amount)) lines.push({ label, amount: Math.round(amount), ...extra }); };
+  add(L.how === 'wholesale' ? 'Sold as-is to an investor' : 'Sale price', L.sale, { strong: true });
+  add('Purchase price', -L.price);
+  add('Seller credit from your inspection', L.sellerCredit);
+  add('Closing costs to buy', -L.buyClosing);
+  add('Inspection', -L.inspection);
+  add('Loan points and fees', -L.points);
+  add('Interest', -L.interest);
+  add('Property tax', -L.tax);
+  add('Insurance', -L.insurance);
+  add('Utilities', -L.utilities);
+  add('Renovation', -sum(L.reno), { areas: Object.entries(L.reno).map(([a, v]) => [AREAS[a].name, Math.round(v)]) });
+  add('Surprises', -sum(L.surprise), { items: L.surprises.filter(s => s.amount).map(s => [s.label, Math.round(s.amount)]) });
+  add('Other costs', -L.events.reduce((s, e) => s + e.amount, 0), { items: L.events.map(e => [e.label, -Math.round(e.amount)]) });
+  add('Staging', -L.staging);
+  add('Rent collected', L.rent);
+  add('Rental costs and mortgage interest', -L.rentCosts);
+  add('Agent commissions', -L.commission);
+  add('Closing costs to sell', -L.sellClosing);
+  add('Credits to the buyer', -L.credits.reduce((s, c) => s + c.amount, 0), { items: L.credits.map(c => [c.label, -Math.round(c.amount)]) });
+  return lines;
+}
+
+function summarize(G, d) {
+  const h = d.house, L = d.ledger, hood = HOODS[h.hood];
+  const profit = Math.round(G.cash - d.cashStart);
+  const invested = Math.max(1, d.cashStart - d.minCash);
+  const weeks = d.closedWeek - d.ownedWeek;
+  const reno = Object.values(L.reno).reduce((s, v) => s + v, 0);
+  const surprises = Object.values(L.surprise).reduce((s, v) => s + v, 0);
+  const lessons = [];
+  const m = G.market;
+  const val = lv => value(h, lv, m, { hidden: false });
+  const final = d.levels, base = val(final);
+  const perArea = [];
+  for (const a of AREA_IDS) {
+    const t = d.tasks.find(x => x.area === a && x.tier && !x.fix);
+    const spent = L.reno[a] || 0;
+    const added = base - val({ ...final, [a]: d.startLevels[a] });
+    if (t || spent) perArea.push({ area: a, tier: t ? t.tier : 0, spent: Math.round(spent), added: Math.round(added) });
+  }
+  if (L.how !== 'wholesale') {
+    // Over-improving: the work cost more than buyers here paid for it.
+    for (const pa of perArea) {
+      if (pa.spent - pa.added > 5000 && pa.spent > 1.3 * pa.added && !isSystem(pa.area)) {
+        lessons.push({ v: pa.spent - pa.added, text: `Over-improved the ${AREAS[pa.area].name.toLowerCase()}: it cost ${money(pa.spent)} and added about ${money(Math.max(0, pa.added))}. ${hood.name} buyers expect ${levelName(pa.area, Math.round(hood.expect)).toLowerCase()}, not ${levelName(pa.area, TIER_TARGET[pa.tier]).toLowerCase()}.` });
+      }
+    }
+    // Leaving money on the table.
+    for (const a of FINISHES) {
+      if (d.tasks.find(x => x.area === a && x.tier)) continue;
+      let best = null;
+      for (let t = 1; t <= 3; t++) {
+        if (!tierUseful(d.startLevels, a, t)) continue;
+        const gain = val({ ...final, [a]: TIER_TARGET[t] }) - base - tierCost(h, a, t, d.startLevels[a]);
+        if (!best || gain > best.gain) best = { t, gain, cost: tierCost(h, a, t, d.startLevels[a]) };
+      }
+      if (best && best.gain > 4000) lessons.push({ v: best.gain, text: `Left money on the table: a ${tierName(a, best.t).toLowerCase()} of the ${AREAS[a].name.toLowerCase()} would have cost about ${money(best.cost)} and paid back about ${money(best.cost + best.gain)}.` });
+    }
+  }
+  // Paying too much.
+  const rule = 0.7 * L.sale - reno - surprises;
+  if (L.price > rule * 1.04 && L.how !== 'rental') lessons.push({ v: L.price - rule, text: `Paid ${money(L.price)}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.` });
+  // Surprises.
+  const found = Object.entries(d.issues).filter(([, s]) => ['found', 'fixed', 'patched', 'known'].includes(s.state) && !s.preBuy);
+  if (surprises > 3000) {
+    const names = L.surprises.filter(x => x.amount > 0).map(x => x.label.charAt(0).toLowerCase() + x.label.slice(1)).slice(0, 4);
+    const catchable = d.inspection === 'none' ? found.filter(([iid]) => ISSUES[iid].inspect >= 0.5).map(([iid]) => ISSUES[iid].name.toLowerCase()) : [];
+    lessons.push({ v: surprises, text: `Surprises cost ${money(surprises)}${names.length ? ` (${listify(names)})` : ''}.${catchable.length ? ` You waived the inspection, which would likely have flagged the ${listify(catchable)}.` : ''}` });
+  }
+  const buyerFound = Object.entries(d.issues).filter(([, s]) => s.buyerFound).map(([iid]) => ISSUES[iid].name.toLowerCase());
+  const credits = L.credits.reduce((s, c) => s + c.amount, 0);
+  if (credits > 0.02 * L.sale) lessons.push({ v: credits, text: `Credits to the buyer came to ${money(credits)}${buyerFound.length ? `: their inspector found the ${listify(buyerFound)}` : ''}.` });
+  // Time.
+  if (d.estimate && d.workDone) {
+    const over = (d.workDone - d.renoStart) - d.estimate.weeks;
+    const perWeek = (L.interest + L.tax + L.insurance + L.utilities) / Math.max(1, weeks);
+    if (over >= 3) lessons.push({ v: over * perWeek, text: `The job ran ${over} weeks over the estimate. Holding the house cost about ${money(perWeek)} a week.` });
+  }
+  if (d.sale && d.sale.weeks > 8) lessons.push({ v: d.sale.weeks * 900, text: `It sat ${d.sale.weeks} weeks on the market${d.sale.drops ? ` through ${d.sale.drops} price drop${d.sale.drops > 1 ? 's' : ''}` : ''}. Pricing it at the comps from day one usually sells faster for about the same money.` });
+  const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
+  if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
+  if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
+  if (L.how === 'wholesale') lessons.push({ v: 1e9, text: 'Sold as-is to an investor, who will do the flip you couldn\'t finish.' });
+  if (profit > 0 && L.price < 0.62 * L.sale && !(L.price > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * L.price / L.sale)}% of what it sold for.` });
+  lessons.sort((a, b) => b.v - a.v);
+  return {
+    id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
+    startLevels: d.startLevels, levels: d.levels, how: L.how,
+    bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested,
+    weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea,
+    lessons: lessons.slice(0, 4).map(l => l.text),
+    verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',
+  };
+}
+
+// Back to town with the money (or without it).
+export function finishDeal(G) {
+  const d = G.deal;
+  if (d?.phase !== 'closed') return;
+  G.flips.push(d.summary);
+  G.deal = null;
+  if (G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length };
+  checkBroke(G);
+}
+
+function checkBroke(G) {
+  if (!G.deal && G.cash < BROKE_BELOW && !G.over) G.over = { week: G.week, reason: G.cash < 0 ? 'debt' : 'broke' };
+}
+
+// ---------- Bits ----------
+function note(d, w, text, tone = 'info') { d.log.push({ w, text, tone }); if (d.log.length > 200) d.log.shift(); }
+export function money(n, opts = {}) {
+  const neg = n < 0, a = Math.abs(Math.round(n));
+  const s = opts.short && a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M` : opts.short && a >= 1e4 ? `${Math.round(a / 1000)}K` : a.toLocaleString('en-US');
+  return `${neg ? '−' : ''}$${s}`;
+}
+const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
+export function projections(G, house, levels, plan, contractor, price, financing) {
+  const cost = planCost(house, levels, plan, contractor);
+  const weeks = estimateWeeks(house, levels, plan, contractor);
+  const arv = value(house, levelsAfter(levels, plan), G.market, { hidden: false });
+  const loan = financing === 'hard' ? Math.min(HM.ltv * price, HM.arvCap * lenderArv(G, house, levels)) : 0;
+  const reno = financing === 'hard' ? Math.min(cost, Math.max(0, HM.arvCap * arv - loan)) : 0;
+  const hold = weeklyHolding(house, price, loan + reno * 0.6);
+  const sellWeeks = Math.round(7 / HOODS[house.hood].heat);
+  const holdWeeks = weeks + sellWeeks;
+  const costs = price * BUY_CLOSING + (loan + reno) * HM.points + sumObj(hold) * holdWeeks + arv * (COMMISSION + SELL_CLOSING) + expectedCreditsSafe(house, levelsAfter(levels, plan));
+  const profit = arv - price - cost - costs;
+  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost) };
+}
+function expectedCreditsSafe(h, lv) {
+  let c = 0;
+  for (const a of SYSTEMS) if (lv[a] <= 1) c += 0.8 * tierCost(h, a, 2, lv[a]);
+  return c;
+}
+
+export { START_CASH, GOAL };
+
+// What a week of owning the house costs right now.
+export function weeklyBurn(G) {
+  const d = G.deal;
+  if (!d?.owned) return 0;
+  const drawn = d.loan ? d.loan.purchase + d.loan.reno : 0;
+  if (d.phase === 'renting') return Math.round(d.price * HOODS[d.house.hood].tax / 52 + d.price * 0.005 / 52 + (d.loan ? d.loan.purchase * d.loan.rate / 52 : 0));
+  const w = sumObj(weeklyHolding(d.house, d.price, drawn, d.loan?.rate));
+  return Math.round(w + (d.loan?.priv ? d.loan.priv * 0.15 / 52 : 0) + (d.staged && d.phase === 'listed' ? STAGING.weekly : 0));
+}
