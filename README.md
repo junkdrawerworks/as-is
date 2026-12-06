@@ -46,10 +46,12 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 - `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews and the hidden problems.
 - `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
 - `js/sim.js`: the game: offers, inspections, closing, the weekly job, selling, renting, and the ledger.
+- `js/rng.js`: the seeded random numbers. The run's generator is saved with it, so the same choices from the same save always play out the same way.
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.
 - `js/edge-guard.js`: keeps a drag on the slider near the screen's edge from turning into Android's Back.
-- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `e2e.mjs` plays a flip in the real page.
+- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `e2e.mjs` plays a flip in the real page, and `fixtures/` holds runs saved by earlier versions that must still load and finish.
+- `scripts/build.mjs`: `npm run build` bundles the game into `dist/as-is.html`, one self-contained file, and `dist/artifact.html`, the same page without its `<html>` wrapper for hosts that supply their own. `dist/` isn't committed.
 - `fonts/`: Bricolage Grotesque and Public Sans (SIL Open Font License), served from here so nothing loads from elsewhere.
 - `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.
 
