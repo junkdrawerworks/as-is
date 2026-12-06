@@ -411,9 +411,11 @@ function startTask(G, d, t, rng) {
     t.pausedUntil = G.week + w;
     note(d, G.week, `${t.area === 'kitchen' ? 'The cabinets are' : 'The tile and vanity are'} backordered: ${w} week${w > 1 ? 's' : ''}.`, 'bad');
   }
-  if (t.area === 'floors' && h.year < 1960 && d.startLevels.floors <= 2 && !d.hardwood && rng.chance(0.4)) {
+  if (t.area === 'floors' && t.base > 0 && h.year < 1960 && d.startLevels.floors <= 2 && !d.hardwood && rng.chance(0.4)) {
     d.hardwood = true;
-    const save = round((t.cost - t.spent) * 0.4, 100);
+    // It saves on the floors work that was planned, not on surprises already added to the task (an asbestos crew
+    // costs the same either way), so the extra stays as it was.
+    const save = round(Math.max(0, t.base - (t.spent - (t.extraSpent || 0))) * 0.4, 100);
     t.cost -= save; t.base -= save;
     d.ledger.hardwood = save;
     note(d, G.week, `Pulled up the carpet: oak floors underneath, ready to refinish. Saved ${money(save)}.`, 'good');

@@ -289,3 +289,27 @@ test('the week of the inspection runs on the clock: the market still moves that 
   }
   assert.ok(checked >= 5, `only ${checked} inspected offers`);
 });
+
+test('the oak floors under the carpet only discount the floors', () => {
+  // A pre-1960 house with carpet, a floors refresh, and a surprise added to the floors before the crew gets to them.
+  let checked = 0;
+  for (let seed = 1; seed <= 400 && checked < 25; seed++) {
+    const G = S.newGame(seed);
+    const l = G.listings.find(x => x.house.year < 1960 && x.house.levels.floors <= 2 && S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+    if (!l) continue;
+    l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), floors: 1 }, contractor: 'gc' };
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+    if (!G.deal) continue;
+    S.startWork(G);
+    const t = G.deal.tasks.find(x => x.area === 'floors');
+    t.cost += 4600; t.extra += 4600; G.deal.ledger.surprises.push({ label: 'Asbestos floor tile', amount: 4600 });
+    for (let i = 0; i < 100 && G.deal.phase === 'reno'; i++) { if (G.deal.pending) S.resolve(G, { sloppy: 'keep' }[G.deal.pending.kind] || 'ok'); else S.tick(G); }
+    if (!G.deal.hardwood) continue;
+    checked++;
+    assert.ok(t.base >= 0, `the floors' own cost went negative (${t.base}) after the oak floors discount`);
+    const surprise = Object.values(G.deal.ledger.surprise).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(surprise - 4600) < 2, `the surprise cost ${surprise}, not the 4600 it was billed at`);
+    assert.ok(G.deal.ledger.reno.floors > 0, 'the floors work is missing from the renovation lines');
+  }
+  assert.ok(checked >= 5, `only ${checked} houses with oak floors`);
+});
