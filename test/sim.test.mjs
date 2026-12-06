@@ -1454,3 +1454,53 @@ test('a flip saved before the ledger kept its reasons still closes to a ledger t
   }
   assert.ok(n >= 3 && old >= 2, `only ${n} old flips closed, ${old} with the older credits wording`);
 });
+
+// A house of your own, finished with nothing to do, under contract to an FHA-loan buyer: its systems serviced except
+// as set, no problems hidden in it, and the contract as listedWeek would make it.
+function fhaContract(seed, set = {}) {
+  const G = S.newGame(seed);
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => x.kind !== 'hot');
+  l.draft = { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+  G.cash = 500000;
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.15 / 500) * 500, 'cash', 'none');
+  const d = G.deal;
+  S.startWork(G);
+  d.issues = {};
+  Object.assign(d.levels, { roof: 3, hvac: 3, electric: 3, plumbing: 3, foundation: 3 }, set);
+  S.listHouse(G, S.agentRange(G, d).mid, false);
+  d.phase = 'contract';
+  d.contract = { type: 'fha', price: d.sale.price, concession: 0, start: G.week, close: G.week + 6, inspected: false, appraised: false };
+  return G;
+}
+// Runs a contract to its FHA repair card, answering the others the usual way; returns the card or null.
+function toFhaCard(G) {
+  for (let i = 0; i < 20; i++) {
+    const q = G.deal.pending;
+    if (q?.kind === 'fha') return q;
+    if (q) { S.resolve(G, { buyerInspection: 'credit', appraisal: 'match' }[q.kind] || 'ok'); continue; }
+    if (!S.canTick(G)) return null;
+    S.tick(G);
+  }
+  return null;
+}
+
+// HUD's minimum property requirements ask for a roof that keeps the water out, not a new one: the FHA lender's
+// required repair costs the Repair tier, which is what it leaves the roof at (serviced).
+test('an FHA lender\'s required repair of a failing roof costs a repair and leaves it serviced', () => {
+  let n = 0;
+  for (const seed of [3, 5, 8, 13, 21]) {
+    const G = fhaContract(seed, { roof: 1 }), d = G.deal, h = d.house;
+    const p = toFhaCard(G);
+    assert.ok(p, `seed ${seed}: no FHA repair card`);
+    const repair = M.round(M.tierCost(h, 'roof', 1, 1), 100);
+    assert.deepEqual(p.items.map(i => [i.area, i.fix]), [['roof', repair]], `seed ${seed}: the roof repair should cost ${repair}`);
+    assert.equal(p.cost, repair);
+    S.resolve(G, 'fix');
+    assert.equal(d.levels.roof, 3, 'the repair should leave the roof serviced');
+    assert.equal(d.ledger.surprises.find(x => x.kind === 'fha').amount, repair);
+    const s = sell(G);
+    assert.ok(s && adds(s) && itemsAdd(s), `seed ${seed}: the ledger doesn't add up`);
+    n++;
+  }
+  assert.equal(n, 5);
+});

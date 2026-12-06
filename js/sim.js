@@ -734,9 +734,11 @@ function contractWeek(G, d, rng) {
     for (const a of SYSTEMS) {
       const lv = d.levels[a];
       if (lv > 1) continue;
-      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, fix: round(tierCost(h, a, 2, lv), 100), why: 'failing' };
+      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, why: 'failing' };
       const safety = lv === 0 || ['roof', 'electric', 'foundation'].includes(a);
-      (k.type === 'fha' && safety ? must : items).push(item);
+      // An FHA lender wants it brought up to standard, not replaced: the Repair tier, which leaves it serviced.
+      if (k.type === 'fha' && safety) must.push({ ...item, fix: round(tierCost(h, a, 1, lv), 100) });
+      else items.push(item);
     }
     for (const [iid, s] of Object.entries(d.issues)) {
       const is = ISSUES[iid], cost = issueCost(h, iid);
