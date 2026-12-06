@@ -1282,7 +1282,7 @@ test('running out of cash says when, what was left and what the private loan cos
   assert.ok(adds(s) && !s.lines.some(l => /private/i.test(l.label)), 'the private loan\'s cost is only for the lesson; its points and interest are in their lines');
   assert.match(s.lessons[0], new RegExp(`^Out of cash, you sold to an investor for \\$${S.money(s.sold).slice(1)}\\. Finished, the agent put it at about \\$[\\d,]+\\. \\$[\\d,]+ of the work was half done when you sold, and an investor pays nothing for half a job\\.$`));
   const e = d.estimate, c = d.crisis;
-  assert.equal(s.lessons[1], `You ran out of cash in week ${c.into} of the job, with ${S.money(c.left)} of work still to pay for. You'd planned ${S.money(M.round(e.cost, 100))} of work: ${S.money(M.round(c.holdback, 100))} from the lender and ${S.money(M.round(e.cost - c.holdback, 100))} from your ${S.money(M.round(e.cash, 100))} in cash. The private loan cost ${S.money(M.round(cost, 10))} in points and interest.`);
+  assert.equal(s.lessons[1], `You ran out of cash in week ${c.into} of the job, with ${S.money(c.left)} of work still to pay for. You'd planned ${S.money(M.round(e.cost, 100))} of work: ${S.money(M.round(c.holdback, 100))} from the lender and ${S.money(M.round(e.cost - c.holdback, 100))} in cash, and started it with ${S.money(M.round(e.cash, 100))}. The private loan cost ${S.money(M.round(cost, 10))} in points and interest.`);
   // What it tied up is your cash, not the debt; and below zero at the end, the verdict says how far.
   assert.equal(s.invested, Math.round(d.cashStart - Math.max(0, d.minCash)));
   assert.ok(s.endCash < 0 && s.endCash === Math.round(G.cash));

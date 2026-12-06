@@ -1192,8 +1192,8 @@ function cashLesson(d) {
         const lender = Math.min(e.cost, c.holdback), own = e.cost - lender, work = money(round(e.cost, 100));
         const cash = e.cash != null ? money(round(e.cash, 100)) : null;
         parts.push(own < 500 ? `You'd planned ${work} of work, all of it from the lender${cash ? `, and started it with ${cash} in cash` : ''}.`
-          : lender ? `You'd planned ${work} of work: ${money(round(lender, 100))} from the lender and ${money(round(own, 100))} ${cash ? `from your ${cash} in cash` : 'in cash'}.`
-            : `You'd planned ${work} of work, all of it ${cash ? `from your ${cash} in cash` : 'in cash'}.`);
+          : lender ? `You'd planned ${work} of work: ${money(round(lender, 100))} from the lender and ${money(round(own, 100))} in cash${cash ? `, and started it with ${cash}` : ''}.`
+            : `You'd planned ${work} of work, all of it in cash${cash ? `, and started it with ${cash}` : ''}.`);
       }
     } else if (c.phase === 'listed') parts.push(`You ran out of cash while it was listed, ${c.into} week${c.into === 1 ? '' : 's'} in.`);
     else if (c.phase === 'renting') parts.push(`You ran out of cash while it was rented out, ${c.into} week${c.into === 1 ? '' : 's'} into the lease.`);
