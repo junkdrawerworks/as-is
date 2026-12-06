@@ -792,28 +792,40 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
 });
 
-// Every closing in a few careers of each style, with the deal as it closed.
-function closings(styles = ['sensible', 'casual', 'overbuild'], seeds = 24) {
-  const out = [];
-  for (const style of styles) for (let s = 1; s <= seeds; s++) {
-    playRun(s * 7919, { style, maxWeeks: 520, stop: G => { const d = G.deal; if (d?.phase === 'closed' && !out.some(x => x.d === d)) out.push({ d, under: S.soldUnder(G, d) }); return false; } });
+// Every closing in a few careers of each style, with the deal as it closed (worked out once, for every test that reads it).
+let closed = null;
+function closings() {
+  if (closed) return closed;
+  closed = [];
+  for (const style of ['sensible', 'casual', 'overbuild']) for (let s = 1; s <= 24; s++) {
+    playRun(s * 7919, { style, maxWeeks: 520, stop: G => { const d = G.deal; if (d?.phase === 'closed' && !closed.some(x => x.d === d)) closed.push({ d, under: S.soldUnder(G, d), G: { market: JSON.parse(JSON.stringify(G.market)) } }); return false; } });
   }
-  return out;
+  return closed;
 }
+// A lesson that names the house's hidden factor, the thing the comps don't show.
+const namesFactor = t => /than the comps suggested|the comps didn't/.test(t);
 
-test('a sale well under the agent\'s number says why, and blames the comps only when buyers did pay less for that house', () => {
+test('a sale well under the agent\'s number says why, and blames the comps only when that explains at least half the gap', () => {
   const all = closings();
-  let comps = 0, appraisal = 0;
+  let comps = 0, appraisal = 0, notHalf = 0;
   for (const { d, under } of all) {
-    const L = d.ledger, mid = d.sale?.agentMid, f = d.house.factor;
+    const L = d.ledger, mid = d.sale?.agentMid, f = d.house.factor, lessons = d.summary.lessons;
+    assert.ok(lessons.filter(namesFactor).length <= 1, `${d.house.address}: two lessons name the hidden factor: ${lessons.join(' | ')}`);
     if (L.how !== 'sold') { assert.equal(under, null); continue; }
     assert.ok(mid, 'the agent\'s number wasn\'t kept when it was listed');
-    if (L.sale < 0.97 * mid && f < 0.98) {
-      assert.ok(under && d.summary.lessons.includes(under.text), `${d.house.address}: sold ${L.sale} against ${mid} (factor ${f.toFixed(3)}), no lesson`);
+    const gap = 1 - L.sale / mid;
+    if (L.sale < 0.97 * mid && f < 0.98 && 1 - f >= gap / 2) {
+      assert.equal(under?.cause, 'factor', `${d.house.address}: sold ${L.sale} against ${mid} (factor ${f.toFixed(3)}), not blamed on the comps`);
       assert.ok(under.text.startsWith(`It sold for ${S.money(L.sale)}, `) && under.text.includes(`% under the agent's ${S.money(mid)}. Buyers here paid about `) && under.text.includes('less for this house than the comps suggested'), under.text);
+      // Said once: on its own, or inside the lesson on how long it sat (or crowded out by four weightier ones).
+      assert.ok(lessons.includes(under.text) || lessons.some(t => /^Listed .* it sat .* less for this house than the comps suggested/.test(t)) || lessons.length === 4, `${d.house.address}: ${lessons.join(' | ')}`);
       comps++;
     }
-    if (f >= 1) assert.ok(!d.summary.lessons.some(t => /than the comps suggested/.test(t)), `${d.house.address}: factor ${f.toFixed(3)}, yet the ledger blames the comps`);
+    if (L.sale < 0.97 * mid && f < 0.98 && 1 - f < gap / 2) {
+      notHalf++;
+      assert.ok(!lessons.some(t => /than the comps suggested/.test(t)), `${d.house.address}: factor ${f.toFixed(3)} is ${Math.round(100 * (1 - f))}% of a ${Math.round(100 * gap)}% gap, yet the comps take the blame`);
+    }
+    if (f >= 1) assert.ok(!lessons.some(namesFactor), `${d.house.address}: factor ${f.toFixed(3)}, yet the ledger blames the comps`);
     if (under && /^The appraiser/.test(under.text)) {
       const a = d.contract.appraisal;
       assert.ok(a && a.price > a.appraised && L.sale < a.price, 'an appraisal lesson with no appraisal cut');
@@ -821,7 +833,50 @@ test('a sale well under the agent\'s number says why, and blames the comps only 
     }
     if (L.sale >= 0.97 * mid) assert.equal(under, null, 'a lesson for an ordinary sale');
   }
-  assert.ok(comps > 30 && appraisal > 5, `only ${comps} sales blamed on the comps and ${appraisal} on an appraisal`);
+  assert.ok(comps > 30 && appraisal > 5 && notHalf > 5, `only ${comps} sales blamed on the comps, ${appraisal} on an appraisal and ${notHalf} with the factor too small to blame`);
+});
+
+// The round-1 review's case: a house buyers liked 3% less than its comps, listed 12% under the agent's number, that sold
+// 15% under it. The listing price is the cause, not the comps.
+test('a small hidden factor isn\'t blamed for a sale far under the agent\'s number', () => {
+  const G = S.newGame(1);
+  const d = { house: { factor: 0.97 }, contract: { price: 255000 }, sale: { agentMid: 300000, price: 264000, start: 264000, week: 0, weeks: 4, drops: 0 }, ledger: { how: 'sold', sale: 255000 } };
+  const u = S.soldUnder(G, d);
+  assert.equal(u.cause, 'listed');
+  assert.equal(u.text, 'It sold for $255,000, 15% under the agent\'s $300,000. You listed it at $264,000.');
+  assert.ok(!S.saleLessons(G, d).some(l => namesFactor(l.text)));
+  // The same house sold 5% under: 3% of 5% is more than half, so the comps are the cause.
+  d.ledger.sale = d.contract.price = 285000; d.sale.price = d.sale.start = 300000;
+  assert.equal(S.soldUnder(G, d).cause, 'factor');
+});
+
+// How long it sat says why. Listed at the agent's number on a house buyers liked less than its comps, the advice to
+// price it at the comps is wrong: it was. The lesson says what the showings said, and takes in the sale under the
+// number so the cause is named once. Over the number, the old advice stands; with no hidden cause, the season or rates.
+test('a house listed at the agent\'s number that sat is never told to price it at the comps', () => {
+  const G = S.newGame(1);
+  const mk = (extra = {}) => ({
+    house: { factor: 0.966, ...extra.house }, contract: { price: 196000 },
+    sale: { agentMid: 215000, price: 196000, start: 215000, week: 0, weeks: 16, drops: 3, early: { showings: 12, offers: 0 }, ...extra.sale },
+    ledger: { how: 'sold', sale: 196000 },
+  });
+  const texts = d => S.saleLessons(G, d).map(l => l.text);
+  assert.deepEqual(texts(mk()), ['Listed at the agent\'s $215,000, it sat 16 weeks through 3 price drops, and sold for $196,000, 9% under it. Buyers saw something the comps didn\'t, and the showings said so early: 12 in the first four weeks, no offers.']);
+  // An offer in those weeks: the showings still count, 'no offers' goes.
+  assert.match(texts(mk({ sale: { early: { showings: 15, offers: 1 } } }))[0], /said so early: 15 in the first four weeks\.$/);
+  // The factor explains most of a smaller gap: said as the comps lesson says it, in one lesson.
+  const near = mk({ house: { factor: 0.96 } }); near.ledger.sale = near.contract.price = 205000; near.sale.drops = 1;
+  assert.deepEqual(texts(near), ['Listed at the agent\'s $215,000, it sat 16 weeks through 1 price drop, and sold for $205,000, 5% under it. Buyers here paid about 4% less for this house than the comps suggested, and the showings said so early: 12 in the first four weeks, no offers.']);
+  // Listed well over the agent's number: the old advice.
+  assert.match(texts(mk({ sale: { start: 240000 } })).at(-1), /^It sat 16 weeks on the market through 3 price drops\. Pricing it at the comps from day one/);
+  // No hidden cause, at the agent's number: listed in December, it says so; otherwise nothing about time.
+  const dec = mk({ house: { factor: 1.01 } }); dec.ledger.sale = dec.contract.price = 211000;
+  assert.deepEqual(texts(dec), []);
+  dec.sale.week = 40; // December 2027
+  assert.deepEqual(texts(dec), ['It sat 16 weeks through 3 price drops: it went on the market in December, when fewer buyers are out looking.']);
+  // A save from before the agent's number was kept: the old text.
+  const old = mk(); delete old.sale.agentMid; delete old.sale.early;
+  assert.match(texts(old)[0], /Pricing it at the comps from day one/);
 });
 
 test('a sale under the agent\'s number with no hidden cause says what got it there, and only when well under', () => {

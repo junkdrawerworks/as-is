@@ -638,8 +638,9 @@ export function listHouse(G, price, staged) {
   const d = G.deal;
   if (!d || !['ready', 'listed'].includes(d.phase)) return;
   if (d.phase === 'ready') {
-    // agentMid: the agent's number when it was listed, for the ledger (saves from before it was kept go without).
-    d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0, agentMid: agentRange(G, d).mid };
+    // For the ledger (saves from before each was kept go without): agentMid, the agent's number when it was listed;
+    // early, the showings and offers in its first four weeks.
+    d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0, agentMid: agentRange(G, d).mid, early: { showings: 0, offers: 0 } };
     d.staged = !!staged;
     if (staged) pay(G, d, STAGING.upfront, 'staging');
     d.phase = 'listed';
@@ -660,10 +661,12 @@ function listedWeek(G, d, rng) {
   const shows = clamp(rng.poisson(4.5 * heat * Math.exp(-6 * (ratio - 1))), 0, 30);
   s.showings += shows;
   s.lastShowings = shows;
+  const early = s.early && s.weeks <= 4 ? s.early : null;
+  if (early) early.showings += shows;
   const lambda = 0.42 * heat * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
   if (!rng.chance(1 - Math.exp(-lambda))) return;
   // Whoever made the offer came to see it.
-  if (!shows) { s.showings++; s.lastShowings = 1; }
+  if (!shows) { s.showings++; s.lastShowings = 1; if (early) early.showings++; }
   const type = rng.weighted(Object.fromEntries(Object.entries(hood.buyers).filter(([, w]) => w > 0)));
   const multiple = ratio < 0.975 && rng.chance(0.6);
   let amt = P * rng.normal(0.975, 0.02);
@@ -672,6 +675,7 @@ function listedWeek(G, d, rng) {
   const concession = type === 'fha' && rng.chance(0.6) ? round(amt * 0.03, 100) : type === 'conventional' && rng.chance(0.22) ? round(amt * 0.02, 100) : 0;
   const max = Math.max(amt, P * rng.normal(1.0, 0.015) + (multiple ? 0.02 * P : 0));
   s.offers++;
+  if (early) early.offers++;
   ask(d, { kind: 'offer', type, amount: amt, concession, multiple, max: round(max, 500), weeks: { cash: 3, conventional: 5, fha: 6 }[type] });
   note(d, G.week, `An offer: ${money(amt)} from a ${buyerName(type)} buyer${multiple ? ', one of several' : ''}.`, 'good');
 }
@@ -990,30 +994,70 @@ export function ledgerLines(d) {
 
 // A profit under this share of the sale price is a thin margin.
 const THIN = 0.05;
+const pct = x => Math.round(100 * x);
+const factorText = h => `Buyers here paid about ${pct(1 - h.factor)}% less for this house than the comps suggested`;
 
-// A house that sold well under the agent's number when it was listed, and why. The likeliest cause first: buyers who
-// liked this house less than its comps (its hidden factor, which no estimate sees), then an appraisal that cut the
-// price. When your own price drops got it there, the lesson about how long it sat says so. Otherwise only well
-// under (offers arrive a little under value by design), with what got it there. Saves from before the number was kept
-// go without.
+// A house that sold well under the agent's number when it was listed, and why. Buyers who liked this house less than
+// its comps (its hidden factor, which no estimate sees) are blamed only when that accounts for at least half the gap;
+// then an appraisal that cut the price. When your own price drops got it there, the lesson about how long it sat says
+// so. Otherwise only well under (offers arrive a little under value by design), with what got it there. Saves from
+// before the number was kept go without. cause and head are for joining it with the lesson on how long it sat.
 export function soldUnder(G, d) {
   const L = d.ledger, s = d.sale, k = d.contract, h = d.house;
   const mid = s?.agentMid;
   if (!mid || L.how !== 'sold' || L.sale >= 0.97 * mid) return null;
-  const v = mid - L.sale, head = `It sold for ${money(L.sale)}, ${Math.round(100 * (1 - L.sale / mid))}% under the agent's ${money(mid)}.`;
-  if (h.factor < 0.98) return { v, text: `${head} Buyers here paid about ${Math.round(100 * (1 - h.factor))}% less for this house than the comps suggested: something no estimate catches.` };
+  const gap = 1 - L.sale / mid, v = mid - L.sale, head = `It sold for ${money(L.sale)}, ${pct(gap)}% under the agent's ${money(mid)}.`;
+  if (h.factor < 0.98 && 1 - h.factor >= gap / 2) return { v, cause: 'factor', head, text: `${head} ${factorText(h)}: something no estimate catches.` };
   if (k?.appraisal && k.appraisal.price >= 0.97 * mid) {
     const a = k.appraisal;
-    return { v, text: `The appraiser came in at ${money(a.appraised)}, ${money(a.price - a.appraised)} under the contract, and ${L.sale === a.appraised ? 'you dropped to it' : `you met the buyer halfway at ${money(L.sale)}`}.` };
+    return { v, cause: 'appraisal', head, text: `The appraiser came in at ${money(a.appraised)}, ${money(a.price - a.appraised)} under the contract, and ${L.sale === a.appraised ? 'you dropped to it' : `you met the buyer halfway at ${money(L.sale)}`}.` };
   }
   if (s.drops || L.sale >= 0.95 * mid) return null;
   const listedAt = G.market.history.find(x => x.w >= s.week)?.i, fell = listedAt ? 1 - G.market.index / listedAt : 0;
   const offered = k?.appraisal?.price ?? k?.price;
-  const cause = s.price < 0.97 * mid ? `You listed it at ${money(s.price)}.`
-    : offered && offered < 0.97 * s.price ? `You took an offer ${money(s.price - offered)} under your list price.`
-      : fell > 0.02 ? `The market fell ${Math.round(fell * 100)}% while it was listed.`
-        : s.weeks > 5 ? `It sat ${s.weeks} weeks, and a listing that's gone stale draws lower offers.` : 'The offers came in under it.';
-  return { v, text: `${head} ${cause}` };
+  const [cause, why] = s.price < 0.97 * mid ? ['listed', `You listed it at ${money(s.price)}.`]
+    : offered && offered < 0.97 * s.price ? ['offer', `You took an offer ${money(s.price - offered)} under your list price.`]
+      : fell > 0.02 ? ['market', `The market fell ${Math.round(fell * 100)}% while it was listed.`]
+        : s.weeks > 5 ? ['stale', `It sat ${s.weeks} weeks, and a listing that's gone stale draws lower offers.`] : ['offers', 'The offers came in under it.'];
+  return { v, cause, head, text: `${head} ${why}` };
+}
+
+// How long it sat, when that was more than eight weeks, and why. Listed over the agent's number (or in a save from
+// before it was kept): price it at the comps. At or under it, on a house buyers liked less than its comps: that's why,
+// and the lesson takes in a sale under the agent's number, so only one lesson names the cause. Otherwise the season
+// or a rise in rates, when either was at work; else nothing, since the price wasn't the problem.
+function satLesson(G, d, under) {
+  const s = d.sale, L = d.ledger, h = d.house, mid = s?.agentMid;
+  if (!s || s.weeks <= 8) return null;
+  const v = s.weeks * 900, drops = s.drops ? ` through ${s.drops} price drop${s.drops > 1 ? 's' : ''}` : '';
+  if (!mid || s.start > 1.03 * mid) return { v, text: `It sat ${s.weeks} weeks on the market${drops}. Pricing it at the comps from day one usually sells faster for about the same money.` };
+  if (h.factor < 0.98) {
+    const atMid = s.start >= 0.97 * mid;
+    const listed = atMid ? `Listed at the agent's ${money(mid)}` : `Listed at ${money(s.start)}, under the agent's ${money(mid)}`;
+    const sold = L.how === 'sold' && L.sale < 0.97 * mid ? `, and sold for ${money(L.sale)}, ${pct(1 - L.sale / mid)}% under ${atMid ? 'it' : 'the agent\'s number'}` : '';
+    const e = s.early, early = e ? `, and the showings said so early: ${e.showings} in the first four weeks${e.offers ? '' : ', no offers'}` : '';
+    return { v: Math.max(v, under?.v || 0), merged: true, text: `${listed}, it sat ${s.weeks} weeks${drops}${sold}. ${under?.cause === 'factor' ? factorText(h) : 'Buyers saw something the comps didn\'t'}${early}.` };
+  }
+  const mo = monthOf(s.week), r0 = G.market.history.find(x => x.w >= s.week)?.r, r1 = G.market.rate;
+  const reason = [11, 0].includes(mo) ? `it went on the market in ${mo === 11 ? 'December' : 'January'}, when fewer buyers are out looking`
+    : r0 != null && r1 - r0 >= 0.3 ? `mortgage rates rose from ${r0.toFixed(2)}% to ${r1.toFixed(2)}% while it was listed, and higher rates mean fewer buyers` : '';
+  return reason ? { v, reason, text: `It sat ${s.weeks} weeks${drops}: ${reason}.` } : null;
+}
+
+// How the sale went, against the agent's number and in time on the market: the sale under it and how long it sat, as
+// one lesson when they'd tell the same story, so one cause is named once (an appraisal cut is its own).
+export function saleLessons(G, d) {
+  const under = soldUnder(G, d), sat = satLesson(G, d, under), out = [];
+  const say = (kind, v, text) => out.push({ kind, v, text });
+  if (sat?.merged) {
+    say('sale', sat.v, sat.text);
+    if (under?.cause === 'appraisal') say('appraisal', under.v, under.text);
+  } else if (sat?.reason && ['stale', 'offers'].includes(under?.cause)) say('sale', Math.max(sat.v, under.v), `${under.head} ${sat.text}`);
+  else {
+    if (under) say(under.cause === 'appraisal' ? 'appraisal' : 'sale', under.v, under.text);
+    if (sat) say('sat', sat.v, sat.text);
+  }
+  return out;
 }
 
 // Everyday names for the systems, for the lessons.
@@ -1072,9 +1116,8 @@ function summarize(G, d) {
   const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;
   if (over && profit < 0) lessons.push({ v: paid - rule, text: `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.` });
   else if (over && profit < THIN * L.sale) lessons.push({ v: (paid - rule) / 4, text: `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.` });
-  // Sold well under the agent's number.
-  const under = soldUnder(G, d);
-  if (under) lessons.push(under);
+
+  lessons.push(...saleLessons(G, d));
   // Surprises, by kind. Before an as-is sale mid-job only part of what was agreed was spent, so each kind counts at
   // that share (and to the $100).
   const agreed = L.surprises.filter(x => x.amount > 0), agreedTotal = agreed.reduce((s, x) => s + x.amount, 0);
@@ -1118,7 +1161,6 @@ function summarize(G, d) {
     const perWeek = (L.interest + L.tax + L.insurance + L.utilities) / Math.max(1, weeks);
     if (over >= 3) lessons.push({ v: over * perWeek, text: `The job ran ${over} weeks over the estimate. Holding the house cost about ${money(perWeek)} a week.` });
   }
-  if (d.sale && d.sale.weeks > 8) lessons.push({ v: d.sale.weeks * 900, text: `It sat ${d.sale.weeks} weeks on the market${d.sale.drops ? ` through ${d.sale.drops} price drop${d.sale.drops > 1 ? 's' : ''}` : ''}. Pricing it at the comps from day one usually sells faster for about the same money.` });
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
   if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
