@@ -664,6 +664,39 @@ test('the offer sheet and How it works say the loan runs a year, and what winter
   assert.match(html, /Lender covers \$[\d,]+ at 11% \+ 1\.5 points for a year \(each extra quarter costs a point\), and most of the work\./);
 });
 
+// Paying cash for a big house can leave less in the bank than the plan's work, with nothing from a lender toward it:
+// the job then runs out of cash partway. The offer sheet says so above the verdict, and with hard money only when the
+// lender's share of the work (what startWork holds back) leaves more for your cash than you'd have.
+test('paying cash that leaves less than the plan\'s work says so on the offer sheet', () => {
+  const G = S.newGame(37);
+  G.cash = 500000;
+  const l = G.listings.slice().sort((a, b) => b.asking - a.asking)[0];
+  const plan = Object.fromEntries(AREA_IDS.map(a => [a, M.tierUseful(l.house.levels, a, 3) ? 3 : 0]));
+  l.draft = { plan, contractor: 'gc' };
+  const work = M.planCost(l.house, l.house.levels, plan, 'gc');
+  const amount = Math.round((G.cash - 40000) / 1.02 / 500) * 500;
+  const sheetAt = financing => V.sheetHTML(V.offerSheet(G, { screen: 'listing', listing: l.id, offer: { amount, financing, inspection: 'general', result: null } }));
+  const t = S.offerTerms(G, l, amount, 'cash', 'general');
+  assert.ok(t.ok && t.left < work, `setup: left ${t.left}, work ${work}`);
+  const cash = sheetAt('cash');
+  const warn = `<p class="warn">That leaves ${S.money(t.left)} for ${S.money(work)} of work out of your cash (paying cash, the lender pays for none of it). You'd run out partway and borrow from a private lender at 15%, or sell to an investor.</p>`;
+  assert.ok(cash.includes(warn), 'no warning that the cash left won\'t cover the work');
+  assert.ok(cash.indexOf(warn) < cash.indexOf('data-verdict='), 'the warning is under the verdict');
+  // With hard money the lender holds back its share of the work; only what's left of the plan comes from cash.
+  const h = S.offerTerms(G, l, amount, 'hard', 'general'), p = S.projections(G, l.house, l.house.levels, plan, 'gc', amount, 'hard');
+  const own = work - M.round(Math.min(work, Math.max(0, M.HM.arvCap * p.arv - h.loan)), 100);
+  const hard = sheetAt('hard');
+  assert.equal(hard.includes('of work out of your cash'), h.ok && h.left < own, `hard money: left ${h.left}, work from cash ${own}`);
+  // Hard money with just enough cash to close leaves less than the lender's share doesn't cover.
+  G.cash = h.need + h.reserve + 1000;
+  const thin = S.offerTerms(G, l, amount, 'hard', 'general');
+  assert.ok(thin.ok && thin.left < own, `setup: left ${thin.left}, work from cash ${own}`);
+  assert.ok(sheetAt('hard').includes(`<p class="warn">That leaves ${S.money(thin.left)} for ${S.money(own)} of work out of your cash. You'd run out partway`), 'no warning with hard money');
+  // Plenty of cash: no warning.
+  G.cash = 5e6;
+  assert.ok(!sheetAt('cash').includes('of work out of your cash'), 'a warning with cash to spare');
+});
+
 test('the plan\'s numbers box splits its costs into lines that add up, and waits for a plan', () => {
   const { G, l } = planned(5);
   const ui = { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' };

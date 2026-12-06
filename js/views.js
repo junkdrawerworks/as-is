@@ -445,6 +445,12 @@ export function offerSheet(G, ui) {
   const terms = S.offerTerms(G, l, o.amount, o.financing, o.inspection);
   const plan = planned(l) ? planCost(l.house, l.house.levels, l.draft.plan, l.draft.contractor) : null;
   const pct = Math.round((o.amount / l.asking) * 100);
+  const proj = plan != null ? S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing) : null;
+  // The work that comes out of your own cash once you own it: all of it paying cash; with hard money, what the lender's
+  // share (startWork's holdback: up to 70% of the value fixed up, less the loan) leaves. Less than that left in the
+  // bank means running out of cash partway through the job.
+  const fromCash = proj && terms.ok ? plan - (o.financing === 'cash' ? 0 : round(Math.min(plan, Math.max(0, HM.arvCap * proj.arv - terms.loan)), 100)) : 0;
+  const short = fromCash > 0 && terms.left < fromCash ?`<p class="warn">That leaves ${$(terms.left)} for ${$(fromCash)} of work out of your cash${o.financing === 'cash' ? ' (paying cash, the lender pays for none of it)' : ''}. You'd run out partway and borrow from a private lender at 15%, or sell to an investor.</p>` : '';
   const r = o.result;
   const parts = [
     ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
@@ -471,10 +477,9 @@ export function offerSheet(G, ui) {
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
-      ['verdict', `${planned(l) ? verdict(S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, o.amount, o.financing), o.amount)
-        : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
+      ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
-      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
+      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 && !short ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
       ['actions', `<div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
     );
   }
