@@ -289,6 +289,11 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .decide p { margin: 8px 0; }
 .items { list-style: none; padding: 0; margin: 8px 0; }
 .items li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+/* The work-done sheet: the house bought against done, then the job's weeks, money and the agent's number. */
+.reveal { margin: 10px 0 0; }
+.reveal .seg { margin-bottom: 8px; }
+.done-tiles { margin-top: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.done-tiles .down b { color: var(--down); }
 .offer-card { background: var(--card); border-radius: 14px; padding: 14px; display: grid; box-shadow: var(--shadow); }
 .offer-card b { font: 800 2rem var(--display); }
 .offer-card span { color: var(--muted); font-size: .9rem; }

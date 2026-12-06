@@ -189,13 +189,26 @@ const weekAtOpen = await page.evaluate(() => window.__asis.G.week);
 await page.waitForTimeout(1000);
 assert.deepEqual(await page.evaluate(() => [window.__asis.G.week, window.__asis.ui.running]), [weekAtOpen, false], 'weeks kept passing behind an open room');
 await page.click('.sheet .btn.primary');
-let foldChecked = false;
+let foldChecked = false, doneChecked = false;
+const tags = sel => page.$$eval(`${sel} .ba-tag`, els => els.map(e => e.textContent));
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
   if (state === 'closed:') break;
+  if (state === 'ready:done' && !doneChecked) {
+    // The work is done: the house as bought against as it is now, inside or out, with the weeks, the money and the
+    // agent's number under it.
+    doneChecked = true;
+    assert.deepEqual(await tags('.sheet .reveal'), ['Bought', 'Done'], 'the work-done sheet has no Bought/Done slider');
+    assert.match(await page.$eval('.sheet .done-tiles', e => e.innerText.replace(/\s+/g, ' ')), /Weeks \d+ estimate \d+ Spent \$[\d.]+[KM] of \$[\d.]+[KM] planned Worth \$[\d.]+[KM] \$[\d.]+[KM]?–\$?[\d.]+[KM]/i, 'the work-done sheet has no tiles');
+    await page.tap('.sheet .reveal [data-tab="outside"]');
+    assert.equal(await page.$eval('.sheet .reveal .ba-after svg', e => e.getAttribute('viewBox')), '0 0 400 250', 'the slider did not go outside');
+    await page.tap('.sheet .reveal [data-tab="inside"]');
+    assert.equal(await page.$eval('.sheet .reveal .ba-after svg', e => e.getAttribute('viewBox')), '0 0 400 300', 'the slider did not come back inside');
+  }
   if (state.endsWith(':') && state.startsWith('ready')) {
-    // The ready screen opens at its top.
+    // The ready screen opens at its top, with the house as bought against as it is now.
     await until(() => page.evaluate(() => scrollY === 0), 3000, 'the ready screen did not open at its top');
+    assert.deepEqual(await tags('main .art-wrap'), ['Bought', 'Now'], 'the ready screen has no Bought/Now slider');
     // Tap 'Rent it out' once (it asks to be sure) and tick Stage it, then list instead: neither carries over.
     await page.tap('[data-details="later"] summary');
     await page.tap('[data-act="rent"]');
@@ -213,6 +226,7 @@ for (let i = 0; i < 400; i++) {
     assert.ok(await page.evaluate(() => window.__asis.G.deal.staged), 'Stage it was ticked but the house was listed without staging');
     assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out for a year/, 'the listed screen opened with the rent confirmation armed');
     assert.equal(await page.evaluate(() => window.__asis.ui.stage), false, 'Stage it stays ticked for the next house');
+    assert.ok(!await page.$('main .art-wrap .ba'), 'the house listed still shows the Bought/Now slider');
     continue;
   }
   // When the house sells, the ledger opens at its top, with the verdict in view, however far down you were.
@@ -234,6 +248,7 @@ for (let i = 0; i < 400; i++) {
   await page.click('[data-act="step"]');
 }
 assert.ok(await page.isVisible('.verdict .stamp'), 'no ledger at the end of the flip');
+assert.ok(doneChecked, 'the job ended without the work-done sheet');
 assert.ok(await page.$('.verdict.land'), 'the stamp should come down on a ledger that just closed');
 await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= document.getElementById('top').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
 const ledger = await page.evaluate(() => { const s = window.__asis.G.deal.summary; return { sum: s.lines.reduce((t, l) => t + l.amount, 0), profit: s.profit }; });

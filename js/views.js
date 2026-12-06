@@ -494,7 +494,11 @@ export function deal(G, ui) {
   const progress = d.phase === 'reno' ? Object.fromEntries(d.tasks.map(t => [t.area, t.complete ? 1 : t.done / t.total])) : null;
   const ph = d.phase === 'reno' ? 'reno' : d.phase === 'listed' ? 'listed' : d.phase === 'contract' ? 'contract' : '';
   const furnish = ['listed', 'contract', 'ready'].includes(d.phase) && d.staged !== false ? (d.staged || d.phase === 'ready' ? 'staged' : 'empty') : d.phase === 'reno' ? 'empty' : 'old';
-  out.push(['art', `<div class="art-wrap">${views(ui)}${houseArt(h, d.levels, ui, { tappable: true, progress, phase: ph, furnish, issues: issueList(d) })}</div>`]);
+  // Done and not yet listed, the house as you bought it against as it is now (once there's work to see); otherwise the
+  // house as it stands, every part tappable.
+  const art = d.phase === 'ready' && AREA_IDS.some(a => d.levels[a] !== d.startLevels[a]) ? reveal(h, d, ui, 'Now', furnish)
+    : houseArt(h, d.levels, ui, { tappable: true, progress, phase: ph, furnish, issues: issueList(d) });
+  out.push(['art', `<div class="art-wrap">${views(ui)}${art}</div>`]);
   if (d.phase === 'reno') out.push(['job', job(G, d)]);
   if (d.phase === 'ready') out.push(['ready', ready(G, d, ui)]);
   if (d.phase === 'listed') out.push(...listed(G, d, ui));
@@ -505,6 +509,11 @@ export function deal(G, ui) {
   // Last, so it can stay pinned to the bottom of the screen over the whole page.
   if (S.canTick(G)) out.push(['clock', clock(G, ui)]);
   return out;
+}
+
+// The house as you bought it against as it is now, outside or in as the tab says.
+function reveal(h, d, ui, now, furnish) {
+  return slider(houseArt(h, d.startLevels, ui, { furnish: 'old', label: 'When you bought it' }), houseArt(h, d.levels, ui, { furnish, issues: issueList(d), label: 'Now' }), 'Bought', now, 45);
 }
 
 function clock(G, ui) {
@@ -703,9 +712,22 @@ export function decision(G, ui) {
     case 'walkoff': head = 'The crew walked off the job';
       body = `<p>${CONTRACTORS.budget.name} took the deposit and stopped answering. ${$(p.lost)} is gone, and ${$(p.left)} of work is left.</p>`;
       opts = opt('gc', 'Hire Northgate Builders', 'licensed, starts in 3 weeks, their prices', true) + opt('another', 'Find another handyman', 'starts in 2 weeks, same risks'); break;
-    case 'done': head = 'The work is done';
-      body = `<p>${plural(p.weeks, 'week')} (the estimate was ${p.est}). ${$(p.spent)} spent of ${$(p.planned)} planned${p.spent > p.planned * 1.03 ? `, ${$(p.spent - p.planned)} over` : ''}.</p>`;
+    case 'done': {
+      // The payoff: the house as you bought it against as it is now, then the job's weeks and money and what the agent
+      // would put it at.
+      head = 'The work is done';
+      const a = S.agentRange(G, d), over = p.spent > p.planned * 1.03, k = n => $(n, { short: true });
+      // The agent's range, short enough for a third of a phone: '$230–250K'.
+      const lo = k(a.lo), hi = k(a.hi), range = /[KM]$/.test(lo) && lo.slice(-1) === hi.slice(-1) ? `${lo.slice(0, -1)}–${hi.slice(1)}` : `${lo}–${hi}`;
+      body = `<p>The crew's gone. Here's what you bought and what you have now.</p>
+        <div class="reveal">${views(ui)}${reveal(h, d, ui, 'Done', 'staged')}</div>
+        <div class="stats done-tiles">
+          <div><small>Weeks</small><b>${p.weeks}</b><span>estimate ${p.est}</span></div>
+          <div class="${over ? 'down' : ''}"><small>Spent</small><b>${k(p.spent)}</b><span>of ${k(p.planned)} planned</span></div>
+          <div><small>Worth</small><b>${k(a.mid)}</b><span class="range">${range}</span></div>
+        </div>`;
       opts = opt('ok', 'Get it ready to list', '', true); break;
+    }
     case 'crisis': head = 'You\'re out of cash';
       body = `<p>The bills don't stop: interest, taxes, the crew. You're ${$(-G.cash)} short.</p>`;
       opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, '15% interest and 3 points', true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow); break;
