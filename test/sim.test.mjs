@@ -454,3 +454,79 @@ test('a problem that shows itself while the house is listed says what happened, 
   S.resolve(G, 'fix');
   assert.ok(Math.abs(before - G.cash - p.cost) < 1, 'the fix was not paid at once');
 });
+
+// A player who picks at random among the legal choices at every turn, from a seeded generator so a failure can be
+// replayed. Across many careers: every flip's ledger adds up, line by line and to the cash that moved, nothing is
+// left pending or queued when a house closes, the cash is always the ledger plus what's owed, and no run gets stuck
+// (a house with nothing to decide that the clock can't move and you can't act on).
+test('random choices at every turn never break a ledger or leave a run stuck', () => {
+  const owed = d => (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
+  let flips = 0, rented = 0, asIs = 0;
+  for (let run = 0; run < 60; run++) {
+    let r = (run * 2654435761 + 12345) >>> 0;
+    const rnd = () => ((r = (r * 1103515245 + 12345) >>> 0) / 2 ** 32);
+    const pick = a => a[Math.floor(rnd() * a.length)];
+    const G = S.newGame(1000 + run);
+    const where = () => `run ${run} week ${G.week}`;
+    for (let step = 0; step < 8000 && !G.over && G.week < 300; step++) {
+      assert.ok(Number.isFinite(G.cash), `${where()}: cash is ${G.cash}`);
+      const d = G.deal;
+      if (d?.owned && d.phase !== 'closed') {
+        const lines = S.ledgerLines(d), credits = d.ledger.credits.reduce((s, c) => s + c.amount, 0);
+        const gap = G.cash - (d.cashStart + total(lines) + credits + owed(d));
+        assert.ok(Math.abs(gap) <= lines.length + 2, `${where()} (${d.phase}): cash is ${Math.round(gap)} off the ledger`);
+      }
+      if (!d) {
+        const ok = G.listings.filter(l => S.offerTerms(G, l, Math.round(l.asking * 1.05 / 500) * 500, 'hard', 'general').ok);
+        if (!ok.length || rnd() < 0.2) { S.waitMonth(G); continue; }
+        const l = pick(ok);
+        const plan = M.bestPlan(l.house, l.house.levels, G.market);
+        for (const a of AREA_IDS) { if (rnd() < 0.25) plan[a] = Math.floor(rnd() * 4); if (plan[a] && !M.tierUseful(l.house.levels, a, plan[a])) plan[a] = 0; }
+        l.draft = { plan, contractor: pick(['budget', 'gc', 'gc', 'premium']) };
+        const res = S.makeOffer(G, l.id, Math.round(l.asking * (0.88 + rnd() * 0.22) / 500) * 500, pick(['hard', 'hard', 'cash']), pick(['none', 'general', 'full']));
+        if (res.status === 'countered' && rnd() < 0.7) S.takeCounter(G, l.id);
+        if (!G.deal) S.waitMonth(G);
+        continue;
+      }
+      const p = d.pending;
+      if (p) {
+        if (p.kind === 'inspection') { S.inspectionChoice(G, pick(p.asked ? ['walk', 'proceed', 'proceed'] : ['walk', 'credit', 'proceed', 'proceed'])); continue; }
+        const choices = {
+          issue: ['fix', 'leave', ...(ISSUES[p.iid]?.safety ? [] : ['patch'])], sloppy: ['redo', 'keep'], walkoff: ['gc', 'another'], done: ['ok'],
+          crisis: p.canBorrow ? ['borrow', 'sell'] : ['sell'], wholesale: ['keep', 'sell'], final: ['accept', 'decline'],
+          offer: ['accept', 'decline', 'mid', ...(p.amount < d.sale?.price ? ['list'] : [])],
+          buyerInspection: ['refuse', 'credit', ...(p.halfTried ? [] : ['half'])], fha: ['fix', 'walk'], appraisal: ['hold', 'split', 'match'], news: ['ok'],
+        }[p.kind];
+        assert.ok(choices, `${where()}: a decision the test doesn't know: ${p.kind}`);
+        const before = JSON.stringify(p);
+        S.resolve(G, pick(choices));
+        assert.ok(!(G.deal?.pending && JSON.stringify(G.deal.pending) === before), `${where()}: answering ${p.kind} left it pending`);
+        continue;
+      }
+      if (d.phase === 'closed') {
+        const s = d.summary;
+        assert.ok(adds(s), `${where()}: ${s.address} (${s.how}) lines add to ${total(s.lines)}, profit ${s.profit}`);
+        assert.ok(itemsAdd(s), `${where()}: ${s.address} (${s.how}) has a line whose items don't add up to it`);
+        assert.ok(!d.pending && !d.queue.length, `${where()}: closed with decisions still waiting`);
+        assert.ok(Number.isFinite(s.profit) && Number.isFinite(s.roi) && s.weeks >= 0, `${where()}: a number went bad`);
+        flips++; if (s.how === 'rental') rented++; if (s.how === 'wholesale') asIs++;
+        S.finishDeal(G);
+        continue;
+      }
+      const x = rnd();
+      if (d.phase === 'plan') { if (x < 0.05) S.offerAsIs(G); else S.startWork(G); continue; }
+      if (d.phase === 'ready') {
+        if (x < 0.12) { S.rentOut(G); if (G.deal.phase === 'renting') continue; }
+        if (x < 0.18) { S.offerAsIs(G); continue; }
+        S.listHouse(G, Math.round(S.agentRange(G, d).mid * (0.92 + rnd() * 0.16) / 1000) * 1000, rnd() < 0.3);
+        continue;
+      }
+      if (d.phase === 'listed' && x < 0.06) { S.listHouse(G, Math.round(d.sale.price * (0.94 + rnd() * 0.08) / 1000) * 1000); continue; }
+      if (d.phase === 'listed' && x < 0.075) { S.rentOut(G); if (G.deal.phase === 'renting') continue; }
+      if (['listed', 'reno'].includes(d.phase) && x > 0.985) { S.offerAsIs(G); continue; }
+      assert.ok(S.canTick(G), `${where()}: stuck ${d.phase}, nothing to decide and the clock won't move`);
+      S.tick(G);
+    }
+  }
+  assert.ok(flips > 150 && rented > 5 && asIs > 5, `only ${flips} flips (${rented} rented, ${asIs} as-is)`);
+});
