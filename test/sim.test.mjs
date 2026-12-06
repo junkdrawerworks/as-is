@@ -652,6 +652,18 @@ test('How it works defines the words the game uses', () => {
   assert.ok(html.includes('85% of the price at 11% and 1.5 points'));
 });
 
+// The hard-money loan's term is on the offer sheet and in How it works, and so is what winter does to the job and the
+// buyers (renoWeek stops outside work half the weeks from December to February; listedWeek has fewer showings in
+// December and January).
+test('the offer sheet and How it works say the loan runs a year, and what winter does', () => {
+  const help = V.help()[0][1];
+  assert.ok(help.includes('85% of the price at 11% and 1.5 points for a year'), 'How it works leaves out the loan\'s term');
+  assert.ok(help.includes('Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.'), 'How it works leaves out winter');
+  const { G, l } = planned(3);
+  const html = V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount: l.asking, financing: 'hard', inspection: 'general', result: null } }));
+  assert.match(html, /Lender covers \$[\d,]+ at 11% \+ 1\.5 points for a year \(each extra quarter costs a point\), and most of the work\./);
+});
+
 test('the plan\'s numbers box splits its costs into lines that add up, and waits for a plan', () => {
   const { G, l } = planned(5);
   const ui = { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' };

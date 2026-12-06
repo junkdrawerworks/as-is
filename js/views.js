@@ -91,9 +91,9 @@ export function help() {
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
-    <p><b>Offer.</b> Cash or hard money (85% of the price at 11% and 1.5 points, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
+    <p><b>Offer.</b> Cash or hard money (85% of the price at 11% and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
     <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
-    <p><b>Build.</b> Cheap crews start sooner and cut corners. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities.</p>
+    <p><b>Build.</b> Cheap crews start sooner and cut corners. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
     <h3 class="h">Words you'll see</h3>
@@ -462,7 +462,7 @@ export function offerSheet(G, ui) {
       <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>`],
       ['chips', `<div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>`],
       ['financing', `<h4>Paying with</h4>
-      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points, and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
       ['inspection', `<h4>Inspection</h4>
       <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['terms', `<div class="terms">

@@ -208,7 +208,7 @@ export const CONTRACTORS = {
 // safety: can't be patched, and FHA lenders won't close with it.
 export const ISSUES = {
   knob: { name: 'Knob-and-tube wiring', area: 'electric', also: ['kitchen', 'paint'], years: [1900, 1950], p: 0.45, inspect: 0.65, extra: 2500, weeks: 0.5, needs: 2, safety: true,
-    text: 'The walls are full of 1920s knob-and-tube wiring. No insurer will cover it, and it has to come out.' },
+    text: 'The walls are full of 1920s knob-and-tube wiring. Many insurers won\'t cover a house with it, and an FHA buyer\'s lender won\'t close on it.' },
   panel: { name: 'Recalled breaker panel', area: 'electric', years: [1955, 1990], p: 0.18, inspect: 0.85, extra: 2200, weeks: 0.3, needs: 1, safety: true,
     text: 'The panel is a model known for breakers that don\'t trip. It has to be replaced.' },
   aluminum: { name: 'Aluminum branch wiring', area: 'electric', years: [1964, 1975], p: 0.35, inspect: 0.6, extra: 3500, weeks: 1, needs: 1, safety: true,
