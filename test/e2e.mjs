@@ -175,14 +175,26 @@ for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
   if (state === 'closed:') break;
   if (state.endsWith(':') && state.startsWith('ready')) {
+    // The ready screen opens at its top.
+    await until(() => page.evaluate(() => scrollY === 0), 3000, 'the ready screen did not open at its top');
+    // Tap 'Rent it out' once (it asks to be sure) and tick Stage it, then list instead: neither carries over.
+    await page.tap('[data-details="later"] summary');
+    await page.tap('[data-act="rent"]');
+    assert.ok(await page.evaluate(() => window.__asis.ui.confirmRent), 'Rent it out did not ask first');
+    await page.tap('[data-input="stage"]');
     // Type a list price, then one tap on 'List it' lists it at that price; its label followed the typing.
     const price = await page.evaluate(() => { const { G, S } = window.__asis; return S.agentRange(G, G.deal).mid + 2000; });
     await page.fill('[data-input="listPrice"]', String(price));
     assert.equal(await page.$eval('[data-act="list"]', e => e.textContent), `List it at $${price.toLocaleString('en-US')}`, 'the List it button did not follow the typing');
     await page.tap('[data-act="list"]');
     assert.deepEqual(await page.evaluate(() => [window.__asis.G.deal.phase, window.__asis.G.deal.sale?.price]), ['listed', price], 'typing a price and tapping List it once did not list it');
+    assert.ok(await page.evaluate(() => window.__asis.G.deal.staged), 'Stage it was ticked but the house was listed without staging');
+    assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out for a year/, 'the listed screen opened with the rent confirmation armed');
+    assert.equal(await page.evaluate(() => window.__asis.ui.stage), false, 'Stage it stays ticked for the next house');
     continue;
   }
+  // When the house sells, the ledger opens at its top, with the verdict in view, however far down you were.
+  if (state === 'contract:') await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   const choice = await page.$('.decide .opts .btn.primary');
   if (choice) { await choice.click(); continue; }
   if (state === 'listed:' && !foldChecked) {
@@ -200,6 +212,7 @@ for (let i = 0; i < 400; i++) {
   await page.click('[data-act="step"]');
 }
 assert.ok(await page.isVisible('.verdict .stamp'), 'no ledger at the end of the flip');
+await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= document.getElementById('top').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
 const ledger = await page.evaluate(() => { const s = window.__asis.G.deal.summary; return { sum: s.lines.reduce((t, l) => t + l.amount, 0), profit: s.profit }; });
 assert.ok(Math.abs(ledger.sum - ledger.profit) < 30, `the ledger adds to ${ledger.sum} but the cash moved ${ledger.profit}`);
 await page.click('[data-act="finish"]');

@@ -114,9 +114,21 @@ function render() {
     for (let i = 0; i < 3; i++) { again = false; draw(); if (!again) break; }
   } finally { rendering = false; }
 }
-let lastArea = null;
+let lastArea = null, lastDeal;
+// When the house moves on (bought, listed, sold) or a different house comes along, the last screen's choices don't
+// carry over: no rent confirmation left armed, no staging ticked for the next house, no typed price, no open folds.
+// A screen that starts something new (the plan, the ready-to-list screen, the ledger) opens at its top.
+function dealMoved() {
+  const d = G?.deal, now = d ? `${d.listingId}:${d.phase}` : '';
+  const moved = lastDeal !== undefined && now !== lastDeal;
+  lastDeal = now;
+  if (!moved) return false;
+  Object.assign(ui, { confirmRent: false, listPrice: null, stage: false, open: {} });
+  return ['plan', 'ready', 'closed'].includes(d?.phase) && (ui.screen === 'deal' || (ui.screen === 'plan' && !ui.listing));
+}
 function draw() {
   if (ui.area !== lastArea) { ui.split = null; lastArea = ui.area; }
+  const toTop = dealMoved();
   if (G && ui.screen !== 'title' && ui.screen !== 'help') {
     if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
     if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
@@ -127,6 +139,7 @@ function draw() {
   top.hidden = !t;
   patch(main, screen());
   drawLayer(...sheet());
+  if (toTop) window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   for (const ba of document.querySelectorAll('[data-ba]')) if (!watched.has(ba)) { watched.add(ba); guard.watch(ba); }
 }
 
