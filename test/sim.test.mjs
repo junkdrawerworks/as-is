@@ -243,3 +243,32 @@ test('asking the investor again the same week gets the same offer', () => {
   for (let i = 0; i < 8; i++) { S.offerAsIs(G); offers.add(G.deal.pending.offer); S.resolve(G, 'keep'); }
   assert.equal(offers.size, 1, `eight asks, ${offers.size} different offers: ${[...offers].join(', ')}`);
 });
+
+test('renting it out keeps every dollar in the ledger', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const t = S.rentTerms(G);
+    assert.ok(t.refi <= t.owed, `the refinance (${t.refi}) is more than what's owed (${t.owed})`);
+    S.rentOut(G);
+    for (let i = 0; i < 80 && G.deal.phase !== 'closed'; i++) { const q = G.deal.pending; if (q) S.resolve(G, q.kind === 'crisis' ? (q.canBorrow ? 'borrow' : 'sell') : 'ok'); else S.tick(G); }
+    if (G.deal.phase !== 'closed') continue;
+    assert.ok(adds(G.deal.summary), `seed ${seed}: rental ledger adds to ${total(G.deal.summary.lines)}, cash moved ${G.deal.summary.profit}`);
+    n++;
+  }
+  assert.ok(n >= 30, `only ${n} rentals`);
+});
+
+test('a private loan taken while the house is rented out costs its interest', () => {
+  const G = [3, 4, 5, 6, 7, 8].map(s => boughtAndBuilt(s * 31 + 7)).find(g => g && g.deal.loan && S.rentTerms(g).ok);
+  assert.ok(G);
+  S.rentOut(G);
+  for (let i = 0; i < 3; i++) S.tick(G);
+  const A = JSON.parse(JSON.stringify(G)), B = JSON.parse(JSON.stringify(G));
+  B.deal.loan.priv = 20000;
+  S.tick(A); S.tick(B);
+  const weekly = 20000 * 0.15 / 52;
+  assert.ok(Math.abs(B.deal.ledger.rentCosts - A.deal.ledger.rentCosts - weekly) < 0.01, 'a week of the private loan cost nothing');
+  assert.ok(Math.abs(S.weeklyBurn(B) - S.weeklyBurn(A) - weekly) <= 1, 'the weekly figure leaves the private loan out');
+});

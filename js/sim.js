@@ -816,7 +816,9 @@ export function rentTerms(G) {
   const h = d.house, hood = HOODS[h.hood];
   const v = saleValue(G, d);
   const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
-  const refi = owed ? round(Math.min(0.75 * v, owed + 0), 1000) : 0;
+  // The new mortgage is rounded down to the $1,000, so it's never more than what's owed: the lender pays off the
+  // old loans, and you bring the rest.
+  const refi = owed ? Math.floor(Math.min(0.75 * v, owed) / 1000) * 1000 : 0;
   const costs = round(refi * 0.02, 10);
   const cashNeeded = Math.max(0, owed - refi) + costs;
   const rent = round(v * hood.rentYield / 12, 25);
@@ -845,7 +847,7 @@ function rentingWeek(G, d, rng) {
   const occupied = G.week >= r.vacantUntil;
   const rent = occupied ? r.rent * 12 / 52 : 0;
   G.cash += rent; d.ledger.rent += rent;
-  const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 : 0;
+  const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0;
   const costs = d.price * hood.tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
   G.cash -= costs; d.ledger.rentCosts += costs;
   if (rng.chance(0.035)) {
@@ -862,7 +864,7 @@ function rentingWeek(G, d, rng) {
     for (let i = 0; i < 6; i++) {
       G.week++;
       if (G.week % 4 === 0) monthly(G, rng);
-      const w = sumObj(weeklyHolding(h, d.price, d.loan ? d.loan.purchase : 0, d.loan?.rate));
+      const w = sumObj(weeklyHolding(h, d.price, d.loan ? d.loan.purchase : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
       G.cash -= w; d.ledger.rentCosts += w;
     }
     closeSale(G, d, price, rng);
@@ -1019,7 +1021,7 @@ export function weeklyBurn(G) {
   const d = G.deal;
   if (!d?.owned) return 0;
   const drawn = d.loan ? d.loan.purchase + d.loan.reno : 0;
-  if (d.phase === 'renting') return Math.round(d.price * HOODS[d.house.hood].tax / 52 + d.price * 0.005 / 52 + (d.loan ? d.loan.purchase * d.loan.rate / 52 : 0));
+  if (d.phase === 'renting') return Math.round(d.price * HOODS[d.house.hood].tax / 52 + d.price * 0.005 / 52 + (d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0));
   const w = sumObj(weeklyHolding(d.house, d.price, drawn, d.loan?.rate));
   return Math.round(w + (d.loan?.priv ? d.loan.priv * 0.15 / 52 : 0) + (d.staged && d.phase === 'listed' ? STAGING.weekly : 0));
 }
