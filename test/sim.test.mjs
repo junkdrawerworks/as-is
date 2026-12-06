@@ -825,7 +825,7 @@ test('the 70% rule never lectures an as-is sale, and on a flip that made money i
     if (s.how === 'wholesale') {
       asIs++;
       assert.ok(!s.lessons.some(t => /70% rule/.test(t)), `${s.address}: the 70% rule on an as-is sale`);
-      const done = !!d.workDone;
+      const done = !!d.workDone && d.tasks.length > 0;
       assert.ok(s.lessons.some(t => (done ? /^Sold as-is to an investor once the work was done/ : /^Sold as-is to an investor, who will (finish|do) the work\.$/).test(t)), `${s.address}: the as-is lesson doesn't match the work (done: ${done})`);
     }
     if (s.profit >= 0) assert.ok(!s.lessons.some(t => /^Paid .*70% rule/.test(t)), `${s.address}: made ${s.profit} and still got the 70% scold`);
@@ -838,6 +838,19 @@ test('the 70% rule never lectures an as-is sale, and on a flip that made money i
     }
   }
   assert.ok(asIs > 10 && thin > 10, `only ${asIs} as-is sales and ${thin} thin margins`);
+});
+
+test('a house bought, left as it was and sold to an investor doesn\'t say the work was done', () => {
+  const G = S.newGame(5);
+  const l = G.listings.find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+  for (const a of AREA_IDS) G.deal.plan[a] = 0;
+  S.startWork(G);
+  assert.equal(G.deal.phase, 'ready');
+  S.offerAsIs(G); S.resolve(G, 'sell');
+  for (let i = 0; i < 6 && G.deal.phase !== 'closed'; i++) { if (G.deal.pending) S.resolve(G, 'ok'); else S.tick(G); }
+  assert.equal(G.deal.summary.how, 'wholesale');
+  assert.ok(G.deal.summary.lessons.includes('Sold as-is to an investor, who will do the work.'), G.deal.summary.lessons.join(' | '));
 });
 
 test('the 70% rule is worked on the price after the seller\'s credit, and credits name what you disclosed', () => {

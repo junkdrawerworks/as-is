@@ -1071,7 +1071,8 @@ function summarize(G, d) {
   if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
   if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
   if (L.how === 'wholesale') {
-    lessons.push({ v: 1e9, text: d.workDone ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
+    // Skipping the work also counts as done (workDone is set), but then there was no work to speak of.
+    lessons.push({ v: 1e9, text: d.workDone && d.tasks.length ? 'Sold as-is to an investor once the work was done: a fast close with no commission, at the investor\'s price.'
       : `Sold as-is to an investor, who will ${d.tasks.length ? 'finish' : 'do'} the work.` });
   }
   if (profit > 0 && paid < 0.62 * L.sale && !(paid > rule * 1.04)) lessons.unshift({ v: 1e8, text: `Bought right: you paid ${Math.round(100 * paid / L.sale)}% of what it sold for.` });
