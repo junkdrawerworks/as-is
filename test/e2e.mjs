@@ -253,6 +253,13 @@ assert.ok(await page.$('.verdict.land'), 'the stamp should come down on a ledger
 await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= document.getElementById('top').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
 const ledger = await page.evaluate(() => { const s = window.__asis.G.deal.summary; return { sum: s.lines.reduce((t, l) => t + l.amount, 0), profit: s.profit }; });
 assert.ok(Math.abs(ledger.sum - ledger.profit) < 30, `the ledger adds to ${ledger.sum} but the cash moved ${ledger.profit}`);
+// The ledger's before and after opens on the inside, where this flip's work was, and goes outside and back.
+const ledgerBox = () => page.$eval('main .art-wrap .ba-after svg', e => e.getAttribute('viewBox'));
+assert.deepEqual([await ledgerBox(), await tags('main .art-wrap')], ['0 0 400 300', ['Bought', 'Sold']], 'the ledger\'s picture didn\'t open inside, where the work was');
+await page.tap('main .art-wrap [data-tab="outside"]');
+assert.equal(await ledgerBox(), '0 0 400 250', 'the ledger\'s picture did not go outside');
+await page.tap('main .art-wrap [data-tab="inside"]');
+assert.equal(await ledgerBox(), '0 0 400 300', 'the ledger\'s picture did not come back inside');
 await page.click('[data-act="finish"]');
 assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1);
 

@@ -1664,3 +1664,26 @@ test('a market headline goes in the notes of the house you own', () => {
   }
   assert.ok(seen >= 10, `only ${seen} headlines while a house was owned`);
 });
+
+// The ledger's before and after shows the work: inside when nothing outside changed (curb appeal, the roof), outside
+// otherwise, each ledger with its own choice; the sold side has a SOLD sign except on a sale to an investor.
+test('the ledger\'s picture opens where the work is, and an investor\'s sale has no sign', () => {
+  const G = playRun(303, { maxWeeks: 300, style: 'casual' });
+  const art = (f, ui = {}) => V.ledger(G, ui, f, false).find(p => p[0] === 'art')[1];
+  const box = html => html.match(/<div class="ba-after"><svg viewBox="([^"]+)"/)[1];
+  let inside = 0, outside = 0;
+  // Each flip as it went, and as if the outside had been left alone.
+  for (const f of G.flips.flatMap(x => [x, { ...x, levels: { ...x.levels, curb: x.startLevels.curb, roof: x.startLevels.roof } }])) {
+    const out = ['curb', 'roof'].some(a => f.levels[a] !== f.startLevels[a]);
+    assert.equal(box(art(f)), out ? '0 0 400 250' : '0 0 400 300', `${f.address}: opened ${out ? 'inside' : 'outside'}`);
+    if (out) outside++; else inside++;
+    const key = `${f.id}:${f.closedWeek}`;
+    assert.equal(box(art(f, { ledgerTab: { key, tab: out ? 'inside' : 'outside' } })), out ? '0 0 400 300' : '0 0 400 250', 'the toggle did nothing');
+    assert.equal(box(art(f, { ledgerTab: { key: 'another', tab: out ? 'inside' : 'outside' } })), out ? '0 0 400 250' : '0 0 400 300', 'another ledger\'s choice carried over');
+    const ext = art(f, { ledgerTab: { key, tab: 'outside' } });
+    if (f.how === 'wholesale') assert.ok(!/FOR SALE|>SOLD</.test(ext), `${f.address}: a sign on a sale to an investor`);
+    else assert.ok(/FOR SALE/.test(ext) && />SOLD</.test(ext), `${f.address}: no SOLD sign`);
+    assert.ok(!/FOR SALE/.test(art({ ...f, how: 'wholesale' }, { ledgerTab: { key, tab: 'outside' } })), 'a sign on a sale to an investor');
+  }
+  assert.ok(inside >= 2 && outside >= 2, `${inside} inside, ${outside} outside`);
+});

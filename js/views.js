@@ -134,10 +134,11 @@ export function slider(before, after, l = 'Now', r = 'After', p = 50, cls = '') 
   </div>`;
 }
 
-function views(ui, extra = '') {
+// Outside or inside. tab and act are for a picture with its own choice (the ledger's), not the screen's.
+function views(ui, extra = '', tab = ui.tab, act = 'data-act="tab"') {
   return `<div class="seg" role="tablist">
-    <button role="tab" data-act="tab" data-tab="outside" aria-selected="${ui.tab === 'outside'}">Outside</button>
-    <button role="tab" data-act="tab" data-tab="inside" aria-selected="${ui.tab !== 'outside'}">Inside</button>
+    <button role="tab" ${act} data-tab="outside" aria-selected="${tab === 'outside'}">Outside</button>
+    <button role="tab" ${act} data-tab="inside" aria-selected="${tab !== 'outside'}">Inside</button>
   </div>${extra}`;
 }
 
@@ -790,7 +791,15 @@ export function ledger(G, ui, sum, fresh) {
       // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
       sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
         : `${sum.profit >= 0 ? 'A' : 'A loss of'} ${Math.abs(Math.round(sum.roi * 100))}% ${sum.profit >= 0 ? 'return ' : ''}on the ${$(sum.invested, { short: true })} of your cash it tied up.`}</small></div></div>`]);
-  out.push(['art', `<div class="art-wrap">${slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: 'sold' }), 'Bought', 'Sold', 42)}</div>`]);
+  // The house as you bought it against as you sold it, outside or in: on the inside when nothing outside changed (curb
+  // appeal, the roof). Sold furnished if it was staged, otherwise empty; an investor's sale has no sign. The choice is
+  // this ledger's own, kept while it's open.
+  const key = `${sum.id}:${sum.closedWeek}`;
+  const tab = ui.ledgerTab?.key === key ? ui.ledgerTab.tab : ['curb', 'roof'].some(a => sum.levels[a] !== sum.startLevels[a]) ? 'outside' : 'inside';
+  const pic = tab === 'outside'
+    ? slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: sum.how === 'wholesale' ? '' : 'sold' }), 'Bought', 'Sold', 42)
+    : slider(cutaway(h, sum.startLevels, { furnish: 'old', label: 'Inside, when you bought it' }), cutaway(h, sum.levels, { furnish: sum.staged ? 'staged' : 'empty', label: 'Inside, when you sold it' }), 'Bought', 'Sold', 42);
+  out.push(['art', `<div class="art-wrap">${views(ui, '', tab, `data-act="ledger-tab" data-key="${esc(key)}"`)}${pic}</div>`]);
   const order = AREA_IDS.map(a => AREAS[a].name);
   const lines = sum.lines.map(l => {
     // Renovation by area in the order used everywhere else (Inside, Outside, Systems), older ledgers included.

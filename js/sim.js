@@ -1410,7 +1410,7 @@ function summarize(G, d) {
   const sorted = [...kept.values()].sort((a, b) => b.v - a.v);
   return {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
-    startLevels: d.startLevels, levels: d.levels, how: L.how,
+    startLevels: d.startLevels, levels: d.levels, how: L.how, staged: !!d.staged,
     bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
     weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea, ...(whole ? { worthBy: 'investor' } : {}),
     lessons: sorted.slice(0, 4).map(l => l.text),

@@ -334,6 +334,8 @@ const actions = {
   hood: el => { ui.hood = ui.hood === el.dataset.id ? null : el.dataset.id; render(); },
   listing: el => { stop(); ui.listing = +el.dataset.id; ui.screen = 'listing'; ui.pick = null; ui.area = null; render(); window.scrollTo(0, 0); },
   tab: el => { ui.tab = el.dataset.tab; render(); },
+  // The ledger's picture keeps its own outside-or-inside, for the ledger it was chosen on.
+  'ledger-tab': el => { ui.ledgerTab = { key: el.dataset.key, tab: el.dataset.tab }; render(); },
   view: el => { ui.view = el.dataset.v; render(); },
   area: el => {
     // Opening a room pauses Keep going: the weeks shouldn't pass behind the sheet, with Pause under it.
