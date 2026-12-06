@@ -140,24 +140,35 @@ export function town(G, ui) {
     <div><small>Prices since you started</small><b class="${m.index >= 1 ? 'up' : 'down'}">${m.index >= 1 ? '+' : '−'}${Math.abs((m.index - 1) * 100).toFixed(1)}%</b></div>
   </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}`]);
   if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
+  const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
+  // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
+  const first = !G.flips.length && !d && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
+  const tags = ['hot', 'cut', 'stale'].filter(t => list.some(l => tagOf(l) === t));
+  const legend = `<p class="small muted tag-legend">${tags.map(t => TAGS[t]).join(' ')}</p>`;
+  const firstTagged = list.find(l => tagOf(l));
+  out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
+    ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
+    <div class="cards">${list.map(l => card(G, l) + (l === firstTagged ? legend : '')).join('')}</div>
+    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
+    ${G.passed.length ? `<details class="passed"><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
   out.push(['hoods', `<h2 class="h">Neighborhoods</h2><div class="hoods">${HOOD_IDS.map(id => {
     const hd = HOODS[id], open = ui.hood === id;
     return `<div class="hood${open ? ' open' : ''}">
-      <button data-act="hood" data-id="${id}" aria-expanded="${open}"><b>${hd.name}</b><span>${hd.short}</span><em>${$(Math.round(hd.ppsf * m.index))}/sq ft updated · tops out near ${$(round(hd.ceiling * m.index, 5000), { short: true })}</em></button>
+      <button data-act="hood" data-id="${id}" aria-expanded="${open}"><b>${hd.name}</b><span>${hd.short}</span>${CHEVRON}<em>${$(Math.round(hd.ppsf * m.index))}/sq ft fixed up · tops out near ${$(round(hd.ceiling * m.index, 5000), { short: true })}</em></button>
       ${open ? `<div class="hood-more"><p>${hd.blurb}</p>${comps(G, id)}</div>` : ''}
     </div>`;
   }).join('')}</div>`]);
-  const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
-  out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
-    <div class="cards">${list.map(l => card(G, l)).join('')}</div>
-    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
-    ${G.passed.length ? `<details class="passed"><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
   return out;
 }
 
+const tagOf = l => (l.kind === 'hot' ? 'hot' : l.reduced ? 'cut' : l.dom > 90 ? 'stale' : '');
+const TAG_NAME = { hot: 'Hot', cut: 'Reduced', stale: 'Stale' };
+const TAGS = { hot: 'Hot: several buyers, one sealed round.', cut: 'Reduced: the seller cut the price.', stale: 'Stale: 90+ days on the market.' };
+const HOT = 'Several buyers, one sealed round. Asking rarely wins.';
+const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function card(G, l) {
   const h = l.house, hd = HOODS[h.hood];
-  const tag = l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : l.dom > 90 ? '<span class="tag stale">Stale</span>' : '';
+  const tag = tagOf(l) ? `<span class="tag ${tagOf(l)}">${TAG_NAME[tagOf(l)]}</span>` : '';
   return `<button class="card" data-act="listing" data-id="${l.id}">
     <div class="thumb">${exterior(h, h.levels, { label: h.address, fill: true })}</div>
     <div class="card-body">
@@ -199,6 +210,7 @@ export function listing(G, ui) {
   }
   out.push(['facts', `<div class="page">
     <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : ''}</div>
+    ${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}
     <blockquote>${esc(l.remark)}</blockquote>
     ${h.features.length ? `<ul class="feats">${h.features.map(([t, v]) => `<li class="${v > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('')}</ul>` : ''}
     <h3 class="h">What you can see${draft ? ' <small>and your plan</small>' : ''}</h3>
@@ -405,7 +417,7 @@ export function offerSheet(G, ui) {
   const r = o.result;
   const parts = [
     ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
-    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market${l.kind === 'hot' ? ' · multiple offers expected, one shot' : ''}</p>`],
+    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market</p>${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}`],
   ];
   if (r?.status === 'countered') {
     parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>

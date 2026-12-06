@@ -236,7 +236,8 @@ const actions = {
     const l = G.listings.find(x => x.id === ui.listing);
     if (!l || G.deal) return;
     ui.area = null;
-    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking };
+    // A hot listing's sellers take the best of several sealed offers, always above asking: the offer starts 3% over.
+    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1.03 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking };
     render();
   },
   amt: el => { ui.offer.amount = Math.max(1000, ui.offer.amount + num(el.dataset.d)); render(); },

@@ -752,3 +752,18 @@ test('the list price and the new price say what the flip would come to', () => {
   S.listHouse(G, mid, false);
   assert.ok(V.deal(G, { screen: 'deal', tab: 'inside', open: { price: true }, listPrice: mid - 5000 }).map(p => p[1]).join('').includes('data-live="rp-net">At this price you\'d'), 'the new price doesn\'t say what it makes');
 });
+
+test('the listings come before the neighborhoods, with a first line until the first offer and a key to the tags', () => {
+  const G = S.newGame(11);
+  const parts = V.town(G, {});
+  assert.ok(parts.findIndex(p => p[0] === 'listings') < parts.findIndex(p => p[0] === 'hoods'), 'the neighborhoods come before the houses for sale');
+  const html = parts.map(p => p[1]).join('');
+  assert.ok(html.includes('Tap a house you can afford, plan the work, and see what you\'d make before you offer.'));
+  assert.ok(html.includes('/sq ft fixed up') && !html.includes('/sq ft updated'));
+  assert.equal((html.match(/class="chev"/g) || []).length, 4, 'every neighborhood card should have a chevron');
+  G.listings[0].kind = 'hot';
+  assert.ok(V.town(G, {}).map(p => p[1]).join('').includes('Hot: several buyers, one sealed round.'), 'no key to the tags');
+  // After the first offer (here one the seller turned down), the first line goes.
+  G.listings[1].lowballs = 1;
+  assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
+});

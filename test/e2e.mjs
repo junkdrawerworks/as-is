@@ -84,6 +84,9 @@ assert.ok(await page.isVisible('text=Buy it, fix it, sell it'), 'no title screen
 await page.click('[data-act="new"]');
 await page.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.commit(); }, SEED);
 assert.ok((await page.$$('.card')).length >= 5, 'no listings');
+// On a phone, the first house for sale is on the first screen, under a line that says what to do first.
+assert.ok(await page.evaluate(() => document.querySelector('.card').getBoundingClientRect().bottom < 0.6 * innerHeight), 'the first house for sale is not on the first screen');
+assert.ok(await page.isVisible('.first-run'), 'no line on what to do first');
 
 // Fix 1 and 2 for edge swipes: no sideways overscroll, and the slider's grab area clear of the screen's sides.
 assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'none');
@@ -242,6 +245,9 @@ const hot = await page.evaluate(() => {
 });
 await page.tap(`.card[data-id="${hot}"]`);
 await page.tap('.actions [data-act="offer"]');
+// A hot listing's offer starts 3% over asking (at asking it could never win), and the sheet says why.
+assert.equal(await page.evaluate(id => window.__asis.ui.offer.amount === Math.round(window.__asis.G.listings.find(l => l.id === id).asking * 1.03 / 500) * 500, hot), true, 'a hot listing\'s offer should start 3% over asking');
+assert.ok(await page.isVisible('.sheet >> text=Several buyers, one sealed round. Asking rarely wins.'), 'the hot listing\'s sheet doesn\'t say how it works');
 await page.tap('[data-act="send-offer"]');
 assert.ok(await page.isVisible('.sheet >> text=went to another buyer'), 'a lost hot offer showed no result');
 await page.tap('.sheet [data-act="go"][data-to="town"]');
