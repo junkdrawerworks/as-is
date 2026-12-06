@@ -386,17 +386,24 @@ function renoWeek(G, d, rng) {
   if (noShow) note(d, G.week, 'The crew didn\'t show up this week.', 'bad');
   const outsideOpen = d.tasks.some(t => !t.complete && ['roof', 'curb'].includes(t.area) && G.week >= t.permitWeek);
   if (cold && outsideOpen && !noShow) note(d, G.week, 'Too cold and wet to work outside this week.', 'bad');
-  if (d.contractor === 'premium' && rng.chance(0.04)) note(d, G.week, 'The crew put in a Saturday.', 'good');
-  const capIn = noShow ? 0 : c.speed * (d.contractor === 'premium' && rng.chance(0.04) ? 1.25 : 1);
+  // One roll for the top crew's Saturday (the crew on the job now, which a walk-off can change), and a quarter more
+  // inside work that week. It's said only when that extra day got inside work done.
+  const saturday = d.workers === 'premium' && !noShow && rng.chance(0.04);
+  const capIn = noShow ? 0 : c.speed * (saturday ? 1.25 : 1);
   const capOut = noShow || cold ? 0 : c.outside;
   const progress = workWeek(d.tasks, G.week, capIn, capOut);
+  let inside = 0;
 
   for (const [t, g] of progress) {
     if (g <= 0) continue;
-    const first = t.done === 0;
-    if (first) startTask(G, d, t, rng);
+    // A task starts once: one backordered (it waits at no progress) doesn't start again, and roll for another
+    // backorder, when it resumes. (started is new: in an older save a task waiting on a backorder has pausedUntil.)
+    const first = t.done === 0 && !t.started && !t.pausedUntil;
+    if (first) { t.started = true; startTask(G, d, t, rng); }
     if (G.week < (t.pausedUntil || 0)) continue;
+    const was = t.done;
     t.done = Math.min(t.total, t.done + g);
+    if (!['roof', 'curb'].includes(t.area)) inside += t.done - was;
     const target = t.cost * Math.min(1, t.done / t.total);
     const spend = Math.max(0, target - t.spent);
     if (spend > 0) {
@@ -408,6 +415,7 @@ function renoWeek(G, d, rng) {
     if (!t.checked && t.done >= 0.08 * t.total) { t.checked = true; reveal(G, d, t, rng); }
     if (t.done >= t.total - 1e-6 && !t.complete) finishTask(G, d, t, rng);
   }
+  if (saturday && inside > c.speed + 1e-6) note(d, G.week, 'The crew put in a Saturday.', 'good');
 
   // Bad luck that can hit any job site.
   const working = d.tasks.some(t => !t.complete && t.done > 0);

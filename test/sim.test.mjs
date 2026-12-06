@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
-import { AREA_IDS, AREAS, FINISHES, HOODS, ISSUES } from '../js/data.js';
+import { AREA_IDS, AREAS, CONTRACTORS, FINISHES, HOODS, ISSUES } from '../js/data.js';
 import { playRun } from './bot.mjs';
 import * as V from '../js/views.js';
 
@@ -335,6 +335,69 @@ test('the oak floors under the carpet only discount the floors', () => {
     assert.ok(G.deal.ledger.reno.floors > 0, 'the floors work is missing from the renovation lines');
   }
   assert.ok(checked >= 5, `only ${checked} houses with oak floors`);
+});
+
+// The top crew's Saturday was two separate dice: one wrote the note, the other gave the extra work, so the note came in
+// weeks with no extra work and the extra work came without the note. One roll now, and the note only in a week the
+// crew got more than a week's inside work done.
+test('the top crew\'s Saturday is in the log only in a week it worked one', () => {
+  let said = 0, worked = 0;
+  for (const seed of [8100, 8113, 8126, 8139, 8152, 8165, 8178, 8191, 8204, 8217, 8230, 8243]) {
+    const G = S.newGame(seed);
+    let guard = 0;
+    while (!G.over && !G.won && G.week < 260 && guard++ < 20000) {
+      const d = G.deal;
+      if (!d) {
+        const l = G.listings.find(x => S.offerTerms(G, x, x.asking, 'hard', 'general').ok);
+        if (!l) { S.waitMonth(G); continue; }
+        l.draft = { plan: M.bestPlan(l.house, l.house.levels, G.market), contractor: 'premium' };
+        const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.03 / 500) * 500, 'hard', 'general');
+        if (r.status === 'countered') S.takeCounter(G, l.id);
+        if (!G.deal) S.waitMonth(G);
+        continue;
+      }
+      if (d.pending) {
+        if (d.pending.kind === 'inspection') S.inspectionChoice(G, 'proceed');
+        else S.resolve(G, { issue: 'fix', sloppy: 'redo', crisis: d.pending.canBorrow ? 'borrow' : 'sell', offer: 'accept', final: 'accept', buyerInspection: 'credit', fha: 'fix', appraisal: 'match', wholesale: 'keep' }[d.pending.kind] || 'ok');
+        continue;
+      }
+      if (d.phase === 'plan') { S.startWork(G); continue; }
+      if (d.phase === 'ready') { S.listHouse(G, S.agentRange(G, d).mid * 0.97, false); continue; }
+      if (d.phase === 'closed') { S.finishDeal(G); continue; }
+      const before = d.phase === 'reno' ? new Map(d.tasks.map(t => [t, t.done])) : null, n = d.log.length;
+      S.tick(G);
+      if (!before || G.deal !== d) continue;
+      if (d.log.slice(n).some(e => /Saturday/.test(e.text))) {
+        said++;
+        let inside = 0;
+        for (const [t, was] of before) if (!['roof', 'curb'].includes(t.area)) inside += t.done - was;
+        if (inside > CONTRACTORS.premium.speed + 1e-6) worked++;
+      }
+    }
+  }
+  assert.ok(said > 0, 'no Saturdays at all');
+  assert.equal(worked, said, `${said} weeks said the crew put in a Saturday; ${worked} of them did more than a week's work`);
+});
+
+// A backordered kitchen or bath sat at no progress while it waited, so when it resumed it 'started' again and could be
+// backordered a second time. A task starts once.
+test('a backordered kitchen or bath is backordered once, not again when it resumes', () => {
+  let jobs = 0;
+  for (let s = 1; s <= 25; s++) {
+    // The stop hook looks at each house as it closes, before finishDeal drops its notes.
+    playRun(0, {
+      game: S.newGame(s * 4099), maxWeeks: 300, stop: g => {
+        if (g.deal?.phase !== 'closed') return false;
+        jobs++;
+        for (const lead of ['The cabinets are', 'The tile and vanity are']) {
+          const n = g.deal.log.filter(e => e.text.startsWith(`${lead} backordered`)).length;
+          assert.ok(n <= 1, `${g.deal.house.address}: '${lead} backordered' ${n} times`);
+        }
+        return false;
+      },
+    });
+  }
+  assert.ok(jobs > 50, `only ${jobs} jobs`);
 });
 
 // Every ledger line with a breakdown under it (renovation by area, surprises, other costs, credits) adds up to it.
