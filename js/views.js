@@ -692,7 +692,7 @@ export function decision(G, ui) {
     case 'offer': case 'final': {
       const s = d.sale;
       head = p.kind === 'final' ? 'Their last offer' : `An offer${p.multiple ? ', one of several' : ''}`;
-      body = `<div class="offer-card"><b>${$(p.amount)}</b><span>from a ${S.buyerName(p.type)} buyer, closing in ${p.weeks} weeks${p.concession ? `, asking ${$(p.concession)} toward closing costs` : ''}</span></div>
+      body = `<div class="offer-card"><b>${$(p.amount)}</b><span>from ${S.buyerLabel(p.type)}, closing in ${p.weeks} weeks${p.concession ? `, asking ${$(p.concession)} toward closing costs` : ''}</span></div>
         <p class="small">You're listed at ${$(s.price)}. ${p.type === 'cash' ? 'Cash buyers close fast and don\'t need an appraisal.' : p.type === 'fha' ? 'FHA loans come with a strict appraisal and required repairs.' : 'A conventional loan needs an appraisal.'}</p>`;
       const mid = round((s.price + p.amount) / 2, 500);
       // What each answer would leave you with if the sale closes, counting the credits their inspector will want for
@@ -712,7 +712,7 @@ export function decision(G, ui) {
       }
       break;
     case 'fha': head = 'Repairs the FHA lender requires';
-      body = `<p>The buyer's FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
+      body = `<p>The FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
       opts = opt('walk', 'Don\'t do them', 'the deal dies') + opt('fix', `Do the repairs: ${$(p.cost)}`, `pushes closing two weeks · ${gain(S.flipNetAt(G, d.contract.price, p.cost, Math.max(0, d.contract.close - G.week) + 2))} on this flip`, true); break;
     case 'appraisal': head = 'The appraisal came in low';
       body = `<p>The appraiser says <b>${$(p.appraised)}</b>. You're under contract at ${$(p.price)}. The lender won't lend on the gap.</p>`;

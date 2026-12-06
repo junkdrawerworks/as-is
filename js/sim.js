@@ -697,10 +697,12 @@ function listedWeek(G, d, rng) {
   s.offers++;
   if (early) early.offers++;
   ask(d, { kind: 'offer', type, amount: amt, concession, multiple, max: round(max, 500), weeks: { cash: 3, conventional: 5, fha: 6 }[type] });
-  note(d, G.week, `An offer: ${money(amt)} from a ${buyerName(type)} buyer${multiple ? ', one of several' : ''}.`, 'good');
+  note(d, G.week, `An offer: ${money(amt)} from ${buyerLabel(type)}${multiple ? ', one of several' : ''}.`, 'good');
 }
 
 export const buyerName = t => ({ cash: 'cash', conventional: 'conventional-loan', fha: 'FHA-loan' }[t]);
+// With its article: 'an FHA-loan buyer', 'a conventional-loan buyer', 'a cash buyer'.
+export const buyerLabel = t => `${t === 'fha' ? 'an' : 'a'} ${buyerName(t)} buyer`;
 
 function offerChoice(G, d, p, choice, rng) {
   const s = d.sale;
@@ -751,9 +753,10 @@ function contractWeek(G, d, rng) {
       (k.type === 'fha' && is.safety ? must : items).push(item);
     }
     if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100, why: 'small' });
-    if (must.length) ask(d, { kind: 'fha', items: must, cost: must.reduce((s, i) => s + i.fix, 0) });
+    // What the FHA appraiser will require is settled now, and asked at the appraisal (fhaItems, kept on the contract).
+    if (must.length) k.fhaItems = must;
     if (items.length) ask(d, { kind: 'buyerInspection', items, amount: items.reduce((s, i) => s + i.amount, 0) });
-    if (!must.length && !items.length) note(d, G.week, 'The buyer\'s inspection came back clean.', 'good');
+    else note(d, G.week, must.length ? 'The buyer\'s inspector didn\'t ask for a credit.' : 'The buyer\'s inspection came back clean.', 'good');
     return;
   }
   if (!k.appraised && G.week >= k.start + 3) {
@@ -761,6 +764,9 @@ function contractWeek(G, d, rng) {
     const appraised = round(saleValue(G, d, false) * rng.normal(1.0, 0.03), 500);
     if (k.price > appraised + 1000) ask(d, { kind: 'appraisal', appraised, price: k.price });
     else note(d, G.week, 'The appraisal came in at the contract price.', 'good');
+    // The FHA appraiser's required repairs, after a low appraisal is settled. (A save made with the card already
+    // asked at the inspection has no list kept, and gets no second card.)
+    if (k.type === 'fha' && k.fhaItems?.length) ask(d, { kind: 'fha', items: k.fhaItems, cost: k.fhaItems.reduce((s, i) => s + i.fix, 0) });
     return;
   }
   if (G.week === k.close - 1 && k.type !== 'cash' && !k.financingChecked) {
@@ -846,12 +852,14 @@ function appraisalChoice(G, d, p, choice, rng) {
   const k = d.contract;
   // A price cut to the appraisal is kept on the contract (appraisal: { appraised, price }), for the ledger.
   if (choice === 'match') { k.price = p.appraised; k.appraisal = { appraised: p.appraised, price: p.price }; note(d, G.week, `Dropped the price to the appraisal, ${money(p.appraised)}.`, 'money'); return next(d); }
+  // A buyer who walks takes the FHA lender's repair list (waiting behind this card) along.
+  const walk = text => { d.queue = d.queue.filter(x => x.kind !== 'fha'); next(d); backOnMarket(d, G.week, text); };
   if (choice === 'split') {
     if (rng.chance(0.6)) { k.price = round((p.price + p.appraised) / 2, 500); k.appraisal = { appraised: p.appraised, price: p.price }; note(d, G.week, `Met the buyer halfway at ${money(k.price)}.`, 'info'); return next(d); }
-    next(d); return backOnMarket(d, G.week, 'The buyer couldn\'t cover the gap and walked.');
+    return walk('The buyer couldn\'t cover the gap and walked.');
   }
   if (rng.chance(0.3)) { note(d, G.week, 'The buyer brought extra cash to cover the gap.', 'good'); return next(d); }
-  next(d); backOnMarket(d, G.week, 'You held the price over the appraisal, and the buyer walked.');
+  walk('You held the price over the appraisal, and the buyer walked.');
 }
 
 function closeSale(G, d, price, rng) {

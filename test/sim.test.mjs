@@ -1504,3 +1504,69 @@ test('an FHA lender\'s required repair of a failing roof costs a repair and leav
   }
   assert.equal(n, 5);
 });
+
+// The FHA appraiser is the one who flags required repairs (HUD 4000.1 II.D.3), so the card comes with the appraisal,
+// after any low-appraisal card, and the Appraisal step is done when it shows. The list is still drawn up at the buyer's
+// inspection, with the same draws as before, so the same seed plays the same run. A save made with the card waiting at
+// the inspection still resolves it, and gets no second one.
+test('the FHA repair card comes with the appraisal, and one waiting in an older save still resolves', () => {
+  let cards = 0;
+  for (let s = 1; s <= 30; s++) {
+    playRun(s * 7919, {
+      style: 'casual', maxWeeks: 300,
+      stop: G => { const d = G.deal; if (d?.pending?.kind === 'fha') { cards++; assert.ok(d.contract.appraised, `seed ${s * 7919} week ${G.week}: an FHA repair card before the appraisal`); } return false; },
+    });
+  }
+  assert.ok(cards >= 10, `only ${cards} FHA repair cards`);
+  // A card behind a low appraisal waits for it; walking away over the appraisal takes it along.
+  for (const seed of [3, 5, 8]) {
+    const G = fhaContract(seed, { foundation: 1 }), d = G.deal;
+    S.tick(G);
+    if (d.pending?.kind === 'buyerInspection') S.resolve(G, 'credit');
+    S.tick(G);
+    assert.ok(!d.pending && d.contract.inspected && !d.contract.appraised && d.contract.fhaItems?.length, `seed ${seed}: the list wasn't kept for the appraisal`);
+    const A = JSON.parse(JSON.stringify(G));
+    d.contract.price = 10 * d.contract.price; // the appraisal comes in under it
+    S.tick(G);
+    assert.deepEqual([d.pending?.kind, d.queue.map(q => q.kind)], ['appraisal', ['fha']], `seed ${seed}: the appraisal and then the repairs`);
+    let walked = false;
+    for (let i = 0; i < 40 && !walked; i++) {
+      const B = JSON.parse(JSON.stringify(G));
+      S.resolve(B, 'hold');
+      if (B.deal.phase === 'listed') { walked = true; assert.deepEqual([B.deal.pending?.kind, B.deal.queue.map(q => q.kind), B.deal.contract], ['news', [], null], 'the FHA card outlived its contract'); }
+      else G.rng = B.rng;
+    }
+    assert.ok(walked, `seed ${seed}: the buyer never walked`);
+    // And the same contract with a fair appraisal: the card, with the Appraisal step done.
+    A.deal.contract.price = 1000;
+    S.tick(A);
+    assert.equal(A.deal.pending?.kind, 'fha');
+    assert.ok(A.deal.contract.appraised);
+    assert.match(V.sheetHTML(V.decision(A, {})), /The FHA appraiser flagged items that have to be fixed before the loan can close:/);
+  }
+  const G = JSON.parse(readFileSync(new URL('./fixtures/fha-pending.json', import.meta.url), 'utf8'));
+  assert.ok(G.deal.pending.kind === 'fha' && !G.deal.contract.appraised, 'the saved run should have the card waiting at the inspection');
+  const s = sell(G, { fha: 'fix' });
+  assert.ok(s && adds(s) && itemsAdd(s), 'the older save did not close to a ledger that adds up');
+  assert.equal(G.deal.log.filter(x => /^Made the repairs the FHA appraiser required/.test(x.text)).length, 1, 'the older save got the card twice');
+});
+
+test('an offer says what kind of buyer made it, with the right article', () => {
+  assert.deepEqual(['fha', 'conventional', 'cash'].map(S.buyerLabel), ['an FHA-loan buyer', 'a conventional-loan buyer', 'a cash buyer']);
+  let seen = 0;
+  for (let s = 1; s <= 30 && seen < 3; s++) {
+    playRun(s * 7919, {
+      style: 'casual', maxWeeks: 200,
+      stop: G => {
+        const d = G.deal, p = d?.pending;
+        const said = d?.log.findLast(x => x.w === G.week && /^An offer/.test(x.text));
+        if (p?.kind !== 'offer' || p.type !== 'fha' || !said) return false;
+        assert.match(said.text, /^An offer: \$[\d,]+ from an FHA-loan buyer/);
+        assert.match(V.sheetHTML(V.decision(G, {})), /from an FHA-loan buyer, closing in 6 weeks/);
+        seen++;
+        return true;
+      },
+    });
+  }
+  assert.equal(seen, 3);
+});
