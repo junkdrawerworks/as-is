@@ -371,6 +371,8 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 .chart .ref { stroke: var(--line); stroke-dasharray: 3 3; }
 .chart .goal-line { stroke: var(--up); stroke-dasharray: 4 3; }
 .chart text { font-size: 11px; fill: var(--muted); font-family: var(--body); }
+/* The chart's labels are in its own units, so they grow with it: about 12px on a phone and on a desktop alike. */
+@media (min-width: 600px) { .chart text { font-size: 7px; } }
 .chart .cash-dot { fill: var(--accent); }
 .sum-up { list-style: none; padding: 10px 14px; margin: 10px 0 0; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); font-size: .88rem; }
 .sum-up li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
