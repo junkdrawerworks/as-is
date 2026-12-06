@@ -492,12 +492,13 @@ function finishTask(G, d, t, rng) {
 }
 
 // Sewer lines and wet basements don't wait to be found.
+export const LEAKED = { sewer: 'Sewage backed up into the basement floor drain.', water: 'A heavy rain flooded the basement.' };
 function leaks(G, d, rng) {
   for (const [iid, s] of Object.entries(d.issues)) {
     if (s.state !== 'hidden') continue;
     const is = ISSUES[iid];
     if (is.leaks && rng.chance(is.leaks)) {
-      note(d, G.week, iid === 'sewer' ? 'Sewage backed up into the basement floor drain.' : 'A heavy rain flooded the basement.', 'bad');
+      note(d, G.week, LEAKED[iid] || LEAKED.water, 'bad');
       if (d.phase === 'reno' || d.phase === 'plan') foundIssue(G, d, iid);
       else { s.state = 'found'; s.decided = true; ask(d, { kind: 'issue', iid, cost: fixCost(d, iid), known: false, late: true }); }
     }

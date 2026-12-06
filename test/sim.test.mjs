@@ -6,6 +6,7 @@ import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
 import { AREA_IDS, FINISHES, HOODS, ISSUES } from '../js/data.js';
 import { playRun } from './bot.mjs';
+import * as V from '../js/views.js';
 
 const total = lines => lines.reduce((s, l) => s + l.amount, 0);
 // A ledger adds up when its lines come to the cash that moved (each line is rounded, hence the slack).
@@ -438,4 +439,18 @@ test('an offer never comes in a week with no showings', () => {
     });
   }
   assert.ok(offers > 30, `only ${offers} offers seen`);
+});
+
+test('a problem that shows itself while the house is listed says what happened, and that the fix is paid now', () => {
+  // The sensible player's run on seed 15 has its sewer line back up while the first house is listed.
+  const G = playRun(15 * 7919, { stop: g => g.deal?.pending?.kind === 'issue' && g.deal.pending.late });
+  const d = G.deal, p = d.pending;
+  assert.equal(p?.iid, 'sewer');
+  assert.equal(d.phase, 'listed');
+  const html = V.decision(G, {});
+  assert.ok(html.includes('Sewage backed up into the basement floor drain. Tree roots'), 'the sheet doesn\'t say what happened');
+  assert.ok(html.includes(`${S.money(p.cost)}, paid now`) && !html.includes('more time'), 'the fix reads as if it went on a job');
+  const before = G.cash;
+  S.resolve(G, 'fix');
+  assert.ok(Math.abs(before - G.cash - p.cost) < 1, 'the fix was not paid at once');
 });

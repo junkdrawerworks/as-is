@@ -542,8 +542,12 @@ export function decision(G, ui) {
     case 'issue': {
       const is = ISSUES[p.iid];
       head = p.known ? `As expected: ${is.name.toLowerCase()}` : `Found: ${is.name.toLowerCase()}`;
-      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ name: is.name }] })}</div><p>${esc(is.text)}</p>`;
-      opts = opt('fix', 'Fix it properly', `${$(p.cost)} and more time`, true)
+      // One that showed itself while the house sat listed says what happened first (the basement water's own
+      // description already starts with the rain).
+      const lead = p.late && p.iid !== 'water' && S.LEAKED[p.iid] ? `${S.LEAKED[p.iid]} ` : '';
+      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ name: is.name }] })}</div><p>${esc(lead + is.text)}</p>`;
+      // With no job under way there's nothing to add it to: the fix is paid for at once and takes no extra time.
+      opts = opt('fix', 'Fix it properly', d.phase === 'reno' ? `${$(p.cost)} and more time` : `${$(p.cost)}, paid now`, true)
         + (is.safety ? '' : opt('patch', 'Patch it', `${$(S.patchCost(h, p.iid))}; a buyer's inspector may still find it`))
         + opt('leave', 'Leave it and disclose it', is.safety ? 'FHA buyers can\'t close; others want the full cost' : 'buyers will want a credit');
       break;
