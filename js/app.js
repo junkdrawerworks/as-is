@@ -163,16 +163,35 @@ function go(to) {
 // ---------- Time ----------
 let timer = 0;
 function stop() { if (timer) { clearInterval(timer); timer = 0; } if (ui.running) { ui.running = false; render(); } }
+// Weeks worth stopping for though nothing needs deciding: a listing that reaches six and then twelve weeks with no
+// offer, and a hard-money loan running past its term (each extra quarter costs a point). Says what happened.
+function before() { const d = G.deal; return d && { d, weeks: d.sale?.weeks, ext: d.loan?.ext || 0 }; }
+function milestone(b) {
+  const d = G.deal;
+  if (!b || d !== b.d) return '';
+  if (d.phase === 'listed' && !d.sale.offers && d.sale.weeks !== b.weeks && [6, 12].includes(d.sale.weeks)) {
+    const a = S.agentRange(G, d);
+    return `${d.sale.weeks === 6 ? 'Six' : 'Twelve'} weeks, no offers. The agent's range today is ${S.money(a.lo)}–${S.money(a.hi)}.`;
+  }
+  if ((d.loan?.ext || 0) > b.ext) return d.log.slice().reverse().find(e => e.w === G.week && /hard-money loan/.test(e.text))?.text || 'Your hard-money loan is past its term.';
+  return '';
+}
+function week() {
+  const b = before();
+  S.tick(G);
+  return milestone(b);
+}
 function run() {
   if (!S.canTick(G)) return;
   ui.running = true;
   const phase = G.deal.phase;
   const tickOnce = () => {
     if (!G.deal || !S.canTick(G) || G.deal.phase !== phase) { stop(); commit(); return; }
-    S.tick(G);
+    const said = week();
     const d = G.deal;
-    if (!d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
+    if (said || !d || d.pending || d.phase !== phase || !S.canTick(G)) { clearInterval(timer); timer = 0; ui.running = false; }
     commit();
+    if (said) toast(said);
   };
   tickOnce();
   if (ui.running) timer = setInterval(tickOnce, matchMedia('(prefers-reduced-motion: reduce)').matches ? 120 : 380);
@@ -255,7 +274,7 @@ const actions = {
   'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
   'insp-choice': el => { const r = S.inspectionChoice(G, el.dataset.c); if (r?.text) toast(r.text); if (!G.deal) { ui.screen = 'town'; } commit(); },
   start: () => { S.startWork(G); ui.tab = 'inside'; ui.screen = 'deal'; commit(); window.scrollTo(0, 0); },
-  step: () => { stop(); if (S.canTick(G)) { S.tick(G); commit(); } },
+  step: () => { stop(); if (S.canTick(G)) { const said = week(); commit(); if (said) toast(said); } },
   run: () => run(),
   pause: () => stop(),
   resolve: el => { S.resolve(G, el.dataset.c); if (G.deal?.phase === 'ready') { ui.listPrice = null; } commit(); },

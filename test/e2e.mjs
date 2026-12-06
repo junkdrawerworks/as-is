@@ -253,6 +253,38 @@ assert.ok(await page.isVisible('.sheet >> text=went to another buyer'), 'a lost 
 await page.tap('.sheet [data-act="go"][data-to="town"]');
 assert.deepEqual(await page.evaluate(id => [window.__asis.ui.screen, window.__asis.ui.offer, window.__asis.G.listings.some(l => l.id === id)], hot), ['town', null, false], 'Back to the listings did not go back to the listings');
 
+// Keep going stops when a listing reaches six weeks with no offer, with the agent's range today, and again when the
+// hard-money loan runs past its term. (A house bought for nothing to do and listed at three times the agent's number.)
+const beforeListing = await page.evaluate(() => JSON.stringify(window.__asis.G));
+await page.evaluate(() => {
+  const A = window.__asis, { G, S } = A;
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+  l.draft = { plan: Object.fromEntries(A.AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+  S.startWork(G);
+  while (G.deal.pending) S.resolve(G, 'leave');
+  S.listHouse(G, S.agentRange(G, G.deal).mid * 3, false);
+  A.ui.screen = 'deal'; A.commit();
+});
+const keepGoing = async () => {
+  await page.tap('[data-act="run"]');
+  for (let i = 0; i < 6; i++) {
+    await until(() => page.evaluate(() => !window.__asis.ui.running), 12000, 'Keep going never stopped');
+    if (!await page.evaluate(() => !!window.__asis.G.deal.pending)) return;
+    // A leak that showed itself while listed: leave it, and keep going.
+    await page.evaluate(() => { const A = window.__asis; A.S.resolve(A.G, 'leave'); A.commit(); });
+    await page.tap('[data-act="run"]');
+  }
+};
+await keepGoing();
+assert.equal(await page.evaluate(() => window.__asis.G.deal.sale.weeks), 6, 'Keep going ran past six weeks with no offer');
+assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), /^Six weeks, no offers\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
+await page.evaluate(() => { const { G } = window.__asis; G.deal.loan.start = G.week - 51; });
+await keepGoing();
+assert.equal(await page.evaluate(() => window.__asis.G.deal.loan.ext), 1);
+assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), /hard-money loan hit its one-year term/, 'Keep going ran on past the loan\'s term without saying so');
+await page.evaluate(saved => { const A = window.__asis; A.G = JSON.parse(saved); A.ui.screen = 'town'; A.commit(); }, beforeListing);
+
 // The run is saved: a reload offers to continue it.
 await page.reload();
 await page.evaluate(() => document.fonts.ready);
