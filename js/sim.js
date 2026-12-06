@@ -659,7 +659,7 @@ export function listHouse(G, price, staged) {
   if (!d || !['ready', 'listed'].includes(d.phase)) return;
   if (d.phase === 'ready') {
     // For the ledger (saves from before each was kept go without): agentMid, the agent's number when it was listed;
-    // early, the showings and offers in its first four weeks.
+    // early, the showings and offers in its first four weeks; passed, the best offer you let go (see offerChoice).
     d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0, agentMid: agentRange(G, d).mid, early: { showings: 0, offers: 0 } };
     d.staged = !!staged;
     if (staged) pay(G, d, STAGING.upfront, 'staging');
@@ -710,11 +710,17 @@ function offerChoice(G, d, p, choice, rng) {
     note(d, G.week, `Under contract at ${money(amount)}. Closing in ${p.weeks} weeks if all goes well.`, 'good');
     next(d);
   };
+  // An offer you let go, by turning it down or countering until the buyer walked, is kept if it's the best so far (by
+  // what it would have left after the closing-cost help it asked), for the ledger. One accepted and lost later isn't.
+  const passed = how => {
+    const old = s.passed;
+    if (!old || p.amount - (p.concession || 0) > old.amount - (old.concession || 0)) s.passed = { amount: p.amount, concession: p.concession || 0, week: G.week, listed: s.weeks, how, burn: weeklyBurn(G) };
+  };
   if (choice === 'accept') return contract(p.amount);
-  if (choice === 'decline') { note(d, G.week, 'Turned the offer down.', 'info'); return next(d); }
+  if (choice === 'decline') { passed('declined'); note(d, G.week, 'Turned the offer down.', 'info'); return next(d); }
   const c = choice === 'list' ? s.price : round((s.price + p.amount) / 2, 500);
   if (c <= p.max) return contract(c);
-  if (p.kind === 'final' || rng.chance(0.5)) { note(d, G.week, 'The buyer walked away from the counter.', 'bad'); return next(d); }
+  if (p.kind === 'final' || rng.chance(0.5)) { passed('countered'); note(d, G.week, 'The buyer walked away from the counter.', 'bad'); return next(d); }
   d.pending = { ...p, kind: 'final', amount: Math.min(p.max, c - 500), multiple: false };
   note(d, G.week, `The buyer came back with ${money(d.pending.amount)}, their last offer.`, 'info');
 }
@@ -1224,6 +1230,18 @@ function summarize(G, d) {
   else if (over && profit < THIN * L.sale) lessons.push({ v: (paid - rule) / 4, text: `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.` });
 
   lessons.push(...saleLessons(G, d));
+  // The best offer you let go, when the house sold later for clearly less: what it was, and what holding on cost.
+  const ps = d.sale?.passed;
+  if (ps && L.how === 'sold') {
+    const gap = (ps.amount - (ps.concession || 0)) - (L.sale - (d.contract?.concession || 0)), later = d.closedWeek - ps.week;
+    if (gap > Math.max(3000, 0.015 * L.sale) && later > 0) {
+      // Closing-cost help asked for on either side is said, since it's part of the gap.
+      const when = ps.listed <= 1 ? 'in the first week' : `in week ${ps.listed}`, help = n => (n ? ` (${money(n)} of it toward their closing costs)` : '');
+      const kc = d.contract?.concession || 0;
+      say('passed', gap + later * (ps.burn || 0), `${ps.how === 'countered' ? `You countered ${money(ps.amount)}${help(ps.concession)} ${when} and the buyer walked.` : `You turned down ${money(ps.amount)}${help(ps.concession)} ${when}.`} It sold ${later} week${later === 1 ? '' : 's'} later for ${money(L.sale)}${kc ? `, with ${money(kc)} toward the buyer's closing costs` : ''}${ps.burn ? `, and holding it cost about ${money(round(ps.burn, 1))} a week` : ''}.`);
+    }
+  }
+
   // Surprises, by kind. Before an as-is sale mid-job only part of what was agreed was spent, so each kind counts at
   // that share (and to the $100).
   const agreed = L.surprises.filter(x => x.amount > 0), agreedTotal = agreed.reduce((s, x) => s + x.amount, 0);

@@ -1263,3 +1263,50 @@ test('running out of cash says when, what was left and what the private loan cos
   assert.ok(head(s).includes(`Sold as-is. You lost the ${S.money(s.invested, { short: true })} you started with and came out ${S.money(-s.endCash, { short: true })} short.`), head(s));
   assert.ok(head({ ...s, endCash: 4000 }).includes('of your cash it tied up') && !head({ ...s, endCash: undefined }).includes('came out'));
 });
+
+// The best offer you let go is named when the house sold for clearly less, later; an offer you accepted whose buyer
+// walked away later isn't one you let go.
+test('an offer you turned down that beat the sale is named; one you accepted that fell through isn\'t', () => {
+  let declined = 0, countered = 0, fell = 0;
+  const offer = (G, kind, amount) => { G.deal.pending = { kind, type: 'cash', amount, concession: 0, multiple: false, max: amount, weeks: 3 }; };
+  const clearly = (s, amount) => amount - (s.sold - (s.lines.find(l => l.label === 'Credits to the buyer')?.items.find(([n]) => /Closing-cost/.test(n))?.[1] || 0)) > Math.max(3000, 0.015 * s.sold);
+  for (let seed = 1; seed <= 80 && (declined < 3 || countered < 2 || fell < 3); seed++) {
+    const base = boughtAndBuilt(seed * 17 + 5);
+    if (!base) continue;
+    const mid = S.agentRange(base, base.deal).mid, amount = M.round(mid * 1.08, 500);
+    // Turned down in the first week.
+    let G = JSON.parse(JSON.stringify(base));
+    S.listHouse(G, mid, false); offer(G, 'offer', amount); S.resolve(G, 'decline');
+    let s = sell(G);
+    if (s?.how === 'sold' && clearly(s, amount)) {
+      const ps = G.deal.sale.passed, later = G.deal.closedWeek - ps.week;
+      assert.deepEqual([ps.amount, ps.how, ps.listed], [amount, 'declined', 0]);
+      const t = s.lessons.find(x => /^You turned down/.test(x));
+      assert.ok(s.lessons.length === 4 || t?.startsWith(`You turned down ${S.money(amount)} in the first week. It sold ${later} week${later === 1 ? '' : 's'} later for ${S.money(s.sold)}`), `${s.address}: ${s.lessons.join(' | ')}`);
+      if (t) { assert.ok(t.endsWith(`holding it cost about ${S.money(Math.round(ps.burn))} a week.`), t); declined++; }
+    }
+    // Countered at a high list price; the buyer walked. Then the price comes down to the agent's number.
+    G = JSON.parse(JSON.stringify(base));
+    S.listHouse(G, M.round(mid * 1.15, 1000), false); offer(G, 'final', amount); S.resolve(G, 'list'); S.listHouse(G, mid);
+    s = sell(G);
+    if (s?.how === 'sold' && clearly(s, amount)) {
+      assert.equal(G.deal.sale.passed.how, 'countered');
+      const t = s.lessons.find(x => /^You countered/.test(x));
+      assert.ok(s.lessons.length === 4 || t?.startsWith(`You countered ${S.money(amount)} in the first week and the buyer walked. It sold `), `${s.address}: ${s.lessons.join(' | ')}`);
+      if (t) countered++;
+    }
+    // Accepted, and the buyer walked at the appraisal.
+    G = JSON.parse(JSON.stringify(base));
+    S.listHouse(G, mid, false); offer(G, 'offer', amount); S.resolve(G, 'accept');
+    const k = G.deal.contract;
+    for (let i = 0; i < 30 && G.deal.phase === 'contract'; i++) { G.deal.pending = { kind: 'appraisal', appraised: k.price - 30000, price: k.price }; S.resolve(G, 'hold'); }
+    while (G.deal.pending) S.resolve(G, 'ok');
+    if (G.deal.phase !== 'listed') continue;
+    s = sell(G);
+    if (s?.how !== 'sold') continue;
+    assert.equal(G.deal.sale.passed, undefined, 'an accepted offer counted as one you let go');
+    assert.ok(!s.lessons.some(x => /^You (turned down|countered)/.test(x)), s.lessons.join(' | '));
+    fell++;
+  }
+  assert.ok(declined >= 3 && countered >= 2 && fell >= 3, `only ${declined} declined, ${countered} countered, ${fell} fell through`);
+});
