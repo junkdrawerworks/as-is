@@ -419,3 +419,23 @@ test('a patch costs what its button says, and the estimate before work starts is
   }
   assert.ok(checked >= 8, `only ${checked} problems checked`);
 });
+
+test('an offer never comes in a week with no showings', () => {
+  let offers = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    let last = null;
+    playRun(seed * 7919, {
+      style: 'casual', maxWeeks: 260,
+      stop: G => {
+        const s = G.deal?.sale;
+        if (s && last && last.sale === s && s.offers > last.offers) {
+          offers++;
+          assert.ok(s.lastShowings >= 1, `week ${G.week}: an offer with ${s.lastShowings} showings that week`);
+        }
+        last = s ? { sale: s, offers: s.offers } : null;
+        return false;
+      },
+    });
+  }
+  assert.ok(offers > 30, `only ${offers} offers seen`);
+});

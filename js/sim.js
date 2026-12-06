@@ -652,6 +652,8 @@ function listedWeek(G, d, rng) {
   s.lastShowings = shows;
   const lambda = 0.42 * heat * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
   if (!rng.chance(1 - Math.exp(-lambda))) return;
+  // Whoever made the offer came to see it.
+  if (!shows) { s.showings++; s.lastShowings = 1; }
   const type = rng.weighted(Object.fromEntries(Object.entries(hood.buyers).filter(([, w]) => w > 0)));
   const multiple = ratio < 0.975 && rng.chance(0.6);
   let amt = P * rng.normal(0.975, 0.02);
