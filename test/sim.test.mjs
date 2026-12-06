@@ -1360,3 +1360,29 @@ test('work a problem forced on its area counts in that area\'s row, and a failin
   const p = one.perArea.find(q => q.saved);
   assert.ok(html.includes(', or saved at the buyer\'s inspection.') && html.includes(`<p class="w-note">incl. ${S.money(p.saved)} a buyer would have asked off</p>`));
 });
+
+// On a rental the holding cost a week is what it cost before the lease (after it, the costs are the rental's), and the
+// year of renting is judged against the rent.
+test('on a rental, holding a week is what it cost before the lease, and the year of renting is judged', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 120 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    d.estimate.weeks = (d.workDone - d.renoStart) - 5; // the job ran five weeks over
+    S.rentOut(G);
+    assert.equal(d.rental.start, G.week);
+    const s = sell(G);
+    if (s?.how !== 'rental') continue;
+    const L = d.ledger, net = L.rent - L.rentCosts;
+    const per = (L.interest + L.tax + L.insurance + L.utilities) / (d.rental.start - d.ownedWeek);
+    const rent = s.lessons.find(t => /^(The year of renting|The rent covered)/.test(t));
+    assert.ok(rent || s.lessons.length === 4, s.lessons.join(' | '));
+    if (rent) assert.ok(rent.startsWith(net < 0 ? `The year of renting cost ${S.money(M.round(-net, 10))} more than the rent brought in.` : `The rent covered the year with ${S.money(M.round(net, 10))} to spare.`), rent);
+    const over = s.lessons.find(t => t.startsWith('The job ran'));
+    if (!over) continue;
+    assert.equal(over, `The job ran 5 weeks over the estimate. Holding the house cost about ${S.money(per)} a week.`);
+    n++;
+  }
+  assert.ok(n >= 3, `only ${n} rentals with the job running over`);
+});

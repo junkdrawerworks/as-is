@@ -953,7 +953,7 @@ export function rentOut(G) {
     pay(G, d, t.costs, 'points');
     d.loan = { purchase: t.refi, holdback: 0, reno: 0, priv: 0, rate: t.rate / 100, start: G.week, ext: 0, refi: true };
   }
-  d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4 };
+  d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4, start: G.week };
   d.phase = 'renting';
   d.ledger.how = 'rental';
   note(d, G.week, `Renting it out at ${money(t.rent)} a month. It goes back on the market in a year.`, 'info');
@@ -1313,12 +1313,24 @@ function summarize(G, d) {
   if (credits) say('credits', credits.v, credits.text);
   // Time.
   if (d.estimate && d.workDone) {
-    const over = (d.workDone - d.renoStart) - d.estimate.weeks;
-    const perWeek = (L.interest + L.tax + L.insurance + L.utilities) / Math.max(1, weeks);
-    if (over >= 3) lessons.push({ v: over * perWeek, text: `The job ran ${over} weeks over the estimate. Holding the house cost about ${money(perWeek)} a week.` });
+    const late = (d.workDone - d.renoStart) - d.estimate.weeks;
+    // Holding costs a week, over the weeks they were paid: on a rental, the weeks before the lease (after it, the
+    // costs are the rental's).
+    const holdWeeks = L.how === 'rental' ? (d.rental?.start ?? d.closedWeek - 58) - d.ownedWeek : weeks;
+    const perWeek = (L.interest + L.tax + L.insurance + L.utilities) / Math.max(1, holdWeeks);
+    if (late >= 3) say('overrun', late * perWeek, `The job ran ${late} weeks over the estimate. Holding the house cost about ${money(perWeek)} a week.`);
+  }
+  // The year of renting: what it cost against the rent, and what the market did meanwhile.
+  let marketSaid = false;
+  if (L.how === 'rental') {
+    const net = L.rent - L.rentCosts, start = d.rental?.start ?? d.closedWeek - 58;
+    const i0 = m.history.find(x => x.w >= start)?.i, chg = i0 ? m.index / i0 - 1 : 0;
+    marketSaid = Math.abs(chg) > 0.02;
+    const mk = marketSaid ? ` The market ${chg > 0 ? 'rose' : 'fell'} ${pct(Math.abs(chg))}% meanwhile, about ${money(round(Math.abs(L.sale - L.sale / (1 + chg)), 1000))} ${chg > 0 ? 'on' : 'off'} the sale.` : '';
+    say('rental', Math.max(Math.abs(net), marketSaid ? Math.abs(L.sale * chg) : 0), `${net < 0 ? `The year of renting cost ${money(round(-net, 10))} more than the rent brought in.` : `The rent covered the year with ${money(round(net, 10))} to spare.`}${mk}`);
   }
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
-  if (Math.abs(mkt) > 0.03) lessons.push({ v: Math.abs(mkt) * L.sale, text: `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.` });
+  if (Math.abs(mkt) > 0.03 && !marketSaid) say('market', Math.abs(mkt) * L.sale, `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.`);
   if (L.hardwood) lessons.push({ v: L.hardwood, text: `A lucky break: oak floors under the carpet saved ${money(L.hardwood)}.` });
   // Running out of cash.
   const cash = cashLesson(d);
