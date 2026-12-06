@@ -113,7 +113,9 @@ function render() {
     for (let i = 0; i < 3; i++) { again = false; draw(); if (!again) break; }
   } finally { rendering = false; }
 }
+let lastArea = null;
 function draw() {
+  if (ui.area !== lastArea) { ui.split = null; lastArea = ui.area; }
   if (G && ui.screen !== 'title' && ui.screen !== 'help') {
     if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
     if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
@@ -329,6 +331,8 @@ function slide(e) {
 function setSlide(ba, p) {
   ba.style.setProperty('--p', `${p.toFixed(1)}%`);
   ba.querySelector('.ba-knob')?.setAttribute('aria-valuenow', Math.round(p));
+  // The slider on an area's sheet stays where you put it while the sheet is open, through tier choices.
+  if (ba.closest('.sheet')) ui.split = +p.toFixed(1);
 }
 document.addEventListener('keydown', e => {
   const k = e.target.closest?.('.ba-knob');

@@ -599,6 +599,11 @@ export function cutaway(h, lv, opts = {}) {
 
 // One area, up close. Systems show the whole basement with that piece in a spotlight.
 const SPOT = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [190, 32, 96, 100] };
+// Where the before/after slider starts on an area's sheet, in percent of the width: through the middle of the
+// equipment as basement() draws it (the furnace at 6-21%, the water heater at 30-40%, the panel at 50-59%), so the
+// old one shows on the left and the new one on the right. Rooms, the roof and the yard split down the middle.
+const SPLIT = { hvac: 14, plumbing: 35, electric: 54 };
+export const splitFor = area => SPLIT[area] ?? 50;
 export function detail(h, lv, area, opts = {}) {
   const r = rnd(h.id * 31 + 7);
   if (area === 'curb') return exterior(h, lv, { ...opts, tappable: false });

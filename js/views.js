@@ -1,6 +1,6 @@
 // Every screen as HTML, built from the game and the screen's own state (ui). The controller (app.js) puts it on the page.
 import * as S from './sim.js';
-import { exterior, cutaway, detail, issueList } from './art.js';
+import { exterior, cutaway, detail, issueList, splitFor } from './art.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
@@ -96,12 +96,12 @@ const idOf = o => { if (!seen.has(o)) seen.set(o, ++seq); return seen.get(o); };
 const closeX = '<button class="x" data-act="close" aria-label="Close">×</button>';
 
 // ---------- Before / after ----------
-export function slider(before, after, l = 'Now', r = 'After', p = 50) {
-  return `<div class="ba" style="--p:${p}%" data-ba>
+export function slider(before, after, l = 'Now', r = 'After', p = 50, cls = '') {
+  return `<div class="ba${cls ? ` ${cls}` : ''}" style="--p:${p}%" data-ba>
     <div class="ba-after">${after}</div>
     <div class="ba-before">${before}</div>
     <div class="ba-line"></div>
-    <button class="ba-knob" role="slider" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><span></span></button>
+    <button class="ba-knob" role="slider" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}"><span></span></button>
     <span class="ba-tag left">${l}</span><span class="ba-tag right">${r}</span>
   </div>`;
 }
@@ -315,7 +315,7 @@ export function areaSheet(G, ui) {
   const issues = d && (!t || !t.draft) ? issueList(d, a) : [];
   const furnishNow = 'old', furnishAfter = 'staged';
   const art = preview
-    ? slider(detail(h, levels, a, { furnish: furnishNow, issues, label: `${AREAS[a].name} now` }), detail(h, pv, a, { furnish: furnishAfter, label: `${AREAS[a].name} after` }), 'Now', tierName(a, preview), 50)
+    ? slider(detail(h, levels, a, { furnish: furnishNow, issues, label: `${AREAS[a].name} now` }), detail(h, pv, a, { furnish: furnishAfter, label: `${AREAS[a].name} after` }), 'Now', tierName(a, preview), ui.split ?? splitFor(a), isSystem(a) ? 'sys' : '')
     : `<div class="solo">${detail(h, levels, a, { furnish: furnishNow, issues })}</div>`;
   void after;
   const hd = HOODS[h.hood];

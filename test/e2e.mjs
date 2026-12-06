@@ -119,6 +119,15 @@ for (const t of [2, 1]) {
   const now = await stillOpen();
   assert.ok(now.kept && !now.sliding && now.top === top, `a tier tap rebuilt the sheet (${JSON.stringify(now)}, was at ${top})`);
 }
+// ...and the slider stays where it was put.
+assert.ok(Math.abs(parseFloat(await page.$eval('.sheet [data-ba]', el => el.style.getPropertyValue('--p'))) - 80) < 2, 'a tier tap moved the slider back');
+await page.click('.sheet .btn.primary');
+// On a system's sheet the slider starts through the middle of the equipment (the furnace is at the far left of the
+// basement), so the old one shows on one side and the new one on the other.
+await page.click('.row[data-area="hvac"]');
+await page.tap('.sheet .tier:not([disabled]):not(.on)');
+assert.equal(await page.$eval('.sheet [data-ba]', el => el.style.getPropertyValue('--p')), '14%', 'the heating sheet\'s slider should start through the furnace');
+await page.tap('.sheet .tier[data-t="0"]');
 await page.click('.sheet .btn.primary');
 assert.ok(await page.isVisible('.row[data-area="kitchen"] >> text=Refresh'), 'the plan did not take the kitchen tier');
 
