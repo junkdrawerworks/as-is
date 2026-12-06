@@ -505,6 +505,45 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// The seller's counter stays open: closing the offer sheet, or a reload, brings it back with Take it and Walk away,
+// and the listing says it.
+{
+  const { c, p, errors } = await fresh();
+  const found = await p.evaluate(() => {
+    const A = window.__asis, S = A.S;
+    for (let seed = 1; seed < 400; seed++) {
+      const G = S.newGame(seed);
+      for (const l of G.listings.filter(x => x.kind !== 'hot')) {
+        for (const k of [0.9, 0.92, 0.94, 0.96]) {
+          const amount = Math.round(l.asking * k / 500) * 500;
+          if (!S.offerTerms(G, l, amount, 'hard', 'general').ok) continue;
+          const r = S.makeOffer(JSON.parse(JSON.stringify(G)), l.id, amount, 'hard', 'general');
+          if (r.status === 'countered') { A.G = G; A.ui.screen = 'town'; A.commit(); return { id: l.id, amount, counter: r.amount }; }
+        }
+      }
+    }
+    return null;
+  });
+  assert.ok(found, 'no listing found that counters');
+  const takeIt = `Take it at $${found.counter.toLocaleString('en-US')}`;
+  const openOffer = async () => { await p.tap(`.card[data-id="${found.id}"]`); await p.tap('.actions [data-act="offer"]'); };
+  await openOffer();
+  await p.fill('[data-input="amount"]', String(found.amount));
+  await p.tap('[data-act="send-offer"]');
+  assert.ok(await p.isVisible(`.sheet >> text=${takeIt}`), 'no counter');
+  await p.tap('.sheet [data-act="close"]');
+  assert.ok(await p.isVisible(`text=The seller countered at $${found.counter.toLocaleString('en-US')}.`), 'the listing doesn\'t say the seller countered');
+  await p.tap('.actions [data-act="offer"]');
+  assert.ok(await p.isVisible(`.sheet >> text=${takeIt}`), 'closing the sheet lost the counter');
+  await p.reload();
+  await openOffer();
+  assert.ok(await p.isVisible(`.sheet >> text=${takeIt}`), 'a reload lost the counter');
+  await p.tap(`.sheet [data-act="take-counter"]`);
+  assert.equal(await p.evaluate(() => window.__asis.G.deal?.price), found.counter, 'taking the counter did not buy the house at it');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Going broke by walking away after an inspection reaches past runs, and the end card says it, not a note on the fee.
 {
   const { c, p, errors } = await fresh();

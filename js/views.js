@@ -239,6 +239,7 @@ export function listing(G, ui) {
     <p class="small">${hd.blurb} Buyers here expect <b>${expectText(h.hood)}</b>.</p>
     ${comps(G, h.hood)}
     <h3 class="h">The numbers</h3>${numbers}
+    ${l.counter && l.counter.amount <= l.asking ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>.</p>` : ''}
     <div class="actions">
       <button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button>
       <button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>
