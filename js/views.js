@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierWeeks, tierUseful, levelsAfter, planCost, round, value, needsPermit, HM, COMMISSION, SELL_CLOSING } from './model.js';
+import { tierCost, tierUseful, levelsAfter, planCost, round, value, needsPermit, estimateWeeks, HM, COMMISSION, SELL_CLOSING } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -334,10 +334,14 @@ export function plan(G, ui) {
     <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; above it they barely pay more.</p>
     ${GROUPS.map(([g, list]) => `<h3 class="h">${g}</h3><div class="rows">${list.map(a => planRow(t, a)).join('')}</div>`).join('')}
     <h3 class="h">Who does the work</h3>
-    <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
+    <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => {
+      // How long this plan takes with this crew, start to finish (a faster crew isn't always done sooner: it starts later).
+      const wk = estimateWeeks(h, levels, pl, id);
+      return `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
       <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
-      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(c.start, 'week')} · ${c.speed >= 2.5 ? 'fast' : c.speed >= 2 ? 'steady' : 'slow'}</em>
-    </button>`).join('')}</div>
+      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(c.start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
+    </button>`;
+    }).join('')}</div>
   </div>`]);
   const p = S.projections(G, h, levels, pl, t.contractor, t.price, t.financing);
   const empty = !AREA_IDS.some(a => pl[a]);
@@ -408,14 +412,18 @@ export function areaSheet(G, ui) {
   // expect is marked: below it they pay a lot less, above it they barely pay more.
   const reach = n => (n ? Math.max(lv, TIER_TARGET[n]) : lv);
   const meets = isSystem(a) ? -1 : [0, 1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= hd.expect - 1e-9) ?? -1;
+  // Each tile says what it adds to the job's time with the crew chosen, against leaving this part alone: '+3 wk', or
+  // 'no extra time' when the crew fits it in.
+  const without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor) : 0;
   const tiers = t ? [0, 1, 2, 3].map(n => {
     const ok = tierUseful(levels, a, n);
     const cost = n ? round(tierCost(h, a, n, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
-    const wk = tierWeeks(h, a, n);
+    const more = n && ok ? estimateWeeks(h, levels, { ...t.plan, [a]: n }, t.contractor) - without : 0;
     return `<button class="tier${tier === n ? ' on' : ''}${meets === n ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
-      ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${wk} wk of work${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
+      ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${more > 0 ? `+${more} wk` : 'no extra time'}${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
     </button>`;
   }).join('') : '';
+  const permits = t && [1, 2, 3].some(n => tierUseful(levels, a, n) && needsPermit(a, n)) ? ' Permits take 2–5 weeks.' : '';
   const delta = t ? arvDelta(G, t, a) : null;
   return sheet(`area:${a}`, AREAS[a].name, [
     ['head', `<div class="sheet-head"><h3>${AREAS[a].name}</h3>${closeX}</div>`],
@@ -424,7 +432,7 @@ export function areaSheet(G, ui) {
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
     ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}`],
     t && ['tiers', `<div class="tiers">${tiers}</div>`],
-    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>`],
+    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}${permits}</p>`],
     !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
     ['done', '<div class="actions pin"><button class="btn primary wide" data-act="close">Done</button></div>'],
   ]);

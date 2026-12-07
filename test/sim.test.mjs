@@ -914,7 +914,7 @@ test('each tier tile shows the level it reaches, and the one that meets the neig
   const expect = HOODS[l.house.hood].expect, first = [1, 2, 3].find(n => [null, 3, 4, 5][n] >= expect);
   assert.match(tile(first), /class="tier[^"]* meets"/, `the ${first} tile isn't marked for buyers expecting ${expect}`);
   assert.equal((html.match(/ meets"/g) || []).length, 1);
-  assert.ok(!html.includes('crew-wk') && /wk of work/.test(tile(1)));
+  assert.ok(!html.includes('crew-wk') && /\+\d+ wk|no extra time/.test(tile(1)));
   // Systems have no neighborhood expectation to mark.
   assert.ok(!V.sheetHTML(V.areaSheet(G, { area: 'hvac', screen: 'listing', listing: l.id })).includes(' meets"'));
 });
@@ -2068,4 +2068,34 @@ test('a flip\'s notes are kept with its ledger, and the house screen can show al
   assert.equal((h.match(/<li class="t-/g) || []).length, notes.length, 'a note is shown twice or not at all');
   R.deal.log = notes.slice(-14);
   assert.ok(!screen().includes('notes</summary>'), 'All notes with nothing more to show');
+});
+
+test('tier tiles say what each adds to the job with the crew chosen, and crew cards how long the plan takes', () => {
+  const G = S.newGame(2024);
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking)[0], h = l.house;
+  l.draft = { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+  l.draft.plan.paint = 2;
+  const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  for (const crew of Object.keys(CONTRACTORS)) {
+    l.draft.contractor = crew;
+    const ui = { screen: 'plan', listing: l.id, area: 'kitchen', tab: 'inside', view: 'after', open: {} };
+    const sheet = V.sheetHTML(V.areaSheet(G, ui));
+    const without = M.estimateWeeks(h, h.levels, { ...l.draft.plan, kitchen: 0 }, crew);
+    let tiles = 0;
+    for (const n of [1, 2, 3]) {
+      if (!M.tierUseful(h.levels, 'kitchen', n)) continue;
+      const more = M.estimateWeeks(h, h.levels, { ...l.draft.plan, kitchen: n }, crew) - without;
+      const tile = text(sheet.match(new RegExp(`data-t="${n}"[^]*?</button>`))[0]);
+      assert.ok(tile.includes(more > 0 ? `+${more} wk` : 'no extra time'), `${crew}, kitchen tier ${n}: '${tile}' should say ${more} more weeks`);
+      tiles++;
+    }
+    assert.ok(tiles >= 2 && !/crew-wk|wk of work/.test(sheet), 'the kitchen\'s tiles still give crew-weeks');
+    assert.ok(text(sheet).includes('Permits take 2–5 weeks.'), 'the kitchen sheet doesn\'t say how long a permit takes');
+    const page = text(V.plan(G, ui).map(p => p[1]).join(''));
+    for (const id of Object.keys(CONTRACTORS)) {
+      const wk = M.estimateWeeks(h, h.levels, l.draft.plan, id);
+      assert.ok(page.includes(`about ${wk} week${wk === 1 ? '' : 's'} with this plan`), `the ${id} crew's card doesn't say about ${wk} weeks`);
+    }
+    assert.ok(!/· (fast|steady|slow)\b/.test(page), 'a crew card still calls itself fast, steady or slow');
+  }
 });
