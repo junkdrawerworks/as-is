@@ -12,7 +12,7 @@ export const BROKE_BELOW = 20000; // with no house and less than this, no lender
 export const HOODS = {
   railside: {
     name: 'Railside', short: 'Starter homes by the tracks',
-    blurb: 'Small 1920s–40s houses near the rail yard. First-time buyers, many with FHA loans that come with strict appraisals.',
+    blurb: 'Small 1920s–40s houses near the rail yard. First-time buyers, many with FHA loans that come with strict appraisals. The old houses often hide expensive problems, like a sewer line or the wiring, that asking prices don\'t allow for.',
     ppsf: 172, expect: 3.0, ceiling: 255000, heat: 1.1, costF: 0.95, rentYield: 0.105, tax: 0.022,
     sqft: [820, 1320], years: [1916, 1948], styles: ['bungalow', 'cape'], beds: [2, 3], baths: [1, 1.5],
     buyers: { fha: 0.55, conventional: 0.35, cash: 0.10 },
@@ -125,7 +125,7 @@ export const LOOKS = {
     'Missing shingles, curling edges, moss. Near the end.',
     'Worn but holding. Maybe five years left.',
     'Patched, flashing redone, good for a while.',
-    'New architectural shingles and gutters.',
+    'Architectural shingles and new gutters.',
     'Standing-seam metal. Fifty years.',
   ],
   hvac: [
@@ -133,7 +133,7 @@ export const LOOKS = {
     'A 1960s furnace that runs, loudly. No central air.',
     'An older furnace and an aging AC unit.',
     'Cleaned, serviced, new filter and thermostat.',
-    'New high-efficiency furnace and central air.',
+    'A high-efficiency furnace and central air.',
     'Heat pump with zones and a smart thermostat.',
   ],
   electric: [
@@ -155,7 +155,7 @@ export const LOOKS = {
   foundation: [
     'A wall is bowing in. Water on the floor.',
     'A stair-step crack and a damp basement.',
-    'Old block walls with some staining. Dry enough.',
+    'Block walls with some staining. Dry enough.',
     'Cracks sealed and the grading fixed.',
     'Waterproofed, sump pump, braced where needed.',
     'Waterproofed, dry and finished with an epoxy floor.',
@@ -236,7 +236,7 @@ export const ISSUES = {
 };
 
 export const REMARKS = {
-  motivated: ['Estate sale. The family wants it gone.', 'Seller relocating. Bring offers.', 'Price reduced twice.', 'Bank-owned. Sold as-is, no disclosures.', 'Tired landlord, tenant just moved out.'],
+  motivated: ['Estate sale. The family wants it gone.', 'Seller relocating. Bring offers.', 'The seller already closed on their next house.', 'Bank-owned. Sold as-is, no disclosures.', 'Tired landlord, tenant just moved out.'],
   normal: ['Needs updating. Great bones.', 'Handyman special.', 'Original owner, lovingly lived in.', 'Bring your vision.', 'Investor opportunity.', 'Solid house in a good spot.'],
   hot: ['Multiple offers expected. Highest and best by Monday.', 'Rare find on this street.', 'Won\'t last.'],
 };

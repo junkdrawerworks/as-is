@@ -908,6 +908,36 @@ test('job progress: hatched only while worked on, and shown outside too', async 
   assert.equal((out.match(/width="40" height="5" fill="#3d352d"/g) || []).length, 2, 'the job\'s Outside tab shows no progress');
 });
 
+// Town, listing and record copy: facts that don't break mid-phrase, '1 day', the run you're playing 'still going', the
+// record's rows in one format with a broke-even count, descriptions that don't repeat their chip's word, and a
+// motivated seller's remark that doesn't claim price cuts the listing never had.
+test('town, listing and record copy reads cleanly', async () => {
+  const D = await import('../js/data.js');
+  const G = S.newGame(7);
+  const hid = G.listings[0].house.hood;
+  G.comps[hid][0].days = 1;
+  const town = V.town(G, { screen: 'town', hood: hid, open: {} }).map(p => p[1]).join('');
+  assert.ok(town.includes('1 day</small>'), 'a one-day sale says days');
+  assert.ok(!/\b1 days\b|1 days/.test(town), '1 days');
+  assert.ok(town.includes(' sq ft') && /tops out near \$/.test(town), 'facts can break mid-phrase');
+  assert.ok(!/<small>Prices since/.test(town) && /<small>Prices<\/small>/.test(town), 'the market label still runs to three lines on a phone');
+  // The run being played, after a win, is still going; a finished one ended.
+  G.flips = Array(3).fill({ address: '1 Test St', hood: 'maple', weeks: 20, profit: 90000, how: 'sold' }); G.week = 250; G.cash = 1178833; G.won = { week: 250, flips: 3, cash: 1178833 };
+  const runs = S.recordRun([], G, 'won', 1);
+  assert.ok(V.title(G, {}, runs)[0][1].includes('<li><b>Made $1M</b> · 3 flips · 4.8 yrs · still going</li>'), 'the live run says it ended');
+  assert.ok(V.title(null, {}, runs)[0][1].includes('ended with $1.18M'));
+  // The record: thousands for every row, and a broke-even count beside made and lost.
+  G.flips = [-4518, 25123, 1000, -152228].map(profit => ({ address: '1 Test St', hood: 'maple', weeks: 20, profit, how: 'sold' }));
+  const rec = V.record(G)[0][1];
+  for (const t of ['−$4.5K', '+$25K', '+$1.0K', '−$152K']) assert.ok(rec.includes(`>${t}</em>`), `the record doesn't show ${t}`);
+  assert.ok(rec.includes('<small>Made money</small><b>1</b>') && rec.includes('<small>Broke even</small><b>1</b>') && rec.includes('<small>Lost money</small><b>2</b>'), 'no broke-even count');
+  // A description never starts with its chip's word ('Old Old block walls').
+  for (const a of AREA_IDS) for (let l = 0; l <= 5; l++) assert.ok(!D.LOOKS[a][l].toLowerCase().startsWith(D.levelName(a, l).toLowerCase() + ' '), `${a} ${l}: '${D.levelName(a, l)}' then '${D.LOOKS[a][l]}'`);
+  assert.equal(D.REMARKS.motivated.length, 5, 'a remark was added or dropped: listings drawn from the same seed would change');
+  assert.ok(D.REMARKS.motivated.every(t => !/reduc|cut/i.test(t)), 'a remark claims a price cut the listing may not have had');
+  assert.match(D.HOODS.railside.blurb, /hide expensive problems/);
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
