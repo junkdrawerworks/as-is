@@ -9,9 +9,13 @@ import { tierCost, tierUseful, levelsAfter, planCost, round, value, needsPermit,
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const when = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-const day = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const fullDay = w => S.dateOf(w).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+// Dates, with their formats made once: toLocaleDateString builds one on every call, which was a third of the job
+// screen's drawing time on a slow phone (nine dates a week).
+const fmt = o => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' });
+const MONTH = fmt({ month: 'short', year: 'numeric' }), DAY = fmt({ month: 'short', day: 'numeric' }), FULL = fmt({ month: 'short', day: 'numeric', year: 'numeric' });
+const when = w => MONTH.format(S.dateOf(w));
+const day = w => DAY.format(S.dateOf(w));
+const fullDay = w => FULL.format(S.dateOf(w));
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const chip = (a, lv) => `<span class="lv l${Math.max(0, Math.min(5, Math.round(lv)))}">${levelName(a, lv)}</span>`;
 const styleName = { ranch: 'Ranch', colonial: 'Colonial', bungalow: 'Bungalow', cape: 'Cape Cod' };
