@@ -352,8 +352,13 @@ body:has(main .stepper input:focus) main > section[data-k="clock"] { position: s
 .ticker.t-money { border-color: var(--tape); }
 .ticker.t-info { border-color: var(--info); }
 .clock .btn { min-height: 44px; padding: 8px 12px; white-space: nowrap; flex: none; }
+/* Room for the date and what a week costs beside the two buttons, on two lines ('$1,234 a week' wrapped to three at
+   390 px): on a phone Next week goes without its icon, and under 360 px Keep going too. */
+@media (max-width: 420px) {
+  .clock [data-act="step"] svg { display: none; }
+  .clock .btn { padding: 8px 10px; }
+}
 @media (max-width: 360px) {
-  /* Room for the date and what a week costs beside the two buttons. */
   .clock .btn svg { display: none; }
   .clock .btn { padding: 8px 8px; font-size: .94rem; }
 }
