@@ -24,13 +24,20 @@ const SEED = 2024;
 const browser = await pw.chromium.launch();
 await mkdir(join(root, 'docs'), { recursive: true });
 
+// With reduced motion the page skips its sheet and stamp animations, and settle() waits out anything still running,
+// so no picture catches something halfway (the ledger's stamp was caught half faded).
 async function open(viewport, deviceScaleFactor) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor, hasTouch: true, serviceWorkers: 'block', colorScheme: 'light' });
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor, hasTouch: true, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.goto(base);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
+
+const settle = page => page.evaluate(() => Promise.race([
+  Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))),
+  new Promise(r => setTimeout(r, 3000)),
+]));
 
 // Plays the seeded run up to a moment worth a picture, through the game's own functions.
 const setup = (page, until) => page.evaluate(async ({ seed, until }) => {
@@ -38,15 +45,17 @@ const setup = (page, until) => page.evaluate(async ({ seed, until }) => {
   const M = await import('./js/model.js');
   const G = S.newGame(seed);
   A.G = G;
-  // The listing whose numbers look best, the way a careful player would pick.
-  let l = null, best = -Infinity;
+  // The listing whose numbers look best, the way a careful player would pick. The town is shown as a new player sees
+  // it, before any plan; the plan goes on that listing after.
+  let l = null, best = -Infinity, plan = null;
   for (const x of G.listings) {
-    const plan = M.bestPlan(x.house, x.house.levels, G.market);
-    const p = S.projections(G, x.house, x.house.levels, plan, 'gc', x.asking * 0.96, 'hard');
-    if (S.offerTerms(G, x, x.asking, 'hard', 'general').ok && p.profit > best) { best = p.profit; l = x; l.draft = { plan, contractor: 'gc' }; }
+    const bp = M.bestPlan(x.house, x.house.levels, G.market);
+    const p = S.projections(G, x.house, x.house.levels, bp, 'gc', x.asking * 0.96, 'hard');
+    if (S.offerTerms(G, x, x.asking, 'hard', 'general').ok && p.profit > best) { best = p.profit; l = x; plan = bp; }
   }
   A.ui.area = null; A.ui.offer = null;
   if (until === 'town') { A.ui.screen = 'town'; return A.commit(); }
+  l.draft = { plan, contractor: 'gc' };
   if (until === 'sheet') { Object.assign(A.ui, { screen: 'plan', listing: l.id, area: 'kitchen', tab: 'inside' }); l.draft.plan.kitchen = 2; return A.commit(); }
   let r = S.makeOffer(G, l.id, Math.round(l.asking * 0.97 / 500) * 500, 'hard', 'general');
   if (r.status === 'countered') S.takeCounter(G, l.id);
@@ -72,6 +81,7 @@ const setup = (page, until) => page.evaluate(async ({ seed, until }) => {
     await setup(page, until);
     await page.waitForTimeout(300);
     await page.evaluate(y => scrollTo(0, y), scroll);
+    await settle(page);
     await page.screenshot({ path: join(root, `docs/phone-${name}.png`) });
   }
   await page.context().close();

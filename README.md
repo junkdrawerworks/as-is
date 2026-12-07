@@ -5,13 +5,13 @@
 **A house-flipping game where some flips lose money.** You start with $110,000 and a hard-money lender in a made-up town with four neighborhoods. Buy a house, decide what to fix and how far to take it, and live with what the walls were hiding, the crew you hired and the buyer's inspector. Every flip ends with a ledger of where the money went. Get to $1,000,000, or go broke trying.
 
 <p align="center">
-  <img src="docs/phone-town.png" alt="The listings screen: the market, four neighborhoods with their price per square foot, and houses for sale with drawings of each one" width="200">
+  <img src="docs/phone-town.png" alt="The listings screen: the market, then houses for sale with a drawing of each, a line on what to do first and a key to the tags" width="200">
   &nbsp;
-  <img src="docs/phone-plan.png" alt="Planning a kitchen: a before-and-after slider between the dated oak kitchen and an updated white one, with four tiers and their costs" width="200">
+  <img src="docs/phone-plan.png" alt="Planning a kitchen: a before-and-after slider between the dated oak kitchen and an updated white one, with four tiers, their costs and the level each reaches" width="200">
   &nbsp;
-  <img src="docs/phone-job.png" alt="The job site: the house drawn with its front wall off, rooms hatched where work is underway, and the week, money spent and crew" width="200">
+  <img src="docs/phone-job.png" alt="The job site: the house drawn with its front wall off, rooms hatched where the crew is working, outlined where work is waiting and checked where it's done, then the week, money spent and crew, and the week clock pinned at the bottom" width="200">
   &nbsp;
-  <img src="docs/phone-ledger.png" alt="The ledger after a sale: a Flipped stamp over a profit of $10,364, a before-and-after slider of the house, and the costs line by line" width="200">
+  <img src="docs/phone-ledger.png" alt="The ledger after a sale: a Flipped stamp over a profit of $152,095, a before-and-after slider of the house with its Sold sign, and the costs line by line" width="200">
 </p>
 
 ## How it plays
@@ -46,7 +46,7 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 - `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews and the hidden problems.
 - `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
-- `js/sim.js`: the game: offers, inspections, closing, the weekly job, selling, renting, and the ledger.
+- `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, renting and the ledger), and opens a saved run, keeping one it can't read.
 - `js/rng.js`: the seeded random numbers. The run's generator is saved with it, so the same choices from the same save always play out the same way.
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.
