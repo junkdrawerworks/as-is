@@ -272,6 +272,15 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .stepper input { flex: 1 1 0; width: 0; min-width: 0; text-align: center; font: 750 1.25rem var(--display); border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .chips button { border: 1.5px solid var(--line); background: none; border-radius: 99px; padding: 6px 12px; font-size: .82rem; font-weight: 600; cursor: pointer; }
+/* The chip that's the amount set now. */
+.chips button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* What the offer makes and leaves, under the amount, following the typing. */
+.offer-live { margin: 6px 0 0; }
+.offer-live b { font-weight: 700; }
+/* A sheet's own buttons stay at its foot while what's above them scrolls (Send while you type, Done on an area). As
+   with the week clock, the part that holds them is what sticks: it's exactly as tall as they are. */
+.sheet > div:has(> .actions.pin) { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); z-index: 2; margin: 14px -16px calc(-18px - env(safe-area-inset-bottom)); padding: 10px 16px calc(18px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.sheet .actions.pin { margin: 0; }
 .sheet h4 { margin: 14px 0 6px; font-size: .95rem; }
 .pick { display: grid; gap: 6px; }
 .pick button { text-align: left; border: 2px solid var(--line); background: var(--card); border-radius: 12px; padding: 9px 12px; display: grid; cursor: pointer; }

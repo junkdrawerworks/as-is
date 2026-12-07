@@ -417,7 +417,7 @@ export function areaSheet(G, ui) {
     t && ['tiers', `<div class="tiers">${tiers}</div>`],
     t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}</p>`],
     !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
-    ['done', '<button class="btn primary wide" data-act="close">Done</button>'],
+    ['done', '<div class="actions pin"><button class="btn primary wide" data-act="close">Done</button></div>'],
   ]);
 }
 
@@ -461,6 +461,13 @@ export function offerSheet(G, ui) {
   // bank means running out of cash partway through the job.
   const fromCash = proj && terms.ok ? plan - (o.financing === 'cash' ? 0 : round(Math.min(plan, Math.max(0, HM.arvCap * proj.arv - terms.loan)), 100)) : 0;
   const short = fromCash > 0 && terms.left < fromCash ?`<p class="warn">That leaves ${$(terms.left)} for ${$(fromCash)} of work out of your cash${o.financing === 'cash' ? ' (paying cash, the lender pays for none of it)' : ''}. You'd run out partway and borrow from a private lender at 15%, or sell to an investor.</p>` : '';
+  // One line under the amount that follows the typing (data-live, its colours inside it): what the plan makes at this
+  // price, in the verdict's words and colours, and what's left in the bank, in red when it isn't enough.
+  const out = proj && outlook(proj, o.amount);
+  const makes = proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? ', a thin margin' : ''}`
+    : 'Plan the work first to see what it makes';
+  const left = terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
+    : short ? `<b class="down">leaves ${$(terms.left)} for ${$(fromCash)} of work</b>` : `leaves ${$(terms.left)}`;
   const r = o.result;
   const parts = [
     ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
@@ -476,21 +483,22 @@ export function offerSheet(G, ui) {
       ['amount', `<label class="field"><span>Your offer <em data-live="pct">${pct}% of asking</em></span>
       <div class="stepper"><button data-act="amt" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="amt" data-d="-1000" aria-label="One thousand less">−1K</button>
       <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="amount" value="${o.amount.toLocaleString('en-US')}" aria-label="Offer amount">
-      <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>`],
-      ['chips', `<div class="chips">${[0.85, 0.9, 0.95, 1].map(k => `<button data-act="amt-set" data-v="${Math.round(l.asking * k / 500) * 500}">${k === 1 ? 'Asking' : `${Math.round(k * 100)}%`}</button>`).join('')}</div>`],
-      ['financing', `<h4>Paying with</h4>
-      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
-      ['inspection', `<h4>Inspection</h4>
-      <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
+      <button data-act="amt" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="amt" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
+      <p class="small offer-live" data-live="offer-net">${makes} · ${left}</p>`],
+      ['chips', `<div class="chips">${[0.85, 0.9, 0.95, 1].map(k => Math.round(l.asking * k / 500) * 500).map((v, i) => `<button data-act="amt-set" data-v="${v}" aria-pressed="${v === o.amount}">${i === 3 ? 'Asking' : `${[85, 90, 95][i]}%`}</button>`).join('')}</div>`],
       ['terms', `<div class="terms">
         <div><span>Cash at closing</span><b>${$(terms.cashAtClosing + terms.fee)}</b></div>
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
+      ['financing', `<h4>Paying with</h4>
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', 'No interest, and sellers like it. Ties up your money.']].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
+      ['inspection', `<h4>Inspection</h4>
+      <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
       ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 && !short ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
-      ['actions', `<div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
+      ['actions', `<div class="actions pin"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
     );
   }
   return sheet(`offer:${l.id}`, 'Make an offer', parts);
@@ -632,7 +640,7 @@ function priceField(price, mid) {
     <div class="stepper"><button data-act="lp" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="lp" data-d="-1000" aria-label="One thousand less">−1K</button>
     <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
     <button data-act="lp" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="lp" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
-    <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => `<button data-act="lp-set" data-v="${round(mid * (1 + k), 1000) - 100}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
+    <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => [k, round(mid * (1 + k), 1000) - 100]).map(([k, v]) => `<button data-act="lp-set" data-v="${v}" aria-pressed="${v === price}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
 }
 
 function listed(G, d, ui) {

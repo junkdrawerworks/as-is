@@ -794,6 +794,38 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// With the keyboard up (the screen 508 px tall), the offer sheet keeps what the typed amount makes and leaves on the
+// screen, under the field, and Send stays at the sheet's foot. The chip for the amount set is marked.
+{
+  const { c, p, errors } = await fresh({}, null, { ...phone, viewport: { width: 390, height: 508 } });
+  const asking = await p.evaluate(seed => {
+    const A = window.__asis, G = A.S.newGame(seed);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => x.kind !== 'hot');
+    l.draft = { plan: Object.fromEntries(A.AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
+    l.draft.plan.kitchen = 1;
+    A.G = G; Object.assign(A.ui, { screen: 'listing', listing: l.id }); A.commit();
+    return l.asking;
+  }, SEED);
+  await p.tap('.actions [data-act="offer"]');
+  await p.tap('.sheet [data-act="amt-set"]:last-child');
+  assert.deepEqual(await p.$$eval('.sheet [data-act="amt-set"]', els => els.map(e => e.getAttribute('aria-pressed'))), ['false', 'false', 'false', 'true'], 'the Asking chip isn\'t marked once the offer is at asking');
+  const was = await p.$eval('[data-live="offer-net"]', e => e.textContent);
+  const amount = Math.round(asking * 0.8 / 1000) * 1000;
+  await p.tap('[data-input="amount"]');
+  await p.keyboard.type(String(amount), { delay: 10 });
+  const seen = await p.evaluate(() => {
+    const on = el => { const r = el.getBoundingClientRect(), s = document.querySelector('.sheet').getBoundingClientRect(); return r.top >= Math.max(0, s.top) && r.bottom <= Math.min(innerHeight, s.bottom); };
+    const line = document.querySelector('[data-live="offer-net"]');
+    return { focused: document.activeElement?.dataset.input, line: on(line), text: line.textContent, send: on(document.querySelector('[data-act="send-offer"]')) };
+  });
+  const left = await p.evaluate(a => { const { G, S, ui } = window.__asis; return S.offerTerms(G, G.listings.find(l => l.id === ui.listing), a, 'hard', 'general').left; }, amount);
+  assert.equal(seen.focused, 'amount', 'the amount field lost the focus while typing');
+  assert.ok(seen.line && seen.send, `with the keyboard up, the offer's result or Send is off the screen (${JSON.stringify(seen)})`);
+  assert.ok(seen.text !== was && seen.text.endsWith(`leaves $${left.toLocaleString('en-US')}`) && /^(Makes|Loses) about \$[\d,]+ at this price/.test(seen.text), `the offer's result didn't follow the typing (${seen.text}; was ${was})`);
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
 await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });
