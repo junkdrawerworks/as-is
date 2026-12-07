@@ -155,8 +155,10 @@ g.hot:focus { outline: none; }
 .page .h { padding: 0; }
 .cards { display: grid; gap: 12px; padding: 0 16px; }
 .card { display: grid; grid-template-columns: 136px 1fr; gap: 12px; text-align: left; border: 0; background: var(--card); border-radius: 14px; padding: 8px; box-shadow: var(--shadow); cursor: pointer; align-items: center; }
-.card .thumb { border-radius: 9px; overflow: hidden; align-self: stretch; display: flex; }
-.card .thumb .art { height: 100%; min-height: 96px; }
+/* 4:3, whatever the card's height: stretched to a tall card the picture was cropped to a door and a window; at 4:3 it
+   keeps the whole house, a ranch's long roof and garage included. */
+.card .thumb { border-radius: 9px; overflow: hidden; align-self: center; display: flex; aspect-ratio: 4 / 3; }
+.card .thumb .art { height: 100%; }
 .price { font: 750 1.25rem var(--display); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .addr { font-weight: 650; font-size: .95rem; }
 .addr span { font-weight: 450; color: var(--muted); font-size: .85rem; }

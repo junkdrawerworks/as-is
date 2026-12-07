@@ -838,6 +838,39 @@ test('area sheets frame their subject: rooms to scale, a big floor, the roof fil
   }
 });
 
+// Small drawing defects: the yard sign stood in a ranch's driveway and on the right-hand tree, too small to read; the
+// cape's house number sat on the gutter; a narrow bath's mirrors overlapped and its tub spout ran through the toilet;
+// stone floors and efflorescence were drawn as long diagonals that read as cracks.
+test('the sign, the house number, a narrow bath, stone and efflorescence are drawn where and how they should be', async () => {
+  const A = await import('../js/art.js');
+  const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
+  const house = (style, tree) => ({ id: 3, style, stories: style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree } });
+  for (const style of ['ranch', 'colonial', 'bungalow', 'cape']) for (const tree of [0, 1]) for (const phase of ['listed', 'contract', 'sold']) {
+    const svg = A.exterior(house(style, tree), lv(4), { phase });
+    const cx = +svg.match(/<text x="([\d.]+)" y="[\d.]+" font-size="([\d.]+)"[^>]*>FOR SALE</)[1], board = [cx - 24, cx + 24];
+    const tx = tree % 2 ? 30 : 372;
+    assert.ok(board[1] < tx - 30 || board[0] > tx + 30, `${style}, tree at ${tx}: the sign (${board}) is on the tree`);
+    if (style === 'ranch') assert.ok(board[1] < 148, `ranch: the sign (${board}) isn't left of the walk, clear of the driveway`);
+    assert.ok(+svg.match(/font-size="([\d.]+)"[^>]*>FOR SALE</)[1] >= 8, 'FOR SALE is too small to read');
+    if (phase !== 'listed') assert.ok(+svg.match(/font-size="([\d.]+)"[^>]*>(?:PENDING|SOLD)</)[1] >= 8, 'the rider is too small to read');
+  }
+  // The cape's number plate below its eave (the eave is at 139, its gutter just under).
+  const cape = A.exterior(house('cape', 1), lv(4));
+  assert.ok(+cape.match(/<rect x="[\d.]+" y="([\d.]+)" width="12" height="6" fill="#2b2b2b"/)[1] > 145, 'the cape\'s house number sits on the gutter');
+  // A one-story bath (70 units wide) at its best: two mirrors side by side inside the room, the spout clear of the toilet.
+  const cut = A.cutaway(house('ranch', 1), lv(5), {}), bath = cut.match(/<svg x="228" y="100" width="70" height="104"[^>]*>(.*?)<\/svg>/)[1];
+  const mirrors = [...bath.matchAll(/<ellipse cx="([\d.]+)" cy="[\d.]+" rx="([\d.]+)" ry="[\d.]+" fill="#cfe0e6"/g)].map(m => [+m[1] - +m[2], +m[1] + +m[2]]);
+  assert.equal(mirrors.length, 2);
+  assert.ok(mirrors[0][1] <= mirrors[1][0] && mirrors[1][1] <= 70, `the mirrors overlap or run out of the room: ${JSON.stringify(mirrors)}`);
+  const spout = +bath.match(/<path d="M([\d.]+) [\d.]+ l0 [^"]*" fill="none" stroke="#c8a24a"/)[1];
+  assert.ok(spout <= 70 * 0.47 - 6 - 2, `the spout at ${spout} runs into the toilet`);
+  // Stone veins short and sideways; efflorescence short drips.
+  const veins = [...A.detail(house('ranch', 1), lv(5), 'kitchen').matchAll(/<line x1="([\d.]+)" y1="[\d.]+" x2="(-?[\d.]+)" y2="[\d.]+" stroke="#cbc6bc"/g)].map(m => Math.abs(+m[2] - +m[1]));
+  assert.ok(veins.length > 20 && veins.every(d => d >= 5.9 && d <= 14.1), `veins: ${veins.length}, ${Math.min(...veins)}-${Math.max(...veins)} sideways`);
+  const drips = [...A.basementParts(352, 72, lv(1)).matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)" stroke="#efede4"/g)];
+  assert.ok(drips.length >= 5 && drips.every(m => Math.abs(m[3] - m[1]) <= 2 && m[4] - m[2] <= 16.1), 'efflorescence isn\'t short drips');
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);

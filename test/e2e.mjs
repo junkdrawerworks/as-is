@@ -102,6 +102,13 @@ assert.ok((await page.$$('.card')).length >= 5, 'no listings');
 // On a phone, the first house for sale is on the first screen, under a line that says what to do first.
 assert.ok(await page.evaluate(() => document.querySelector('.card').getBoundingClientRect().bottom < 0.6 * innerHeight), 'the first house for sale is not on the first screen');
 assert.ok(await page.isVisible('.first-run'), 'no line on what to do first');
+// Each card's picture is 4:3 whatever the card's height, so it keeps the whole house (at least 333 of its 400 units).
+for (const [w, h] of [[390, 844], [320, 568]]) {
+  await page.setViewportSize({ width: w, height: h });
+  const ratios = await page.$$eval('.card .thumb', ts => ts.map(t => { const b = t.getBoundingClientRect(); return b.width / b.height; }));
+  assert.ok(ratios.every(r => Math.abs(r - 4 / 3) < 0.03), `at ${w} px the listing pictures aren't 4:3: ${ratios.map(r => r.toFixed(2))}`);
+}
+await page.setViewportSize({ width: 390, height: 844 });
 
 // Fix 1 and 2 for edge swipes: no sideways overscroll, and the slider's grab area clear of the screen's sides.
 assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'none');

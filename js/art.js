@@ -137,7 +137,9 @@ function doorDraw([x, y, w, hgt], lv, colors) {
   if (lv <= 1) s += E(x + w * 0.6, y + hgt * 0.4, 4, 6, '#c9bda5') + E(x + w * 0.3, y + hgt * 0.75, 3, 4, '#c9bda5');
   s += C(x + w - 4, y + hgt * 0.55, 1.4, lv >= 4 ? '#c8a24a' : '#777');
   if (lv >= 4) s += R(x - 12, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x - 9.5, y + 11, 2, '#ffe9a8') + R(x + w + 7, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x + w + 9.5, y + 11, 2, '#ffe9a8');
-  if (lv >= 3) s += R(x + w / 2 - 6, y - 12, 12, 6, '#2b2b2b', 'rx="1"') + `<text x="${x + w / 2}" y="${y - 7.5}" font-size="5" text-anchor="middle" fill="#fff" font-family="sans-serif">${(colors.num || 12)}</text>`;
+  // The house number over the door, or beside it under the lantern where the eave is too low (the cape's).
+  const [nx, ny] = colors.numBeside ? [x + w + 3, y + 18] : [x + w / 2 - 6, y - 12];
+  if (lv >= 3) s += R(nx, ny, 12, 6, '#2b2b2b', 'rx="1"') + `<text x="${nx + 6}" y="${ny + 4.5}" font-size="5" text-anchor="middle" fill="#fff" font-family="sans-serif">${(colors.num || 12)}</text>`;
   return s;
 }
 
@@ -217,7 +219,7 @@ export function exterior(h, lv, opts = {}) {
     if (curb >= 4) s += R(bx + 22, 176, 26, 6, '#7a5b42', 'rx="2"') + R(bx + 24, 182, 2, 8, '#5b4030') + R(bx + 44, 182, 2, 8, '#5b4030');
   }
   for (const w of lay.wins) s += windowDraw(w, curb, c.trim, w[0], h.style !== 'bungalow' || w[1] > 120, c.bold);
-  s += doorDraw(lay.door, curb, { ...c, num: (parseInt(h.address) || 12) % 1000 });
+  s += doorDraw(lay.door, curb, { ...c, num: (parseInt(h.address) || 12) % 1000, numBeside: h.style === 'cape' });
   if (h.style === 'colonial' && curb >= 3) s += P([[lay.door[0] - 6, lay.door[1] - 4], [lay.door[0] + lay.door[2] / 2, lay.door[1] - 14], [lay.door[0] + lay.door[2] + 6, lay.door[1] - 4]], c.trim, ST(0.8));
   s += landscape(lay, curb, r, lay.door);
   // Props for where the house is in the flip.
@@ -225,13 +227,7 @@ export function exterior(h, lv, opts = {}) {
     s += R(22, 208, 60, 24, '#2f6f9f', ST(1)) + P([[18, 208], [86, 208], [82, 214], [22, 214]], '#285e88') + `<text x="52" y="226" text-anchor="middle" font-size="7" fill="#fff" font-family="sans-serif" font-weight="700">ROLL-OFF</text>`;
     s += R(30, 200, 14, 8, '#8a6a4a') + R(48, 198, 10, 10, '#b5b0a6') + R(62, 201, 12, 7, '#6f6150');
   }
-  if (['listed', 'contract', 'sold'].includes(opts.phase)) {
-    const sx = 330;
-    s += R(sx, 176, 3, 56, '#3d352d') + R(sx, 176, 40, 3, '#3d352d') + R(sx + 6, 180, 30, 20, '#ffffff', ST(1));
-    s += `<text x="${sx + 21}" y="${189}" font-size="5.5" text-anchor="middle" fill="#a33a2c" font-family="sans-serif" font-weight="800">FOR SALE</text>`;
-    s += `<text x="${sx + 21}" y="${196}" font-size="4" text-anchor="middle" fill="#3d352d" font-family="sans-serif">ASHBY REALTY</text>`;
-    if (opts.phase !== 'listed') s += R(sx + 6, 202, 30, 8, opts.phase === 'sold' ? '#a33a2c' : '#2f5d86', ST(0.6)) + `<text x="${sx + 21}" y="${208}" font-size="4.6" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">${opts.phase === 'sold' ? 'SOLD' : 'PENDING'}</text>`;
-  }
+  if (['listed', 'contract', 'sold'].includes(opts.phase)) s += saleSign(h, opts.phase);
   // Problems you know about, outside only (the cutaway shows the rest): a roof problem on the roof's face, a curb one at
   // the front of the house. Each is { area, name }, or (from older callers) its name alone, which goes on the front.
   let onRoof = 0, onFront = 0;
@@ -250,6 +246,21 @@ export function exterior(h, lv, opts = {}) {
 
 // The roof's sheet frames the roof itself, 2.2 wide to 1 high: from just over the ridge to just under the gutter, and
 // as wide as that allows around the ridge. A low ranch roof fills it instead of sitting in a strip over the whole front.
+// The yard sign: on a ranch left of the walk (the driveway is on the right), out on the lawn unless the tree is there;
+// otherwise on the side without the tree, its arm reaching away from the house. Big enough to read FOR SALE, and the
+// PENDING or SOLD rider under it.
+function saleSign(h, phase) {
+  const treeLeft = h.colors.tree % 2;
+  const [px, dir] = h.style === 'ranch' ? (treeLeft ? [140, -1] : [8, 1]) : treeLeft ? [318, 1] : [82, -1];
+  const bx = dir > 0 ? px + 8 : px - 56, cx = bx + 24;
+  let s = R(px, 162, 4, 70, '#3d352d') + R(dir > 0 ? px : px - 58 + 4, 162, 58, 3.5, '#3d352d');
+  s += L(bx + 6, 165.5, bx + 6, 170, '#3d352d', 0.8) + L(bx + 42, 165.5, bx + 42, 170, '#3d352d', 0.8) + R(bx, 170, 48, 30, '#ffffff', ST(1.2));
+  s += `<text x="${cx}" y="184" font-size="9" text-anchor="middle" fill="#a33a2c" font-family="sans-serif" font-weight="800">FOR SALE</text>`;
+  s += `<text x="${cx}" y="194" font-size="5.6" text-anchor="middle" fill="#3d352d" font-family="sans-serif" font-weight="600">ASHBY REALTY</text>`;
+  if (phase !== 'listed') s += R(bx, 203, 48, 13, phase === 'sold' ? '#a33a2c' : '#2f5d86', ST(0.8)) + `<text x="${cx}" y="212.6" font-size="8.6" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">${phase === 'sold' ? 'SOLD' : 'PENDING'}</text>`;
+  return s;
+}
+
 export function roofBox(h) {
   const pts = layout(h).roof;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
@@ -292,7 +303,11 @@ function floorDraw(w, y, fh, lv, r, kind = 'room') {
   if (kind === 'wet' && lv >= 4) {
     s += R(0, y, w, fh, lv === 5 ? '#e9e6e0' : '#d8d4cc');
     for (let x = 0; x < w; x += 12) s += L(x, y, x, y + fh, '#bfbab0', 0.6);
-    if (lv === 5) for (let i = 0; i < 3; i++) s += L(r() * w, y + 1, r() * w, y + fh, '#b9b4aa', 0.6);
+    // Marble veins: two or three short ones per tile, each running 6 to 14 units sideways (long diagonals read as cracks).
+    if (lv === 5) for (let x = 0; x < w; x += 12) for (let i = 2 + (r() < 0.5 ? 1 : 0); i > 0; i--) {
+      const x0 = x + r() * 12, y0 = y + 1 + r() * (fh - 2), dx = (6 + r() * 8) * (r() < 0.5 ? -1 : 1);
+      s += L(x0, y0, x0 + dx, Math.max(y + 1, Math.min(y + fh - 1, y0 + (r() - 0.5) * fh * 0.4)), '#cbc6bc', 0.45);
+    }
     return s;
   }
   s += R(0, y, w, fh, FLOOR[lv]);
@@ -378,7 +393,8 @@ function bath(w, hgt, lv, paint, r) {
   // Tub or shower on the left
   if (lv === 5) {
     s += PATH(`M${w * 0.06} ${fy - hgt * 0.2} q0 ${hgt * 0.2} ${w * 0.17} ${hgt * 0.2} q${w * 0.17} 0 ${w * 0.17} ${-hgt * 0.2}z`, '#ffffff', ST(0.9));
-    s += PATH(`M${w * 0.42} ${fy} l0 ${-hgt * 0.3} q0 -5 -5 -5`, 'none', 'stroke="#c8a24a" stroke-width="1.6"');
+    // The floor-mounted spout, clear of the toilet tank in a narrow bath.
+    s += PATH(`M${f(Math.min(w * 0.42, w * 0.47 - 9))} ${f(fy)} l0 ${f(-hgt * 0.3)} q0 -5 -5 -5`, 'none', 'stroke="#c8a24a" stroke-width="1.6"');
   } else if (lv === 4) {
     s += R(w * 0.41, hgt * 0.1, 2, fy - hgt * 0.1, '#2b2b2b') + R(w * 0.02, hgt * 0.1, w * 0.39, fy - hgt * 0.1, '#dfeef3', 'opacity=".35"');
     s += PATH(`M${w * 0.2} ${hgt * 0.18} l0 -6 l6 0`, 'none', 'stroke="#2b2b2b" stroke-width="1.4"') + R(w * 0.18, hgt * 0.18, 8, 2, '#2b2b2b');
@@ -399,13 +415,14 @@ function bath(w, hgt, lv, paint, r) {
   const mirrors = lv === 5 ? [vx + vw * 0.25, vx + vw * 0.75] : [vx + vw / 2];
   for (const mx of mirrors) {
     if (lv === 0) s += R(mx - 9, hgt * 0.22, 18, 22, '#9fb2b8', ST(0.7)) + PATH(`M${mx - 7} ${hgt * 0.24} l6 8 l-3 9 M${mx} ${hgt * 0.32} l6 -5`, 'none', 'stroke="#fff" stroke-width=".8"');
-    else if (lv >= 4) s += E(mx, hgt * 0.33, 9, 11, '#cfe0e6', `stroke="${lv === 5 ? '#c8a24a' : '#2b2b2b'}" stroke-width="1.4"`);
+    else if (lv >= 4) { const rx = Math.min(9, vw * 0.22); s += E(mx, hgt * 0.33, rx, rx * 11 / 9, '#cfe0e6', `stroke="${lv === 5 ? '#c8a24a' : '#2b2b2b'}" stroke-width="1.4"`); }
     else s += R(mx - 10, hgt * 0.22, 20, 22, lv === 1 ? '#b9c7cc' : '#cfe0e6', ST(0.7));
     if (lv >= 1 && lv <= 4) s += PATH(`M${mx} ${vy - 3} l0 -5 l3 0`, 'none', `stroke="${lv === 4 ? '#2b2b2b' : '#999'}" stroke-width="1.2"`);
     if (lv === 5) s += PATH(`M${mx} ${vy - 3} l0 -5 l3 0`, 'none', 'stroke="#c8a24a" stroke-width="1.2"');
   }
   if (lv === 2) for (let i = 0; i < 4; i++) s += C(vx + vw * 0.2 + i * vw * 0.2, hgt * 0.18, 2, '#fff8d0', ST(0.4));
-  if (lv === 1) s += R(vx + vw * 0.75, hgt * 0.25, 4, 3, '#a0522d', 'opacity=".7"');
+  // Rust down the medicine cabinet's hinge side.
+  if (lv === 1) { const mx = vx + vw / 2; s += R(mx + 8, hgt * 0.22 + 2, 2.5, 6, '#a0522d', 'opacity=".7"') + L(mx + 9.2, hgt * 0.22 + 8, mx + 9.2, hgt * 0.22 + 12, '#a0522d', 0.8, 'opacity=".5"'); }
   // Toilet between them
   const tx = w * 0.47;
   if (lv === 0) s += E(tx, fy - 1, 5, 1.6, '#3a3530');
@@ -498,7 +515,8 @@ function basement(w, hgt, lv, r, mark = false) {
   if (found <= 2) for (let i = 0; i < 4; i++) s += E(r() * w, hgt * (0.2 + r() * 0.5), 8, 14, '#8c8574', 'opacity=".25"');
   if (found <= 1) {
     s += part('foundation', PATH(`M${f(w * 0.68)} 4 l6 9 l-4 6 l8 10 l-3 8 l7 12`, 'none', 'stroke="#3b342c" stroke-width="1.6"'));
-    for (let i = 0; i < 5; i++) s += L(w * 0.05 + r() * w * 0.9, hgt * 0.5, w * 0.05 + r() * w * 0.9, hgt * 0.75, '#efede4', 2, 'opacity=".55"');
+    // Efflorescence: short white drips down the block.
+    for (let i = 0; i < 7; i++) { const x = w * 0.05 + r() * w * 0.9, y0 = hgt * (0.42 + r() * 0.2); s += L(x, y0, x + (r() - 0.5) * 3, y0 + 6 + r() * 10, '#efede4', 1.8, 'opacity=".55" stroke-linecap="round"'); }
   }
   if (found === 0) s += part('foundation', E(w * 0.8, fy + 4, w * 0.15, 3, '#6d9fc4', 'opacity=".8"') + PATH(`M${f(w * 0.85)} 0 q-12 ${f(hgt * 0.45)} 0 ${f(fy)}`, 'none', 'stroke="#3b342c" stroke-width="1.2" stroke-dasharray="4 2"'));
   if (found >= 4) s += part('foundation', R(w * 0.92, fy - 6, 14, 8, '#7a838a', ST(0.6)) + R(w * 0.92 + 4, fy - 20, 3, 14, '#e8e8e4', ST(0.4)));
