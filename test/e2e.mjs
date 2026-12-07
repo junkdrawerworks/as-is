@@ -783,6 +783,22 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await p.tap('[data-act="lp"][data-d="-5000"]');
   await p.tap('[data-act="reprice"]');
   assert.equal(await p.$eval('#toast', t => t.textContent), `Dropped the price to $${(was - 5000).toLocaleString('en-US')}.`, 'a price drop said nothing');
+  // At 320 px a price field shows all of a seven-figure price, and a price that rounds to the agent's number says so.
+  const fits = sel => p.$eval(sel, e => e.scrollWidth <= e.clientWidth);
+  await p.evaluate(() => { const A = window.__asis; A.ui.open.price = true; A.ui.listPrice = 2250000; A.render(); });
+  assert.ok(await fits('[data-input="listPrice"]'), 'at 320 px the list price field cuts off $2,250,000');
+  await p.evaluate(() => { const A = window.__asis, mid = A.S.agentRange(A.G, A.G.deal).mid; A.ui.listPrice = mid - 400; A.render(); return mid; });
+  const vsAgent = await p.$eval('[data-live="rp-pct"], [data-live="lp-pct"]', e => e.textContent);
+  assert.equal(vsAgent, 'at the agent\'s number', `a price just under the agent's number says '${vsAgent}'`);
+  await p.evaluate(() => {
+    const A = window.__asis, G = A.G = A.S.newGame(2024);
+    G.cash = 3000000;
+    const l = G.listings[0];
+    Object.assign(A.ui, { screen: 'listing', listing: l.id, offer: { amount: 2250000, financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking } });
+    A.commit();
+  });
+  assert.ok(await fits('[data-input="amount"]'), 'at 320 px the offer field cuts off $2,250,000');
+  await p.evaluate(() => { const A = window.__asis; A.ui.offer = null; A.ui.listing = null; A.ui.screen = 'town'; A.render(); });
   // Going ahead after the inspection.
   const address = await p.evaluate(() => {
     const A = window.__asis, S = A.S;

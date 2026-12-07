@@ -270,6 +270,13 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .stepper button { flex: none; border: 1.5px solid var(--line); background: var(--card); border-radius: 10px; width: 44px; min-height: 46px; padding: 0; font-weight: 700; font-size: .85rem; cursor: pointer; }
 .stepper > * { min-width: 0; }
 .stepper input { flex: 1 1 0; width: 0; min-width: 0; text-align: center; font: 750 1.25rem var(--display); border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+/* Under 360 px the price takes its own line, full width, over the four buttons: beside them it had 66 px at 320 and
+   cut off any six-figure price. */
+@media (max-width: 359px) {
+  .stepper { flex-wrap: wrap; }
+  .stepper input { order: -1; flex: 1 0 100%; width: auto; min-height: 46px; }
+  .stepper button { flex: 1 1 0; width: auto; }
+}
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .chips button { border: 1.5px solid var(--line); background: none; border-radius: 99px; padding: 6px 12px; font-size: .82rem; font-weight: 600; cursor: pointer; }
 /* The chip that's the amount set now. */
@@ -438,8 +445,9 @@ body.show-foot .jd-foot { display: flex; }
   .title .ba { margin: 0 8px; }
 }
 @media (max-width: 380px) {
-  /* The bar's two buttons, sized by their words so 'Change the plan' and 'Make an offer' each fit on one line. */
-  .act .actions .btn { flex: 1 1 auto; padding: 8px 12px; font-size: .94rem; }
+  /* A bar's two buttons, sized by their words so 'Change the plan' and 'Make an offer', or Cancel and 'Send the offer',
+     each fit on one line. */
+  .act .actions .btn, .sheet .actions.pin .btn { flex: 1 1 auto; padding: 8px 12px; font-size: .94rem; }
   .card { grid-template-columns: 110px 1fr; }
   .market b, .stats b, .proj b { font-size: 1rem; }
   .tiers { grid-template-columns: repeat(2, 1fr); }

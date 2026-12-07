@@ -650,7 +650,9 @@ function creditNames(d) {
 }
 
 function priceField(price, mid) {
-  return `<label class="field"><span>List price <em data-live="lp-pct">${price >= mid ? '+' : '−'}${Math.abs(Math.round((price / mid - 1) * 100))}% vs. the agent</em></span>
+  // Rounded before the sign is chosen, so a price just under the agent's number isn't '−0%'.
+  const pct = Math.round((price / mid - 1) * 100);
+  return `<label class="field"><span>List price <em data-live="lp-pct">${pct ? `${pct > 0 ? '+' : '−'}${Math.abs(pct)}% vs. the agent` : 'at the agent\'s number'}</em></span>
     <div class="stepper"><button data-act="lp" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="lp" data-d="-1000" aria-label="One thousand less">−1K</button>
     <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
     <button data-act="lp" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="lp" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
