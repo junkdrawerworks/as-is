@@ -2290,3 +2290,17 @@ test('tier tiles say what each adds to the job with the crew chosen, and crew ca
     assert.ok(!/· (fast|steady|slow)\b/.test(page), 'a crew card still calls itself fast, steady or slow');
   }
 });
+
+// A plan or an offer whose figure rounds to nothing says 'about breaks even', as the decision sheets do, not 'makes
+// about $0'.
+test('a plan or an offer that comes to nothing says about break even', () => {
+  const { G, l, at, even } = planned(5);
+  const amount = Math.round(even / 500) * 500;
+  assert.ok(!M.round(at(amount).profit, 1000), `setup: ${at(amount).profit} at ${amount}`);
+  const sheet = V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount, financing: 'hard', inspection: 'general', result: null } }));
+  assert.match(sheet, /data-live="offer-net">About breaks even at this price · /, 'the offer line doesn\'t say it breaks even');
+  assert.ok(!/about <b class="[a-z]*">\$0<\/b>/.test(sheet), 'the offer line says about $0');
+  l.asking = amount;
+  const bar = V.listing(G, { screen: 'listing', listing: l.id, tab: 'inside' }).find(p => p[0] === 'act')[1];
+  assert.ok(bar.includes('<b class="thin">about breaks even</b> at asking') && !bar.includes('about $0'), bar);
+});

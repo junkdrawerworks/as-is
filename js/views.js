@@ -225,6 +225,8 @@ function card(G, l) {
 // as 'Work $28,000' (on the plan's own bar, where it's all plan).
 function planWords(G, l, work = c => `Your plan: ${$(c)} of work`) {
   const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, 'hard'), o = outlook(p, l.asking);
+  // A figure that rounds to nothing is 'about breaks even', not 'makes about $0'.
+  if (!round(p.profit, 1000)) return `${work(p.cost)} · <b class="thin">about breaks even</b> at asking`;
   return `${work(p.cost)} · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}`;
 }
 const planLine = (G, l) => `<div class="meta draft">${planWords(G, l)}</div>`;
@@ -358,7 +360,7 @@ export function plan(G, ui) {
       `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
   } else {
     const n = S.ownedNet(G, p);
-    out.push(['act', actBar(`Work ${$(p.cost)} · <b class="${n < 0 ? 'down' : 'up'}">you'd ${n < 0 ? 'lose' : 'make'} about ${$(round(Math.abs(n), 1000))}</b>`,
+    out.push(['act', actBar(`Work ${$(p.cost)} · ${!round(n, 1000) ? '<b class="thin">about breaks even</b>' : `<b class="${n < 0 ? 'down' : 'up'}">you'd ${n < 0 ? 'lose' : 'make'} about ${$(round(Math.abs(n), 1000))}</b>`}`,
       `<button class="btn ghost" data-act="asis">Sell it as-is</button><button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
   }
   return out;
@@ -488,7 +490,8 @@ export function offerSheet(G, ui) {
   // One line under the amount that follows the typing (data-live, its colours inside it): what the plan makes at this
   // price, in the verdict's words and colours, and what's left in the bank, in red when it isn't enough.
   const out = proj && outlook(proj, o.amount);
-  const makes = proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? ', a thin margin' : ''}`
+  const makes = proj && !round(proj.profit, 1000) ? 'About breaks even at this price'
+    : proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? ', a thin margin' : ''}`
     : 'Plan the work first to see what it makes';
   const left = terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
     : short ? `<b class="down">leaves ${$(terms.left)} for ${$(fromCash)} of work</b>` : `leaves ${$(terms.left)}`;
