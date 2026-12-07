@@ -2304,3 +2304,12 @@ test('a plan or an offer that comes to nothing says about break even', () => {
   const bar = V.listing(G, { screen: 'listing', listing: l.id, tab: 'inside' }).find(p => p[0] === 'act')[1];
   assert.ok(bar.includes('<b class="thin">about breaks even</b> at asking') && !bar.includes('about $0'), bar);
 });
+
+// The list price chip for the agent's number sets it $100 under, so at the price a house is listed at by default (the
+// agent's number) no chip was marked.
+test('the agent\'s number chip is marked when the price is the agent\'s number', () => {
+  const F = S.loadSave(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8')), d = F.deal;
+  S.listHouse(F, S.agentRange(F, d).mid);
+  const chips = [...V.deal(F, { screen: 'deal', tab: 'inside', open: { price: true } }).map(p => p[1]).join('').matchAll(/data-act="lp-set" data-v="\d+" aria-pressed="(\w+)">([^<]+)</g)];
+  assert.deepEqual(chips.map(m => m[1] === 'true' && m[2]).filter(Boolean), ['Agent\'s number'], 'the agent\'s number chip isn\'t the one marked');
+});

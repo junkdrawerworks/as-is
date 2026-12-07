@@ -674,7 +674,7 @@ function priceField(price, mid) {
     <div class="stepper"><button data-act="lp" data-d="-5000" aria-label="Five thousand less">−5K</button><button data-act="lp" data-d="-1000" aria-label="One thousand less">−1K</button>
     <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" data-input="listPrice" value="${price.toLocaleString('en-US')}" aria-label="List price">
     <button data-act="lp" data-d="1000" aria-label="One thousand more">+1K</button><button data-act="lp" data-d="5000" aria-label="Five thousand more">+5K</button></div></label>
-    <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => [k, round(mid * (1 + k), 1000) - 100]).map(([k, v]) => `<button data-act="lp-set" data-v="${v}" aria-pressed="${v === price}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
+    <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => [k, round(mid * (1 + k), 1000) - 100]).map(([k, v]) => `<button data-act="lp-set" data-v="${v}" aria-pressed="${Math.abs(v - price) <= 100}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
 }
 
 function listed(G, d, ui) {
