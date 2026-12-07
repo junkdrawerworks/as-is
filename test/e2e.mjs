@@ -122,10 +122,15 @@ assert.ok((await page.$$('svg.art g.hot')).length >= 9, 'the cutaway should have
 await page.click('.seg [data-tab="outside"]');
 assert.ok((await page.$$('svg.art g.hot')).length >= 2, 'the outside should have the roof and the yard');
 await page.click('.seg [data-tab="inside"]');
+// Everything you tap is at least 44 px each way on a 390 px phone: the menu button, the tabs, Back, Outside/Inside,
+// the condition rows, and the cutaway's roof (a triangle that narrows to nothing at the eaves).
+const tooSmall = sels => page.evaluate(sels => sels.flatMap(sel => [...document.querySelectorAll(sel)].map(e => { const r = e.getBoundingClientRect(); return [sel, Math.round(r.width), Math.round(r.height)]; }).filter(([, w, h]) => w && (w < 44 || h < 44))), sels);
+assert.deepEqual(await tooSmall(['.brand', '.tabs button', '.back', '.seg button', '.cond-row', 'svg.art g.hot[data-area="roof"]']), [], 'controls under 44 px on a listing');
 
 // On the listing itself, tapping a room opens its sheet with the tiers to choose from.
 await page.click('svg.art g.hot[data-area="kitchen"]');
 assert.ok((await page.$$('.sheet .tier')).length === 4, 'tapping a room on a listing should open its choices');
+assert.deepEqual(await tooSmall(['.sheet .x', '.sheet .ba-knob']), [], 'controls under 44 px on an area sheet');
 await page.click('.sheet .btn.primary');
 
 // Plan the kitchen: the sheet shows a before/after slider once a tier is picked, and the plan's numbers update.
@@ -165,6 +170,7 @@ assert.ok(await page.isVisible('.row[data-area="kitchen"] >> text=Refresh'), 'th
 
 // Offer well over asking with hard money: it's accepted (or countered and taken), and the house is yours.
 await page.click('.actions [data-act="offer"]');
+assert.deepEqual(await tooSmall(['.sheet .x', '.sheet .chips button', '.sheet .stepper button']), [], 'controls under 44 px on the offer sheet');
 // Scrolled down to the inspection choices, a tap on one keeps the sheet still.
 await page.$eval('.sheet', s => { s.scrollTop = s.scrollHeight; });
 await page.locator('.sheet [data-act="insp"][data-i="full"]').scrollIntoViewIfNeeded();

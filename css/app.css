@@ -33,6 +33,8 @@ body {
 }
 body.locked { overflow: hidden; }
 button { font: inherit; color: inherit; }
+/* No double-tap zoom on a control: quick taps on +1K or Next week are taps. */
+button, [data-act] { touch-action: manipulation; }
 h1, h2, h3, h4 { font-family: var(--display); line-height: 1.15; margin: 0; letter-spacing: -.01em; }
 main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .page { padding: 0 16px; }
@@ -48,7 +50,7 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 /* ---------- Top ---------- */
 .top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--line); }
 .bar { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px 6px; }
-.brand { border: 0; background: none; padding: 0; font: 800 1.3rem var(--display); letter-spacing: -.02em; cursor: pointer; }
+.brand { border: 0; background: none; font: 800 1.3rem var(--display); letter-spacing: -.02em; cursor: pointer; display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 8px; margin: -10px -8px; }
 .when { font-size: .85rem; color: var(--muted); }
 .cash { margin-left: auto; text-align: right; display: grid; line-height: 1.1; }
 .cash small { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
@@ -58,7 +60,7 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .goal { max-width: 608px; margin: 0 auto 6px; height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; }
 .goal i { display: block; height: 100%; background: var(--up); border-radius: 2px; transition: width .4s; }
 .tabs { max-width: 640px; margin: 0 auto; display: flex; gap: 4px; padding: 0 12px; }
-.tabs button { flex: 1; border: 0; background: none; padding: 8px 4px 9px; font-weight: 600; font-size: .9rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
+.tabs button { flex: 1; min-height: 44px; border: 0; background: none; padding: 8px 4px 9px; font-weight: 600; font-size: .9rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
 .tabs button.on { color: var(--ink); border-color: var(--accent); }
 
 /* ---------- Buttons ---------- */
@@ -73,7 +75,7 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .actions { display: flex; gap: 10px; margin: 18px 0 6px; }
 .actions .btn { flex: 1; }
 .link { border: 0; background: none; color: var(--info); text-decoration: underline; padding: 12px 0; cursor: pointer; font-size: .9rem; }
-.back { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 12px 0 4px; color: var(--muted); cursor: pointer; font-size: .9rem; }
+.back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-top: 4px; border: 0; background: none; padding: 0 8px 0 0; color: var(--muted); cursor: pointer; font-size: .9rem; }
 .back svg { width: 18px; height: 18px; }
 :focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
 
@@ -103,15 +105,15 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .art { display: block; width: 100%; height: auto; }
 .art-wrap { margin: 10px 16px 0; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 10px; }
 .art-wrap > .art, .art-wrap > .ba { border-radius: 10px; overflow: hidden; }
-.art-wrap .seg { margin-bottom: 8px; }
+/* Outside/Inside and, on a plan, Now/After: side by side, the second wrapping under the first on a narrow screen. */
+.segs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .caption { margin: 8px 2px 2px; font-size: .88rem; color: var(--muted); min-height: 2.6em; }
 .caption b { color: var(--ink); }
 g.hot { cursor: pointer; }
-g.hot:hover > *, g.hot:focus > *, g.hot.sel > * { fill: rgba(242, 194, 48, .22); stroke: #f2c230; stroke-width: 2; }
+g.hot:hover > :not(.pad), g.hot:focus > :not(.pad), g.hot.sel > :not(.pad) { fill: rgba(242, 194, 48, .22); stroke: #f2c230; stroke-width: 2; }
 g.hot:focus { outline: none; }
 .seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; gap: 2px; }
-.seg + .seg { margin-left: 8px; }
-.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; font-weight: 600; font-size: .88rem; color: var(--muted); cursor: pointer; }
+.seg button { min-height: 44px; border: 0; background: none; padding: 6px 14px; border-radius: 8px; font-weight: 600; font-size: .88rem; color: var(--muted); cursor: pointer; }
 .seg button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 .seg.small button { padding: 6px 10px; }
 
@@ -120,7 +122,7 @@ g.hot:focus { outline: none; }
 .ba-after .art, .ba-before .art { display: block; }
 .ba-before { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--p)) 0 0); }
 .ba-line { position: absolute; top: 0; bottom: 0; left: var(--p); width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); pointer-events: none; }
-.ba-knob { position: absolute; top: 50%; left: var(--p); width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid #fff; background: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .3); padding: 0; cursor: ew-resize; }
+.ba-knob { position: absolute; top: 50%; left: var(--p); width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid #fff; background: var(--accent); box-shadow: 0 2px 8px rgba(0, 0, 0, .3); padding: 0; cursor: ew-resize; }
 /* On a system's sheet the knob sits low, off the furnace, water heater or panel being compared. */
 .ba.sys .ba-knob { top: 86%; }
 .ba-knob span::before, .ba-knob span::after { content: ''; position: absolute; top: 50%; width: 0; height: 0; border: 6px solid transparent; margin-top: -6px; }
@@ -211,7 +213,7 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .feats li.down::before { content: '− '; color: var(--down); font-weight: 800; }
 .cond { display: grid; gap: 10px; }
 .cond-g h4 { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-family: var(--body); margin-bottom: 4px; }
-.cond-row { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: var(--card); padding: 9px 12px; border-radius: 10px; margin-bottom: 4px; cursor: pointer; text-align: left; }
+.cond-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; background: var(--card); padding: 9px 12px; border-radius: 10px; margin-bottom: 4px; cursor: pointer; text-align: left; }
 .cond-row > span:first-child { flex: 1; font-weight: 600; font-size: .92rem; }
 .to { color: var(--muted); }
 .proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -253,7 +255,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 @media (min-width: 600px) { .layer { align-items: center; } .sheet { border-radius: 20px; } }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
 .sheet-head h3 { font-size: 1.3rem; }
-.x { border: 0; background: var(--soft); width: 36px; height: 36px; border-radius: 50%; font-size: 1.4rem; line-height: 1; cursor: pointer; flex: none; }
+.x { border: 0; background: var(--soft); width: 44px; height: 44px; border-radius: 50%; font-size: 1.4rem; line-height: 1; cursor: pointer; flex: none; }
 .sheet .now { margin: 10px 0 0; font-size: .92rem; }
 .sheet .issue { background: color-mix(in srgb, var(--down) 12%, var(--card)); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
 .tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; margin: 18px 0 8px; }
@@ -283,7 +285,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
   .stepper button { flex: 1 1 0; width: auto; }
 }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.chips button { border: 1.5px solid var(--line); background: none; border-radius: 99px; padding: 6px 12px; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.chips button { min-height: 44px; border: 1.5px solid var(--line); background: none; border-radius: 99px; padding: 6px 12px; font-size: .82rem; font-weight: 600; cursor: pointer; }
 /* The chip that's the amount set now. */
 .chips button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 /* What the offer makes and leaves, under the amount, following the typing. */
@@ -312,7 +314,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .items li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
 /* The work-done sheet: the house bought against done, then the job's weeks, money and the agent's number. */
 .reveal { margin: 10px 0 0; }
-.reveal .seg { margin-bottom: 8px; }
+.reveal .segs { margin-bottom: 8px; }
 .done-tiles { margin-top: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .done-tiles .down b { color: var(--down); }
 .offer-card { background: var(--card); border-radius: 14px; padding: 14px; display: grid; box-shadow: var(--shadow); }
@@ -346,7 +348,7 @@ body:has(main .stepper input:focus) main > section[data-k="clock"] { position: s
 .clock-info b { font-size: .9rem; }
 .clock-info span { font-size: .78rem; color: var(--muted); }
 /* The week's news, one line with its tone on the left like a note's. */
-.ticker { display: block; width: 100%; height: 1.45rem; margin: 0 0 5px; padding: 0 0 0 8px; border: 0; border-left: 3px solid var(--line); background: none; color: var(--ink); text-align: left; font-size: .82rem; line-height: 1.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ticker { display: block; width: 100%; height: 1.5rem; margin: 0 0 5px; padding: 0 0 0 8px; border: 0; border-left: 3px solid var(--line); background: none; color: var(--ink); text-align: left; font-size: .82rem; line-height: 1.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .ticker span { font-size: .72rem; color: var(--muted); margin-right: 2px; }
 .ticker.quiet { border-color: transparent; cursor: default; }
 .ticker.t-good { border-color: var(--up); }
@@ -446,9 +448,9 @@ body:has(main .stepper input:focus) main > section[data-k="clock"] { position: s
 body:has(main > section[data-k="clock"]) .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 body:has(main > section[data-k="act"]) .toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 body.locked .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
-.jd-foot { display: none; justify-content: center; gap: 8px; padding: 18px 16px calc(22px + env(safe-area-inset-bottom)); font-size: .8rem; color: var(--muted); }
+.jd-foot { display: none; justify-content: center; align-items: center; gap: 4px; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); font-size: .8rem; color: var(--muted); }
 body.show-foot .jd-foot { display: flex; }
-.jd-foot a { color: inherit; text-decoration: none; }
+.jd-foot a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
 .jd-foot a:hover, .jd-foot a:focus-visible { text-decoration: underline; }
 .noscript { text-align: center; padding: 40px 16px; }
 

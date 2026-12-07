@@ -150,10 +150,10 @@ export function slider(before, after, l = 'Now', r = 'After', p = 50, cls = '') 
 
 // Outside or inside. tab and act are for a picture with its own choice (the ledger's), not the screen's.
 function views(ui, extra = '', tab = ui.tab, act = 'data-act="tab"') {
-  return `<div class="seg" role="tablist">
+  return `<div class="segs"><div class="seg" role="tablist">
     <button role="tab" ${act} data-tab="outside" aria-selected="${tab === 'outside'}">Outside</button>
     <button role="tab" ${act} data-tab="inside" aria-selected="${tab !== 'outside'}">Inside</button>
-  </div>${extra}`;
+  </div>${extra}</div>`;
 }
 
 function houseArt(h, lv, ui, opts = {}) {

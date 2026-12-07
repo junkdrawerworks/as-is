@@ -658,6 +658,13 @@ function atticDraw(pts, lv, roofColor) {
   return s;
 }
 
+// The roof's tap area, grown by d along both slopes (its eaves narrow to nothing, and its peak is about 40 px on a
+// phone), but no lower than the eaves, where the rooms' own tap areas start.
+function padRoof([[x0, y0], [xa, ya], [x1]], d) {
+  const len = Math.hypot(xa - x0, ya - y0), rise = y0 - ya;
+  return [[x0 - d * len / rise, y0], [xa, ya - d * len / (xa - x0)], [x1 + d * len / rise, y0]];
+}
+
 // Where each room sits in the cutaway, by style.
 function rooms(h) {
   if (h.stories >= 2) return {
@@ -745,7 +752,7 @@ export function cutaway(h, lv, opts = {}) {
     for (const g of regions) {
       const sel = opts.selected === g.area ? ' sel' : '';
       s += `<g class="hot${sel}" data-act="area" data-area="${g.area}" tabindex="0" role="button" aria-label="${g.label}"><title>${g.label}</title>`;
-      s += g.area === 'roof' ? P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
+      s += g.area === 'roof' ? P(padRoof(lay.roof, 10), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
       s += '</g>';
     }
   }
