@@ -504,16 +504,29 @@ document.addEventListener('focusin', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches?.('input[data-input]')) e.target.blur(); });
 
 // ---------- The before/after slider ----------
+// A finger that lands on the picture may be starting to scroll the page past it, so the divider waits: for a move
+// sideways (the browser takes an up-or-down swipe for the scroll, with pointercancel), or for the finger to lift within
+// a few pixels, a tap, which jumps it there. A mouse, a pen and a finger on the knob slide it at once.
 let drag = null;
 document.addEventListener('pointerdown', e => {
   const ba = e.target.closest('[data-ba]');
   if (!ba) return;
-  drag = { ba, id: e.pointerId };
+  const wait = e.pointerType === 'touch' && !e.target.closest('.ba-knob');
+  drag = { ba, id: e.pointerId, x: e.clientX, y: e.clientY, wait };
   ba.setPointerCapture?.(e.pointerId);
+  if (!wait) slide(e);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.wait && Math.abs(e.clientX - drag.x) <= Math.abs(e.clientY - drag.y)) return;
+  drag.wait = false;
   slide(e);
 });
-document.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.id) slide(e); });
-const end = e => { if (drag && e.pointerId === drag.id) drag = null; };
+const end = e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (e.type === 'pointerup' && drag.wait && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) slide(e);
+  drag = null;
+};
 document.addEventListener('pointerup', end);
 document.addEventListener('pointercancel', end);
 function slide(e) {

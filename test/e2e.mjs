@@ -80,6 +80,21 @@ await page.evaluate(() => document.fonts.ready);
 // A run starts on the title screen. Every run of this test plays the same town and the same house (the game is
 // deterministic from its seed), so a step that depends on what turns up behaves the same each time.
 const SEED = 20261206;
+// A finger on a before/after picture, through the browser's own touch handling (so an up-or-down swipe scrolls): it
+// lands at fx across, moves dx, dy in steps, and lifts. Returns where the divider is, in percent.
+const cdp = await ctx.newCDPSession(page);
+async function touchSwipe(sel, fx, dx, dy, steps = 8) {
+  const r = await page.$eval(sel, e => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
+  const x = r.x + r.w * fx, y = r.y + r.h * 0.6;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / steps, y: y + dy * i / steps }] });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(250);
+  return Math.round(parseFloat(await page.$eval(sel, e => e.style.getPropertyValue('--p'))));
+}
 assert.ok(await page.isVisible('text=Buy it, fix it, sell it'), 'no title screen');
 await page.click('[data-act="new"]');
 await page.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.commit(); }, SEED);
@@ -114,6 +129,9 @@ const box = await ba.boundingBox();
 assert.ok(box.x >= 24 && box.x + box.width <= 390 - 24, `the slider's grab area reaches within 24 px of the side (${box.x}, ${box.x + box.width})`);
 await page.mouse.click(box.x + box.width * 0.8, box.y + box.height / 2);
 assert.ok(Math.abs(parseFloat(await ba.evaluate(el => el.style.getPropertyValue('--p'))) - 80) < 2, 'the slider did not follow the tap');
+// A thumb that scrolls the sheet from on top of the picture leaves the divider (and where the sheet keeps it) alone.
+assert.equal(await touchSwipe('.sheet [data-ba]', 0.3, 0, -160), 80, 'scrolling the sheet with a thumb on the picture moved the divider');
+assert.equal(await page.evaluate(() => window.__asis.ui.split), 80, 'scrolling the sheet with a thumb on the picture changed where the sheet keeps the divider');
 // Choosing another tier changes the sheet in place: it doesn't slide in again or jump back to the top.
 for (const t of [2, 1]) {
   const top = await markSheet();
@@ -277,6 +295,14 @@ await page.tap('main .art-wrap [data-tab="outside"]');
 assert.equal(await ledgerBox(), '0 0 400 250', 'the ledger\'s picture did not go outside');
 await page.tap('main .art-wrap [data-tab="inside"]');
 assert.equal(await ledgerBox(), '0 0 400 300', 'the ledger\'s picture did not come back inside');
+// On the ledger's picture too: a thumb scrolling the page leaves the divider where it was, a sideways drag moves it,
+// and a tap jumps it.
+const ledgerAt = Math.round(parseFloat(await page.$eval('main [data-ba]', e => e.style.getPropertyValue('--p'))));
+assert.equal(await touchSwipe('main [data-ba]', 0.8, 0, -200), ledgerAt, 'scrolling the page with a thumb on the ledger\'s picture moved the divider');
+await page.evaluate(() => scrollTo(0, 0));
+const dragged = await touchSwipe('main [data-ba]', 0.8, -120, 0);
+assert.ok(dragged < 60 && dragged > 20, `a sideways drag on the ledger's picture didn't move the divider (${dragged}%)`);
+assert.equal(await touchSwipe('main [data-ba]', 0.8, 0, 0, 0), 80, 'a tap on the ledger\'s picture didn\'t move the divider there');
 await page.click('[data-act="finish"]');
 assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1);
 
