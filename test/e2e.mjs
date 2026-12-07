@@ -893,6 +893,25 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// With the keyboard up (here the screen shrunk to 508 px, as Android's keyboard does), the price field you're typing in
+// isn't left under the pinned week clock: the clock lets go while a field has the focus.
+{
+  const { c, p, errors } = await fresh({ 'as-is.v1': listedSave }, null, { ...phone, viewport: { width: 390, height: 508 } });
+  await p.evaluate(() => { const A = window.__asis; A.ui.screen = 'deal'; A.ui.open = { price: true }; A.render(); });
+  // The field just above the bottom of the screen, where the clock is, then focused and brought into view the way a
+  // browser does it.
+  await p.evaluate(() => { const f = document.querySelector('[data-input="listPrice"]'); scrollBy(0, f.getBoundingClientRect().bottom - innerHeight + 10); });
+  const where = await p.evaluate(() => {
+    const f = document.querySelector('[data-input="listPrice"]');
+    f.focus(); f.scrollIntoView({ block: 'nearest' });
+    const r = f.getBoundingClientRect(), k = document.querySelector('main > section[data-k="clock"]').getBoundingClientRect();
+    return { field: [Math.round(r.top), Math.round(r.bottom)], clock: Math.round(k.top), focused: document.activeElement === f };
+  });
+  assert.ok(where.focused && where.field[0] >= 0 && where.field[1] <= Math.min(508, where.clock), `the focused price field is under the week clock (${JSON.stringify(where)})`);
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
 // browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
 await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });

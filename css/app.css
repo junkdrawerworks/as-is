@@ -23,6 +23,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { overscroll-behavior: none; }
+/* What the browser scrolls into view (a field you tap, say) lands clear of the sticky top bar and the pinned bar at
+   the bottom. */
+html { scroll-padding-top: calc(124px + env(safe-area-inset-top)); scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 body {
   margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body);
   -webkit-text-size-adjust: 100%; font-variant-numeric: tabular-nums;
@@ -328,6 +331,9 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
    page, and at its own place under the notes when you scroll to the end. Sheets (z-index 50) cover it. */
 main > section[data-k="clock"], main > section[data-k="act"] { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
 main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]), main:has(> section[data-k="act"]), body:has(main > section[data-k="act"]) { padding-bottom: 0; }
+/* While you type a price, the clock lets go of the bottom of the screen (with the keyboard up, it would sit on the
+   field) and waits at its place under the notes. */
+body:has(main .stepper input:focus) main > section[data-k="clock"] { position: static; }
 /* The listing's and the plan's bar: what the plan comes to, and the buttons that move it on. */
 .act { padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); }
 .act-line { margin: 0 0 6px; font-size: .82rem; line-height: 1.35; }
