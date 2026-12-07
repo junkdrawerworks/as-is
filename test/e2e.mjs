@@ -211,6 +211,10 @@ const weekAtOpen = await page.evaluate(() => window.__asis.G.week);
 await page.waitForTimeout(1000);
 assert.deepEqual(await page.evaluate(() => [window.__asis.G.week, window.__asis.ui.running]), [weekAtOpen, false], 'weeks kept passing behind an open room');
 await page.click('.sheet .btn.primary');
+// At the end of the page the bar sits under the last note, not over it.
+await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+assert.ok(await page.evaluate(() => { const notes = document.querySelectorAll('main section[data-k="log"] .log li'); return notes[notes.length - 1].getBoundingClientRect().bottom <= document.querySelector('main > section[data-k="clock"]').getBoundingClientRect().top; }), 'the week clock covers the last note');
+await page.evaluate(() => scrollTo(0, 0));
 let foldChecked = false, doneChecked = false, acceptChecked = false;
 const tags = sel => page.$$eval(`${sel} .ba-tag`, els => els.map(e => e.textContent));
 // The top of an element is on the screen: below the top bar, and above the pinned bar at the bottom if there is one.
@@ -826,6 +830,49 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.equal(seen.focused, 'amount', 'the amount field lost the focus while typing');
   assert.ok(seen.line && seen.send, `with the keyboard up, the offer's result or Send is off the screen (${JSON.stringify(seen)})`);
   assert.ok(seen.text !== was && seen.text.endsWith(`leaves $${left.toLocaleString('en-US')}`) && /^(Makes|Loses) about \$[\d,]+ at this price/.test(seen.text), `the offer's result didn't follow the typing (${seen.text}; was ${was})`);
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
+// While Keep going runs, the week's news is on the screen: the newest note, in the bar over the buttons, while it's
+// from this week or last (each week is checked as it's drawn). A tap on it goes to the notes. (A long job by the
+// budget crew, which has plenty to say.)
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(() => {
+    const A = window.__asis, S = A.S, G = S.newGame(4242);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => x.kind !== 'hot');
+    l.draft = { plan: Object.fromEntries(A.AREA_IDS.map(a => [a, l.house.levels[a] < 3 ? 2 : 0])), contractor: 'budget' };
+    const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+    if (r.status === 'countered') S.takeCounter(G, l.id);
+    S.startWork(G);
+    A.G = G; A.ui.screen = 'deal'; A.commit();
+    window.__weeks = [];
+    new MutationObserver(() => {
+      const { G: g, ui } = window.__asis, d = g.deal, e = d?.log[d.log.length - 1];
+      if (!ui.running || d?.phase !== 'reno' || window.__weeks.some(w => w.week === g.week)) return;
+      const t = document.querySelector('.ticker'), b = t?.getBoundingClientRect();
+      window.__weeks.push({ week: g.week, fresh: !!e && e.w >= g.week - 1, text: e?.text, shown: t?.textContent || '', on: !!b && b.top >= 0 && b.bottom <= innerHeight });
+    }).observe(document.getElementById('main'), { childList: true, subtree: true, characterData: true });
+  });
+  // The job's first note (when the crew starts) is in the bar: a tap goes to the notes.
+  await p.tap('.ticker[data-act="notes"]');
+  await until(() => p.evaluate(() => {
+    const h = document.getElementById('notes').getBoundingClientRect(), bar = document.getElementById('top').getBoundingClientRect().bottom;
+    return h.top >= bar - 1 && h.bottom <= document.querySelector('main > section[data-k="clock"]').getBoundingClientRect().top && (h.top < bar + 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1);
+  }), 3000, 'a tap on the week\'s news didn\'t go to the notes');
+  await p.evaluate(() => scrollTo(0, 0));
+  for (let i = 0; i < 12; i++) {
+    const s = await p.evaluate(() => ({ phase: window.__asis.G.deal?.phase, pending: window.__asis.G.deal?.pending?.kind, fresh: window.__weeks.filter(w => w.fresh).length }));
+    if (s.phase !== 'reno' || s.fresh >= 6) break;
+    if (s.pending) await p.evaluate(() => { const A = window.__asis; A.S.resolve(A.G, { sloppy: 'keep', walkoff: 'gc', crisis: 'borrow', issue: 'leave' }[A.G.deal.pending.kind] || 'ok'); A.commit(); });
+    await p.tap('[data-act="run"]');
+    await until(() => p.evaluate(() => !window.__asis.ui.running), 20000, 'Keep going never stopped');
+  }
+  const weeks = await p.evaluate(() => window.__weeks);
+  const news = weeks.filter(w => w.fresh);
+  assert.ok(news.length >= 3, `too few weeks with news to check (${weeks.length} weeks)`);
+  assert.deepEqual(news.filter(w => !w.on || !w.shown.includes(w.text)), [], 'a week\'s news wasn\'t on the screen while Keep going ran');
   assert.deepEqual(errors, [], 'errors on the page');
   await c.close();
 }

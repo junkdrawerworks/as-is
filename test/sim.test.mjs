@@ -1822,7 +1822,8 @@ test('the rent options say what renting makes or loses a month, and the clock sa
     assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(said), `seed ${seed}: the listed screen doesn't say ${said}`);
     S.rentOut(G);
     const d = G.deal;
-    assert.match(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]), /\$[\d,]+\/wk, no tenant/, 'the clock while it sits empty');
+    // The clock says what the week nets, signed: what it costs while it sits empty.
+    assert.match(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]), /−\$[\d,]+ a\u00a0week/, 'the clock while it sits empty');
     let checked = false;
     for (let i = 0; i < 30 && !checked; i++) {
       const before = d.ledger.rentCosts, rentIn = d.ledger.rent, logged = d.log.length, w = S.rentWeek(G);
@@ -1833,7 +1834,7 @@ test('the rent options say what renting makes or loses a month, and the clock sa
       assert.ok(Math.abs(charged - w.costs) < 0.01 && Math.abs(d.ledger.rent - rentIn - w.rent) < 0.01, 'the clock\'s week isn\'t the week charged');
       if (w.rent) {
         const net = S.rentWeek(G).net;
-        assert.ok(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]).includes(`${net >= 0 ? '+' : ''}${S.money(net)}/wk after rent`), 'the clock doesn\'t say what the week nets');
+        assert.ok(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]).includes(`${net >= 0 ? '+' : '−'}${S.money(Math.abs(net))} a\u00a0week`), 'the clock doesn\'t say what the week nets');
         checked = true;
       }
     }

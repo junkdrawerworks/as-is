@@ -405,6 +405,8 @@ const actions = {
   step: () => { stop(); if (S.canTick(G)) { const said = week(); if (commit() && said.text) toast(said.text); } },
   run: () => run(),
   pause: () => stop(),
+  // The week's news in the clock bar: a tap goes to the notes.
+  notes: () => underTop(document.getElementById('notes')),
   // A choice whose outcome is only a note (the buyer walked away from the counter, took half the credit, let it go; the
   // private lender paid out) says it, unless another sheet comes up to say what happened. The work-done card and the
   // news card are what happened.

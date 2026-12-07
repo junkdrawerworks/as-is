@@ -325,15 +325,24 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]), m
 .act { padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); }
 .act-line { margin: 0 0 6px; font-size: .82rem; line-height: 1.35; }
 .act .actions { margin: 0; }
-.clock { display: flex; align-items: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.clock { padding: 6px 16px calc(10px + env(safe-area-inset-bottom)); }
+.clock-row { display: flex; align-items: center; gap: 8px; }
 .clock-info { display: grid; margin-right: auto; line-height: 1.2; min-width: 0; }
 .clock-info b { font-size: .9rem; }
 .clock-info span { font-size: .78rem; color: var(--muted); }
+/* The week's news, one line with its tone on the left like a note's. */
+.ticker { display: block; width: 100%; height: 1.45rem; margin: 0 0 5px; padding: 0 0 0 8px; border: 0; border-left: 3px solid var(--line); background: none; color: var(--ink); text-align: left; font-size: .82rem; line-height: 1.45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ticker span { font-size: .72rem; color: var(--muted); margin-right: 2px; }
+.ticker.quiet { border-color: transparent; cursor: default; }
+.ticker.t-good { border-color: var(--up); }
+.ticker.t-bad { border-color: var(--down); }
+.ticker.t-money { border-color: var(--tape); }
+.ticker.t-info { border-color: var(--info); }
 .clock .btn { min-height: 44px; padding: 8px 12px; white-space: nowrap; flex: none; }
 @media (max-width: 360px) {
   /* Room for the date and what a week costs beside the two buttons. */
   .clock .btn svg { display: none; }
-  .clock .btn { padding: 8px 10px; }
+  .clock .btn { padding: 8px 8px; font-size: .94rem; }
 }
 .log { list-style: none; padding: 0; margin: 0; font-size: .88rem; }
 .log li { padding: 7px 0 7px 12px; border-left: 3px solid var(--line); margin-bottom: 4px; }
@@ -414,7 +423,7 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]), m
 .toast.out { opacity: 0; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; transition: none; } }
-body:has(main > section[data-k="clock"]) .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+body:has(main > section[data-k="clock"]) .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 body:has(main > section[data-k="act"]) .toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 body.locked .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
 .jd-foot { display: none; justify-content: center; gap: 8px; padding: 18px 16px calc(22px + env(safe-area-inset-bottom)); font-size: .8rem; color: var(--muted); }

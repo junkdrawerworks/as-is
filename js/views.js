@@ -552,15 +552,20 @@ function reveal(h, d, ui, now, furnish) {
 }
 
 function clock(G, ui) {
-  // Rented out: what the coming week nets after the rent, or what it costs while there's no tenant.
-  const r = S.rentWeek(G);
-  const cost = !r ? `${$(S.weeklyBurn(G))}/wk to hold` : r.rent ? `${r.net >= 0 ? '+' : ''}${$(r.net)}/wk after rent` : `${$(r.costs)}/wk, no tenant`;
-  return `<div class="clock">
+  // What a week of holding it costs, in two short lines beside the buttons ('Apr 19' over '$793 a week'). Rented out:
+  // what the coming week nets after the rent, or loses with no tenant, signed.
+  const r = S.rentWeek(G), d = G.deal;
+  const cost = `${!r ? $(S.weeklyBurn(G)) : `${r.net >= 0 ? '+' : '−'}${$(Math.abs(r.net))}`} a\u00a0week`;
+  // The week's news over the buttons: the newest note while it's from this week or last, cut to one line (a tap goes to
+  // the notes). On a quiet week the line stays, empty, so the bar doesn't jump as the weeks go by.
+  const e = d.log[d.log.length - 1];
+  const ticker = e && e.w >= G.week - 1 ? `<button class="ticker t-${e.tone}" data-act="notes"><span>${day(e.w)}</span> ${esc(e.text)}</button>` : '<p class="ticker quiet" aria-hidden="true"></p>';
+  return `<div class="clock">${ticker}<div class="clock-row">
     <div class="clock-info"><b>${day(G.week)}</b><span>${cost}</span></div>
     ${ui.running
       ? `<button class="btn primary" data-act="pause">${ICON.pause}<span>Pause</span></button>`
       : `<button class="btn" data-act="step">${ICON.step}<span>Next week</span></button><button class="btn primary" data-act="run">${ICON.play}<span>Keep going</span></button>`}
-  </div>`;
+  </div></div>`;
 }
 const KEEP_GOING = '<p class="small muted">Keep going stops when something needs you.</p>';
 
@@ -706,7 +711,7 @@ function renting(G, d) {
 const noteLi = e => `<li class="t-${e.tone}"><span>${day(e.w)}</span>${esc(e.text)}</li>`;
 function logView(d, ui) {
   const older = d.log.slice(0, -14).reverse();
-  return `<div class="page"><h3 class="h">Notes</h3><ul class="log">${d.log.slice(-14).reverse().map(noteLi).join('')}</ul>
+  return `<div class="page"><h3 class="h" id="notes">Notes</h3><ul class="log">${d.log.slice(-14).reverse().map(noteLi).join('')}</ul>
     ${older.length ? `<details class="more-notes" data-details="notes"${ui.open?.notes ? ' open' : ''}><summary>All ${d.log.length} notes</summary><ul class="log">${older.map(noteLi).join('')}</ul></details>` : ''}</div>`;
 }
 
