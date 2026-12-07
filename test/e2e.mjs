@@ -106,8 +106,11 @@ assert.ok(await page.isVisible('.first-run'), 'no line on what to do first');
 // Fix 1 and 2 for edge swipes: no sideways overscroll, and the slider's grab area clear of the screen's sides.
 assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'none');
 
-// A listing shows the house, inside and out, with every area tappable.
+// A listing shows the house, inside and out, with every area tappable. Its plan's figure and Make an offer are on the
+// first screen, in the bar pinned to its foot, and so on its plan.
 await page.click('.card');
+const offerOnScreen = () => page.evaluate(() => { scrollTo(0, 0); const r = document.querySelector('main [data-act="offer"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+assert.ok(await offerOnScreen(), 'Make an offer is off the first screen of a listing');
 assert.ok((await page.$$('svg.art g.hot')).length >= 9, 'the cutaway should have a tappable region for each area');
 await page.click('.seg [data-tab="outside"]');
 assert.ok((await page.$$('svg.art g.hot')).length >= 2, 'the outside should have the roof and the yard');
@@ -120,6 +123,7 @@ await page.click('.sheet .btn.primary');
 
 // Plan the kitchen: the sheet shows a before/after slider once a tier is picked, and the plan's numbers update.
 await page.click('[data-act="plan"]');
+assert.ok(await offerOnScreen(), 'Make an offer is off the first screen of a listing\'s plan');
 await page.click('.row[data-area="kitchen"]');
 await page.click('.tier[data-t="1"]');
 const ba = await page.$('.sheet [data-ba]');

@@ -213,11 +213,18 @@ function card(G, l) {
   </button>`;
 }
 
-// What the plan costs and what it would make at the asking price, worded and coloured as the offer sheet does it.
-function planLine(G, l) {
+// What the plan costs and what it would make at the asking price, worded and coloured as the offer sheet does it:
+// 'Your plan: $28,000 of work · makes about $45,000 at asking' (on the card and the listing's bar), or with the work
+// as 'Work $28,000' (on the plan's own bar, where it's all plan).
+function planWords(G, l, work = c => `Your plan: ${$(c)} of work`) {
   const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, 'hard'), o = outlook(p, l.asking);
-  return `<div class="meta draft">Your plan: ${$(p.cost)} of work · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}</div>`;
+  return `${work(p.cost)} · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}`;
 }
+const planLine = (G, l) => `<div class="meta draft">${planWords(G, l)}</div>`;
+// The bar pinned to the foot of the screen on a listing and a plan, like the week clock on the job: one line on what the
+// plan comes to, and the buttons that move it on.
+const actBar = (line, buttons) => `<div class="act"><p class="act-line">${line}</p><div class="actions">${buttons}</div></div>`;
+const ONE_HOUSE = 'You can only own one house at a time.';
 
 function comps(G, hid) {
   const list = G.comps[hid] || [];
@@ -259,12 +266,9 @@ export function listing(G, ui) {
     ${comps(G, h.hood)}
     <h3 class="h">The numbers</h3>${numbers}
     ${l.counter && l.counter.amount <= l.asking ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>.</p>` : ''}
-    <div class="actions">
-      <button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button>
-      <button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>
-    </div>
-    ${G.deal ? '<p class="muted small center">You can only own one house at a time.</p>' : ''}
   </div>`]);
+  out.push(['act', actBar(G.deal ? ONE_HOUSE : draft ? planWords(G, l) : 'Plan the work to see what you\'d make.',
+    `<button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
   return out;
 }
 
@@ -320,7 +324,7 @@ export function plan(G, ui) {
   const shown = ui.view === 'now' ? levels : after;
   const out = [];
   out.push(['top', `<div class="page">${t.draft ? `<button class="back" data-act="listing" data-id="${t.listing.id}">${ICON.back}<span>${esc(h.address)}</span></button>` : ''}
-    <div class="headline"><h2>${t.draft ? 'Plan the work' : `Plan the work at ${esc(h.address)}`}</h2><p>${t.draft ? 'A plan before you buy is only an estimate, but it\'s the only way to know what to offer.' : `You own it. The clock is running: ${$(S.weeklyBurn(G))} a week to hold it${t.deal.loan && AREA_IDS.some(a => pl[a]) ? ', more once the lender is paying for the work' : ''}.`}</p></div></div>`]);
+    <div class="headline"><h2>${t.draft ? 'Plan the work' : `Plan the work at ${esc(h.address)}`}</h2>${t.draft ? '' : `<p class="phase"><span>Bought</span>Owned ${plural(G.week - (t.deal.ownedWeek ?? G.week), 'week')} · bought for ${$(t.deal.price)}</p>`}<p>${t.draft ? 'A plan before you buy is only an estimate, but it\'s the only way to know what to offer.' : `You own it. The clock is running: ${$(S.weeklyBurn(G))} a week to hold it${t.deal.loan && AREA_IDS.some(a => pl[a]) ? ', more once the lender is paying for the work' : ''}.`}</p></div></div>`]);
   const issues = t.deal ? issueList(t.deal) : [];
   out.push(['art', `<div class="art-wrap">${views(ui, `<div class="seg small" role="tablist"><button role="tab" data-act="view" data-v="now" aria-selected="${ui.view === 'now'}">Now</button><button role="tab" data-act="view" data-v="after" aria-selected="${ui.view !== 'now'}">After</button></div>`)}
     ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
@@ -337,10 +341,15 @@ export function plan(G, ui) {
   </div>`]);
   const p = S.projections(G, h, levels, pl, t.contractor, t.price, t.financing);
   const empty = !AREA_IDS.some(a => pl[a]);
-  out.push(['sum', `<div class="page">${t.draft ? (empty ? '<p class="muted">Choose what to do with at least one part of the house to see what it could sell for and what you\'d make.</p>' : projBox(p, t.price, 'at the asking price')) : dealProj(G, t.deal, p)}
-    <div class="actions">${t.draft ? `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`
-    : `<button class="btn ghost" data-act="asis">Sell it as-is instead</button><button class="btn primary" data-act="start"${p.cost ? '' : ''}>${p.cost ? `Start the work: ${$(p.cost)}` : 'Skip the work and list it'}</button>`}</div>
-  </div>`]);
+  out.push(['sum', `<div class="page">${t.draft ? (empty ? '<p class="muted">Choose what to do with at least one part of the house to see what it could sell for and what you\'d make.</p>' : projBox(p, t.price, 'at the asking price')) : dealProj(G, t.deal, p)}</div>`]);
+  if (t.draft) {
+    out.push(['act', actBar(G.deal ? ONE_HOUSE : empty ? 'Nothing planned yet.' : planWords(G, t.listing, c => `Work ${$(c)}`),
+      `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
+  } else {
+    const n = S.ownedNet(G, p);
+    out.push(['act', actBar(`Work ${$(p.cost)} · <b class="${n < 0 ? 'down' : 'up'}">you'd ${n < 0 ? 'lose' : 'make'} about ${$(round(Math.abs(n), 1000))}</b>`,
+      `<button class="btn ghost" data-act="asis">Sell it as-is</button><button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
+  }
   return out;
 }
 

@@ -228,7 +228,7 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .row-tier { grid-area: tier; font-size: .85rem; color: var(--muted); }
 .row-tier em { font-style: normal; }
 .flag-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--down); color: var(--on-color); font: 800 .75rem var(--body); font-style: normal; }
-.crews { display: grid; gap: 8px; }
+.crews { display: grid; gap: 8px; margin-bottom: 20px; }
 .crew { text-align: left; border: 2px solid transparent; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); cursor: pointer; display: grid; gap: 2px; }
 .crew.on { border-color: var(--accent); }
 .crew b { font-family: var(--display); font-size: 1rem; }
@@ -319,8 +319,12 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 /* The week clock is the page's last part, and that part itself is what sticks: a part is exactly as tall as what's in
    it, so something sticky inside one would have no room to move. Pinned to the bottom of the screen over the whole
    page, and at its own place under the notes when you scroll to the end. Sheets (z-index 50) cover it. */
-main > section[data-k="clock"] { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
-main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { padding-bottom: 0; }
+main > section[data-k="clock"], main > section[data-k="act"] { position: sticky; bottom: 0; z-index: 10; margin-top: 14px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]), main:has(> section[data-k="act"]), body:has(main > section[data-k="act"]) { padding-bottom: 0; }
+/* The listing's and the plan's bar: what the plan comes to, and the buttons that move it on. */
+.act { padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); }
+.act-line { margin: 0 0 6px; font-size: .82rem; line-height: 1.35; }
+.act .actions { margin: 0; }
 .clock { display: flex; align-items: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .clock-info { display: grid; margin-right: auto; line-height: 1.2; min-width: 0; }
 .clock-info b { font-size: .9rem; }
@@ -411,6 +415,7 @@ main:has(> section[data-k="clock"]), body:has(main > section[data-k="clock"]) { 
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; transition: none; } }
 body:has(main > section[data-k="clock"]) .toast { bottom: calc(92px + env(safe-area-inset-bottom)); }
+body:has(main > section[data-k="act"]) .toast { bottom: calc(120px + env(safe-area-inset-bottom)); }
 body.locked .toast { top: calc(14px + env(safe-area-inset-top)); bottom: auto; }
 .jd-foot { display: none; justify-content: center; gap: 8px; padding: 18px 16px calc(22px + env(safe-area-inset-bottom)); font-size: .8rem; color: var(--muted); }
 body.show-foot .jd-foot { display: flex; }
@@ -424,6 +429,8 @@ body.show-foot .jd-foot { display: flex; }
   .title .ba { margin: 0 8px; }
 }
 @media (max-width: 380px) {
+  /* The bar's two buttons, sized by their words so 'Change the plan' and 'Make an offer' each fit on one line. */
+  .act .actions .btn { flex: 1 1 auto; padding: 8px 12px; font-size: .94rem; }
   .card { grid-template-columns: 110px 1fr; }
   .market b, .stats b, .proj b { font-size: 1rem; }
   .tiers { grid-template-columns: repeat(2, 1fr); }
