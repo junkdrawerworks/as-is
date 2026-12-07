@@ -272,7 +272,8 @@ function wallDraw(w, hgt, lv, r, room) {
     s += R(0, hgt * 0.58, w, hgt * 0.42, '#f3f1ec');
     for (let x = 6; x < w - 8; x += 16) s += R(x, hgt * 0.62, 12, hgt * 0.32, 'none', `stroke="#d9d5cc" stroke-width=".8"`);
   }
-  if (lv >= 4) s += R(0, 0, w, 3, '#f6f4ef') + L(0, 3, w, 3, '#d8d3c8', 0.6);
+  // Crown molding at 4 and up: a 6-unit profile with a shadow line under it.
+  if (lv >= 4) s += R(0, 0, w, 6, '#f6f4ef') + L(0, 2, w, 2, '#e2ddd2', 0.8) + L(0, 4.2, w, 4.2, '#e8e4db', 0.6) + L(0, 6, w, 6, '#cfc8ba', 0.8) + R(0, 6.4, w, 1.6, '#000', 'opacity=".07"');
   if (lv <= 1) {
     for (let i = 0; i < 3; i++) s += E(r() * w, r() * hgt * 0.4, 6 + r() * 10, 4 + r() * 8, '#b39b6e', 'opacity=".45"');
     for (let i = 0; i < (lv === 0 ? 2 : 1); i++) { const x = 6 + r() * (w - 16), y = hgt * 0.3 + r() * hgt * 0.4; s += PATH(`M${f(x)} ${f(y)} l6 -4 l5 5 l-3 6 l-7 -1z`, lv === 0 ? '#5c5144' : '#bdb293'); }
@@ -434,15 +435,48 @@ function living(w, hgt, floors, paint, r, furnish, floor = 0.13) {
   return s;
 }
 
+// An inside door and its casing, by the paint and trim level: none at 0 (a hole where it hung), a scuffed slab with a
+// broken casing at 1, a flat builder door in brown casing at 2, painted with white casing at 3, a two-panel door in
+// wider casing at 4, and at 5 a head cap and plinth blocks on the casing as well.
+function innerDoor(x, y, dw, dh, lv, cw) {
+  const trim = lv >= 3 ? '#f6f4ef' : lv === 2 ? '#7a5c42' : '#bfae8c';
+  let s = '';
+  if (lv >= 1) s += R(x - cw, y - cw, cw, dh + cw, trim, ST(0.4)) + R(x - cw, y - cw, dw + cw * 2, cw, trim, ST(0.4));
+  if (lv >= 2) s += R(x + dw, y - cw, cw, dh + cw, trim, ST(0.4));
+  else if (lv === 1) s += R(x + dw, y + dh * 0.45, cw, dh * 0.55, trim, ST(0.4)) + `<rect x="${f(x + dw)}" y="${f(y + dh * 0.02)}" width="${f(cw)}" height="${f(dh * 0.36)}" fill="${trim}" ${ST(0.4)} transform="rotate(9 ${f(x + dw + cw)} ${f(y + dh * 0.38)})"/>`;
+  if (lv === 0) return s + R(x, y, dw, dh, '#4a4036', ST(0.5)) + R(x + 1, y + dh * 0.3, 1.2, 3, '#8a7a5c') + R(x + 1, y + dh * 0.7, 1.2, 3, '#8a7a5c');
+  const door = ['', '#d8ceb6', '#c49a6c', '#f3f1ec', '#f3f1ec', '#f3f1ec'][lv];
+  s += R(x, y, dw, dh, door, ST(0.5));
+  if (lv === 2) for (let i = 1; i < 4; i++) s += L(x + dw * i / 4, y + 1, x + dw * i / 4, y + dh - 1, '#b58a5e', 0.4);
+  if (lv >= 4) for (const [py, ph] of [[0.08, 0.38], [0.52, 0.4]]) s += R(x + dw * 0.18, y + dh * py, dw * 0.64, dh * ph, 'none', `stroke="#d6d1c6" stroke-width=".9"`) + L(x + dw * 0.18, y + dh * (py + ph), x + dw * 0.82, y + dh * (py + ph), '#e9e5dc', 0.6);
+  if (lv === 1) s += E(x + dw * 0.35, y + dh * 0.8, dw * 0.18, 1.6, '#8f8574', 'opacity=".5"') + E(x + dw * 0.6, y + dh * 0.66, dw * 0.12, 1.2, '#8f8574', 'opacity=".45"') + E(x + dw * 0.4, y + dh * 0.9, dw * 0.22, 1.4, '#8f8574', 'opacity=".4"');
+  s += C(x + dw - Math.max(2, dw * 0.14), y + dh * 0.53, Math.max(0.9, dw * 0.05), lv >= 5 ? '#c8a24a' : lv === 4 ? '#2b2b2b' : lv <= 2 ? '#c9a227' : '#999');
+  if (lv === 5) s += R(x - cw - 1.5, y - cw - 3, dw + cw * 2 + 3, 3, trim, ST(0.4)) + R(x - cw - 0.5, y + dh - 6, cw + 1, 6, trim, ST(0.4)) + R(x + dw - 0.5, y + dh - 6, cw + 1, 6, trim, ST(0.4));
+  return s;
+}
+// An outlet low on the wall: a cracked beige plate at 2 and below, white at 3 and up.
+function outletPlate(x, y, lv) {
+  const plate = lv >= 3 ? '#fbfaf6' : '#e3d6b8';
+  let s = R(x - 1.8, y - 2.8, 3.6, 5.6, plate, ST(0.35) + ' rx=".5"') + R(x - 0.9, y - 1.8, 1.8, 1.4, '#6b6458') + R(x - 0.9, y + 0.4, 1.8, 1.4, '#6b6458');
+  if (lv <= 2) s += L(x - 1.6, y - 2.4, x + 1.4, y + 2.6, '#8c7f66', 0.4);
+  return s;
+}
+
 function bedroom(w, hgt, floors, paint, r, furnish) {
   const fh = hgt * 0.13, fy = hgt - fh;
   let s = wallDraw(w, hgt, paint, r, 'bedroom') + floorDraw(w, fy, fh, floors, r) + baseboard(w, fy, paint);
-  s += winDraw(w * 0.12, hgt * 0.2, w * 0.24, hgt * 0.3, paint);
-  if (furnish === 'old') s += R(w * 0.45, fy - 14, w * 0.45, 10, '#d9d2c0', ST(0.7)) + R(w * 0.45, fy - 4, 3, 4, '#555') + R(w * 0.9 - 3, fy - 4, 3, 4, '#555') + PATH(`M${w * 0.45} ${fy - 14} q${w * 0.22} 6 ${w * 0.45} 0`, '#c4b8a0');
+  s += winDraw(w * 0.06, hgt * 0.2, w * 0.22, hgt * 0.3, paint);
+  // The door at the right; an outlet under the window, left of where the nightstand stands. Both show the trim level.
+  const dh = fy * 0.78, dw = Math.min(w * 0.12, dh * 0.42), cw = paint >= 4 ? 3.5 : 2, dx = w * 0.97 - cw - dw;
+  s += innerDoor(dx, fy - dh, dw, dh, paint, cw);
+  s += outletPlate(w * 0.4 - 18, fy - 9, paint);
+  // The bed, between the nightstand and the door (shorter in a narrow room, so it clears the casing).
+  const bx = w * 0.4, bw = Math.min(w * 0.4, dx - cw - 2 - bx);
+  if (furnish === 'old') s += R(bx, fy - 14, bw, 10, '#d9d2c0', ST(0.7)) + R(bx, fy - 4, 3, 4, '#555') + R(bx + bw - 3, fy - 4, 3, 4, '#555') + PATH(`M${f(bx)} ${f(fy - 14)} q${f(bw / 2)} 6 ${f(bw)} 0`, '#c4b8a0');
   if (furnish === 'staged') {
-    s += R(w * 0.44, fy - 30, 4, 30, '#8a6d4f') + R(w * 0.44, fy - 30, w * 0.04, 22, '#8a6d4f', ST(0.6));
-    s += R(w * 0.44, fy - 14, w * 0.48, 12, '#f4f1ea', ST(0.7)) + R(w * 0.7, fy - 14, w * 0.22, 12, '#c9a46a', ST(0.5)) + R(w * 0.47, fy - 20, w * 0.1, 6, '#ffffff', ST(0.5) + ' rx="2"');
-    s += R(w * 0.32, fy - 12, 10, 12, '#b48d63', ST(0.5)) + PATH(`M${w * 0.32 - 1} ${fy - 20} l12 0 l-3 -7 l-6 0z`, '#efe3c6', ST(0.5));
+    s += R(bx, fy - 30, 4, 30, '#8a6d4f') + R(bx, fy - 30, w * 0.04, 22, '#8a6d4f', ST(0.6));
+    s += R(bx, fy - 14, bw, 12, '#f4f1ea', ST(0.7)) + R(bx + bw * 0.55, fy - 14, bw * 0.45, 12, '#c9a46a', ST(0.5)) + R(bx + w * 0.03, fy - 20, Math.min(w * 0.1, bw * 0.3), 6, '#ffffff', ST(0.5) + ' rx="2"');
+    s += R(bx - 12, fy - 12, 10, 12, '#b48d63', ST(0.5)) + PATH(`M${f(bx - 13)} ${f(fy - 20)} l12 0 l-3 -7 l-6 0z`, '#efe3c6', ST(0.5));
   }
   return s;
 }
@@ -468,29 +502,56 @@ function basement(w, hgt, lv, r, mark = false) {
   }
   if (found === 0) s += part('foundation', E(w * 0.8, fy + 4, w * 0.15, 3, '#6d9fc4', 'opacity=".8"') + PATH(`M${f(w * 0.85)} 0 q-12 ${f(hgt * 0.45)} 0 ${f(fy)}`, 'none', 'stroke="#3b342c" stroke-width="1.2" stroke-dasharray="4 2"'));
   if (found >= 4) s += part('foundation', R(w * 0.92, fy - 6, 14, 8, '#7a838a', ST(0.6)) + R(w * 0.92 + 4, fy - 20, 3, 14, '#e8e8e4', ST(0.4)));
-  if (found === 3) s += part('foundation', [0, 1, 2].map(i => L(w * (0.66 + i * 0.11), 10, w * (0.68 + i * 0.11), 30, '#d9d5cb', 2)).join(''));
+  // Sealed: the cracks caulked in grey at 3. Braced: steel braces against the wall from 4 (one behind the stairs).
+  if (found === 3) s += part('foundation', [[w * 0.68, 4, 'l6 9 l-4 6 l8 10 l-3 8 l7 12'], [w * 0.94, 10, 'l3 8 l-2 6 l3 7']].map(([x, y, d]) => PATH(`M${f(x)} ${y} ${d}`, 'none', 'stroke="#8f8a80" stroke-width="2.4" stroke-linejoin="round"') + PATH(`M${f(x)} ${y} ${d}`, 'none', 'stroke="#c9c4b8" stroke-width=".8"')).join(''));
+  if (found >= 4) s += part('foundation', [w * 0.655, w * 0.78].map(x => R(x - 1.8, 6, 3.6, fy - 6, '#5f676e', ST(0.4)) + L(x, 7, x, fy - 1, '#7d868d', 0.8) + R(x - 3.5, 6, 7, 2, '#4f565c') + R(x - 3.5, fy - 2, 7, 2, '#4f565c')).join(''));
   // Joists along the top and the supply pipes under them
   s += R(0, 0, w, 6, '#9b7b55');
   for (let x = 4; x < w; x += 14) s += R(x, 0, 5, 9, '#8a6b48');
   const pipeA = pl >= 4 ? '#d24a3f' : pl === 3 ? '#c27c4a' : '#8d8478', pipeB = pl >= 4 ? '#3f7fd2' : pipeA;
   s += L(0, 13, w * 0.55, 13, pipeA, 2.4) + L(0, 17, w * 0.55, 17, pipeB, 2.4);
   if (pl <= 1) s += part('plumbing', [0, 1, 2, 3, 4].map(i => C(w * (0.26 + i * 0.04), 15, 1.6, '#a0522d')).join(''));
-  // Furnace
-  const hx = w * 0.06, hw = w * 0.15;
+  // Heating and cooling: the furnace (an octopus at 1; an air handler at 5), the AC coil on top and its copper line set
+  // out through the joists where there's central air, and the thermostat on the wall beside it.
+  const hx = w * 0.06, hw = w * 0.15, top = fy - hgt * 0.5, ch = hgt * 0.1;
   let hvac = '';
+  const lineSet = (y, fresh) => L(hx, y, hx - 3, y, fresh ? '#222' : '#4a4743', 2.2) + L(hx - 3, y, hx - 3, 6, fresh ? '#222' : '#4a4743', 2.2)
+    + L(hx, y + 3, hx - 6, y + 3, fresh ? '#c9824a' : '#8a6a4a', 1.2) + L(hx - 6, y + 3, hx - 6, 6, fresh ? '#c9824a' : '#8a6a4a', 1.2);
   if (hv === 1) {
     hvac += E(hx + hw / 2, fy - hgt * 0.25, hw * 0.6, hgt * 0.26, '#8e8a80', ST(1));
     for (const a of [-1, -0.4, 0.4, 1]) hvac += L(hx + hw / 2, fy - hgt * 0.45, hx + hw / 2 + a * hw * 0.62, 8, '#9c978c', 6, 'stroke-linecap="round"');
+  } else if (hv === 5) {
+    // A heat pump's air handler: a taller, narrower cabinet, no flue, the line set to the outside unit.
+    const at = fy - hgt * 0.62;
+    hvac += R(hx + hw * 0.08, at, hw * 0.84, hgt * 0.62, '#e9eaec', ST(1)) + R(hx + hw * 0.08, at, hw * 0.84, hgt * 0.16, '#dfe2e5', ST(0.6));
+    for (let k = 0; k < 4; k++) hvac += L(hx + hw * 0.22, fy - hgt * (0.12 + k * 0.05), hx + hw * 0.78, fy - hgt * (0.12 + k * 0.05), '#b9bec3', 0.8);
+    hvac += R(hx + hw * 0.25, 6, hw * 0.5, at - 6, '#b9b6ae', ST(0.7)) + lineSet(at + hgt * 0.06, true);
   } else {
-    const col = ['#8a6a4a', '#8e8a80', '#d9cfb8', '#d9cfb8', '#f2f1ee', '#e9eaec'][hv];
-    hvac += R(hx, fy - hgt * 0.5, hw, hgt * 0.5, col, ST(1)) + R(hx + hw * 0.15, fy - hgt * 0.42, hw * 0.7, hgt * 0.12, shade(col, -0.15), ST(0.5));
-    hvac += R(hx + hw * 0.25, 6, hw * 0.5, fy - hgt * 0.5 - 6, '#b9b6ae', ST(0.7));
-    if (hv >= 4) hvac += L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#ffffff', 3) + L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#c9c6be', 0.5);
+    const col = ['#8a6a4a', '#8e8a80', '#d9cfb8', '#d9cfb8', '#f2f1ee'][hv];
+    const coil = hv >= 2;
+    hvac += R(hx, top, hw, hgt * 0.5, col, ST(1)) + R(hx + hw * 0.15, fy - hgt * 0.42, hw * 0.7, hgt * 0.12, shade(col, -0.15), ST(0.5));
+    hvac += R(hx + hw * 0.25, 6, hw * 0.5, top - (coil ? ch : 0) - 6, '#b9b6ae', ST(0.7));
+    if (coil) {
+      // The AC's A-coil box: rust-streaked on the old system, clean once serviced or new.
+      hvac += R(hx + hw * 0.04, top - ch, hw * 0.92, ch, ['', '', '#c4bca9', '#d6d0c2', '#eeede9'][hv], ST(0.8));
+      if (hv === 2) for (const k of [0.2, 0.45, 0.7]) hvac += L(hx + hw * k, top - ch + 1, hx + hw * k + 1, top - 1, '#9a5a32', 1, 'opacity=".6"');
+      hvac += lineSet(top - ch / 2 - 1.5, hv >= 4);
+      // The filter slot between them: grey at 2, a fresh white filter from 3.
+      hvac += R(hx - 1, top - 1.2, hw + 2, 2.4, hv >= 3 ? '#fbfaf4' : '#9b958a', ST(0.4));
+    }
+    if (hv === 4) hvac += L(hx + hw * 0.85, top, hx + hw * 0.85, 4, '#ffffff', 3) + L(hx + hw * 0.85, top, hx + hw * 0.85, 4, '#c9c6be', 0.5);
     if (hv === 0) hvac += L(hx + 3, fy - hgt * 0.46, hx + hw - 3, fy - 4, '#c0392b', 2) + L(hx + hw - 3, fy - hgt * 0.46, hx + 3, fy - 4, '#c0392b', 2) + R(hx + hw * 0.3, fy - hgt * 0.3, hw * 0.4, 7, '#c0392b');
-    if (hv === 3) hvac += R(hx + hw * 0.6, fy - hgt * 0.28, 6, 8, '#2e8b57');
-    // The thermostat, on the wall between the furnace and the edge of its slice.
-    if (hv === 5) hvac += R(hx + hw + 2, hgt * 0.32, 7, 10, '#2b2b2b', 'rx="2"') + R(hx + hw + 3, hgt * 0.32 + 2, 5, 4, '#7fd1b9');
+    // The service tag from the last visit, big enough to read as one.
+    if (hv === 3) hvac += R(hx + hw * 0.55, top + hgt * 0.2, 9, 12, '#fdfbf4', 'stroke="#2e8b57" stroke-width="1.2" rx="1"') + C(hx + hw * 0.55 + 4.5, top + hgt * 0.2 + 2.2, 0.9, '#2e8b57') + L(hx + hw * 0.55 + 2, top + hgt * 0.2 + 5.5, hx + hw * 0.55 + 7, top + hgt * 0.2 + 5.5, '#2e8b57', 0.8) + L(hx + hw * 0.55 + 2, top + hgt * 0.2 + 8, hx + hw * 0.55 + 6, top + hgt * 0.2 + 8, '#2e8b57', 0.8);
   }
+  // The thermostat, on the wall between the furnace and the edge of its slice: a round dial at 2 and below, digital at
+  // 3, programmable at 4, smart at 5.
+  // Sized to the gap (7 units wide where there's room).
+  const tw = Math.min(7, w * 0.03 - 2.4), u = tw / 7, tx = hx + hw + 1.2, ty = hgt * 0.3;
+  if (hv <= 2) hvac += C(tx + 3.5 * u, ty + 4.5 * u, 3.5 * u, '#d9cfb8', ST(0.5)) + C(tx + 3.5 * u, ty + 4.5 * u, 2 * u, '#efe9dc') + L(tx + 3.5 * u, ty + 4.5 * u, tx + 4.8 * u, ty + 3 * u, '#a33a2c', 0.6);
+  else if (hv === 3) hvac += R(tx, ty, tw, 9 * u, '#f4f2ec', ST(0.5) + ' rx="1"') + R(tx + u, ty + 1.5 * u, 5 * u, 3 * u, '#9fc49a');
+  else if (hv === 4) hvac += R(tx, ty, tw, 9.5 * u, '#f4f2ec', ST(0.5) + ' rx="1"') + R(tx + u, ty + 1.2 * u, 5 * u, 3 * u, '#a9d0e6') + [1.8, 3.5, 5.2].map(k => C(tx + k * u, ty + 6.6 * u, 0.7 * u, '#6d675d')).join('');
+  else hvac += R(tx, ty, tw, 9 * u, '#2b2b2b', 'rx="3"') + C(tx + 3.5 * u, ty + 4.5 * u, 2.4 * u, '#7fd1b9');
   s += part('hvac', hvac);
   // Water heater; a burst pipe sprays over it
   const wx = w * 0.3, ww = w * 0.1;
@@ -499,21 +560,42 @@ function basement(w, hgt, lv, r, mark = false) {
   else {
     const col = ['#8f8269', '#9a8f7a', '#cfc7b6', '#cfc7b6', '#f2f1ee'][pl];
     plumb += R(wx, fy - hgt * 0.46, ww, hgt * 0.46, col, ST(0.9) + ' rx="3"') + L(wx + ww / 2, fy - hgt * 0.46, wx + ww / 2, 17, pipeA, 2);
-    if (pl <= 1) plumb += PATH(`M${f(wx + ww)} ${f(fy - hgt * 0.2)} q4 6 2 ${f(hgt * 0.2)}`, 'none', 'stroke="#6d9fc4" stroke-width="1.4"') + E(wx + ww + 4, fy + 3, 8, 2, '#6d9fc4');
+    if (pl <= 1) plumb += PATH(`M${f(wx + ww)} ${f(fy - hgt * 0.2)} q4 6 2 ${f(hgt * 0.2)}`, 'none', 'stroke="#6d9fc4" stroke-width="1.4"') + E(wx + ww + 3, fy + 3, 6, 2, '#6d9fc4');
     if (pl === 0) { const bx = f(w * 0.36); plumb += PATH(`M${bx} 15 l6 6 M${bx} 15 l8 1 M${bx} 15 l4 8`, 'none', 'stroke="#6d9fc4" stroke-width="1.6"') + E(w * 0.36, fy + 3, w * 0.06, 2.4, '#6d9fc4'); }
     if (pl === 3) plumb += C(wx + ww / 2 - 4, 22, 2.2, '#c0392b') + C(wx + ww / 2 + 4, 22, 2.2, '#2f5d86');
   }
   s += part('plumbing', plumb);
-  // Electrical panel; the EV charger hangs to its left
-  const ex = w * 0.5, ew = w * (el >= 4 ? 0.09 : 0.07);
+  // Electrical: the panel (fuses to 1, breakers from 2, a white directory card on it from 3, bigger from 4), low on the
+  // wall to its left an outlet (two-prong at 1) or from 3 a GFCI with its test buttons, and at 5 recessed cans in the
+  // joists and an EV charger, also left of the panel, above the GFCI.
+  const ex = w * 0.5, ew = w * (el >= 4 ? 0.09 : 0.07), py = hgt * 0.24, ph = hgt * (el >= 4 ? 0.3 : 0.22);
   const ecol = el <= 1 ? '#7b7569' : '#9aa0a4';
-  let elec = R(ex, hgt * 0.24, ew, hgt * (el >= 4 ? 0.3 : 0.22), ecol, ST(0.9));
+  let elec = R(ex, py, ew, ph, ecol, ST(0.9));
+  const rows = Math.min(el >= 4 ? 6 : 4, Math.floor((ph - 3) / 4)), bw = el >= 3 ? ew * 0.55 - 2 : ew - 6;
   if (el <= 1) for (let i = 0; i < 4; i++) elec += C(ex + ew * (i % 2 ? 0.68 : 0.32), hgt * 0.29 + Math.floor(i / 2) * 8, 2.4, '#c9a227', ST(0.4));
-  else for (let i = 0; i < (el >= 4 ? 6 : 4); i++) elec += R(ex + 3, hgt * 0.27 + i * 4, ew - 6, 2, '#2b2b2b');
-  if (el === 3) elec += R(ex + ew + 2, hgt * 0.26, 6, 8, '#fffbe6', ST(0.3));
+  else for (let i = 0; i < rows; i++) elec += R(ex + (el >= 3 ? 2 : 3), py + 2 + i * 4, bw, 2, '#2b2b2b');
+  if (el >= 3) {
+    const cx0 = ex + ew * 0.6;
+    elec += R(cx0, py + 1.5, ew * 0.4 - 1.5, ph - 3, '#fbfaf5', ST(0.3));
+    for (let k = 0; k < Math.floor((ph - 6) / 3); k++) elec += L(cx0 + 1, py + 4 + k * 3, ex + ew - 2.5, py + 4 + k * 3, '#a7a399', 0.4);
+  }
   if (el === 0) elec += E(ex + ew / 2, hgt * 0.2, 9, 5, '#2b2520', 'opacity=".55"') + PATH(`M${f(ex + 4)} ${f(hgt * 0.46)} q4 12 -4 20 M${f(ex + ew - 4)} ${f(hgt * 0.46)} q6 8 2 16`, 'none', 'stroke="#2b2b2b" stroke-width="1"');
-  if (el >= 4) elec += L(ex + ew / 2, hgt * 0.24, ex + ew / 2, 6, '#9aa0a4', 3);
-  if (el === 5) elec += R(ex - 4 - w * 0.04, hgt * 0.34, w * 0.04, hgt * 0.16, '#2b2b2b', 'rx="3"') + C(ex - 4 - w * 0.02, hgt * 0.4, 2.5, '#7fd1b9');
+  if (el >= 4) elec += L(ex + ew / 2, py, ex + ew / 2, 6, '#9aa0a4', 3);
+  const oy = hgt * 0.62;
+  if (el === 1 || el === 2) {
+    const ox = ex - 6;
+    elec += R(ox - 2, oy - 3, 4, 6, '#e6dcc4', ST(0.4) + ' rx=".6"');
+    for (const dy of [-1.6, 1]) elec += R(ox - 1.1, oy + dy, 0.6, 1.3, '#4a443b') + R(ox + 0.5, oy + dy, 0.6, 1.3, '#4a443b') + (el === 2 ? C(ox, oy + dy + 1.9, 0.35, '#4a443b') : '');
+  }
+  if (el >= 3) {
+    const gx = ex - 9;
+    elec += R(gx, oy - 4.5, 6, 9, '#fbfaf5', ST(0.4) + ' rx=".6"') + R(gx + 1.5, oy - 0.9, 3, 0.9, '#c0392b') + R(gx + 1.5, oy + 0.4, 3, 0.9, '#2b2b2b');
+    for (const dy of [-3.3, 2.2]) elec += R(gx + 1.8, oy + dy, 0.6, 1.2, '#4a443b') + R(gx + 3.6, oy + dy, 0.6, 1.2, '#4a443b');
+  }
+  if (el === 5) {
+    elec += R(ex - 4 - w * 0.04, hgt * 0.34, w * 0.04, hgt * 0.16, '#2b2b2b', 'rx="3"') + C(ex - 4 - w * 0.02, hgt * 0.4, 2.5, '#7fd1b9');
+    for (const cx of [w * 0.47, w * 0.595]) elec += P([[cx - 2.5, 8.5], [cx + 2.5, 8.5], [cx + 5, 26], [cx - 5, 26]], '#fff4c2', 'opacity=".35"') + R(cx - 3, 6, 6, 2.5, '#efeee9', ST(0.3));
+  }
   s += part('electric', elec);
   // Stairs
   const sx = w * 0.7;
@@ -629,7 +711,9 @@ export function cutaway(h, lv, opts = {}) {
 }
 
 // One area, up close. Systems show the whole basement with that piece in a spotlight.
-const SPOT = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [190, 32, 96, 100] };
+// The spotlight on a system's sheet is its tap slice (and 2 units either side, so its border clears what's drawn at the
+// slice's edge), so everything drawn for it is lit.
+const SPOT = Object.fromEntries(['hvac', 'plumbing', 'electric'].map(a => [a, [BASEMENT_SLICES[a][0] * 400 - 2, 4, (BASEMENT_SLICES[a][1] - BASEMENT_SLICES[a][0]) * 400 + 4, 178]]));
 // Where the before/after slider starts on an area's sheet, in percent of the width: through the middle of the
 // equipment as basement() draws it (the furnace at 6-21%, the water heater at 30-40%, the panel at 50-59%), so the
 // old one shows on the left and the new one on the right. Rooms, the roof and the yard split down the middle.
@@ -656,7 +740,10 @@ export function detail(h, lv, area, opts = {}) {
     return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${w / 2} ${hgt / 2}">${room}</svg>${flags(opts.issues, at)}</svg>`;
   }
   const w = 400, hgt = 200;
-  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || AREAS[area]?.name || area}">${basement(w, hgt, lv, r)}`;
+  // Like a room, the basement is drawn smaller and scaled up (by 1.5), so its fittings (a thermostat, an outlet, a
+  // service tag) are big enough to tell one level from the next. Everything else sits at the same fractions.
+  const k = 1.5;
+  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || AREAS[area]?.name || area}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${f(w / k)} ${f(hgt / k)}">${basement(w / k, hgt / k, lv, r)}</svg>`;
   // A system's problem goes on its spotlight, at its top left and down from there, never as high as the slider's tags
   // where they reach. That keeps it on the 'Now' side of the slider, which starts through the middle of the equipment
   // (SPLIT). The foundation's, with the slider down the middle, at the left below the tags.
@@ -665,7 +752,7 @@ export function detail(h, lv, area, opts = {}) {
     const [x, y, sw, sh] = SPOT[area], m = id('spot');
     s += `<mask id="${m}"><rect width="${w}" height="${hgt}" fill="#fff"/><rect x="${x}" y="${y}" width="${sw}" height="${sh}" rx="8" fill="#000"/></mask>`;
     s += R(0, 0, w, hgt, '#1d1a16', `opacity=".5" mask="url(#${m})"`) + R(x, y, sw, sh, 'none', 'rx="8" stroke="#f2c230" stroke-width="2.5"');
-    at = i => { const [fx, fy] = clearOfTags(x + 12, y + 12, w); return [fx, fy + i * 18]; };
+    at = i => { const [fx, fy] = clearOfTags(Math.max(x, 2) + 14, y + 12, w); return [fx, fy + i * 18]; };
   }
   return seal(s + flags(opts.issues, at) + '</svg>');
 }

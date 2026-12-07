@@ -788,7 +788,8 @@ test('everything drawn in the basement sits in the slice you tap for it', async 
   const A = await import('../js/art.js');
   const S5 = A.BASEMENT_SLICES;
   assert.deepEqual(Object.keys(S5), ['hvac', 'plumbing', 'electric', 'foundation']);
-  for (const [w, hgt] of [[352, 72], [356, 72], [400, 200]]) {
+  // The cutaway's two basements, and a system's sheet (400 by 200, drawn at two thirds and scaled up).
+  for (const [w, hgt] of [[352, 72], [356, 72], [400 / 1.5, 200 / 1.5]]) {
     for (let n = 0; n <= 5; n++) {
       for (const mix of [n, 5 - n]) {
         const lv = Object.fromEntries(AREA_IDS.map(a => [a, a === 'foundation' || a === 'electric' ? mix : n]));
@@ -2031,11 +2032,16 @@ test('issue flags sit on the problem, with their names', async () => {
   }
   const h = { id: 3, style: 'ranch', stories: 1, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
   assert.deepEqual(flagsIn(A.exterior(h, lv, { issues: ['A note from an older screen'] })).map(x => x.name), ['A note from an older screen']);
-  // Up close, a system's flag is on its spotlight, on the 'Now' side of where the slider starts, and none sits in a top
-  // corner where the slider's tags are.
-  const spot = { hvac: [14, 4, 92, 178], plumbing: [110, 4, 84, 178], electric: [190, 32, 96, 100] };
+  // Up close, a system's flag is on its spotlight (its tap slice, read from the drawing's mask), on the 'Now' side of
+  // where the slider starts, and none sits in a top corner where the slider's tags are.
   for (const a of ['hvac', 'plumbing', 'electric', 'foundation', 'baths', 'floors']) {
     const d = A.detail(h, lv, a, { issues: [{ area: a, name: 'One' }, { area: a, name: 'Two' }] }), w = +d.match(/viewBox="0 0 (\d+)/)[1];
+    const sp = d.match(/<rect x="(-?[\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="8" fill="#000"\/>/);
+    const spot = { [a]: sp && sp.slice(1).map(Number) };
+    if (['hvac', 'plumbing', 'electric'].includes(a)) {
+      const [lo, hi] = A.BASEMENT_SLICES[a];
+      assert.ok(sp && spot[a][0] <= lo * w + 2 && spot[a][0] + spot[a][2] >= hi * w - 2, `${a}: the spotlight isn't its tap slice`);
+    }
     const fl = flagsIn(d);
     assert.deepEqual(fl.map(x => x.name), ['One', 'Two'], a);
     for (const { at: [x, y] } of fl) {
