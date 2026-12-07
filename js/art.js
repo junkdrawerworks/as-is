@@ -1,6 +1,6 @@
 // The pictures: every house is drawn from its numbers, so each area looks the way its level says, before and after.
 // exterior(): the front of the house. cutaway(): the front wall off, roof to basement. detail(): one area up close.
-import { ISSUES } from './data.js';
+import { AREAS, ISSUES } from './data.js';
 
 const INK = '#3d352d';
 // Ids for gradients, clips, hatching and masks. Each drawing is made with placeholders and seal() names them after
@@ -178,7 +178,7 @@ export function exterior(h, lv, opts = {}) {
   const lay = layout(h), r = rnd(h.id * 97 + 13), c = h.colors;
   const curb = lv.curb, roof = lv.roof;
   const [bx, by, bw, bh] = lay.body;
-  let s = `<svg viewBox="${opts.viewBox || '0 0 400 250'}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || 'The front of the house'}"${opts.fill ? ' preserveAspectRatio="xMidYMax slice"' : ''}>`;
+  let s = `<svg viewBox="${opts.viewBox || '0 0 400 250'}" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${opts.label || 'The front of the house'}"${opts.fill ? ' preserveAspectRatio="xMidYMax slice"' : ''}>`;
   const sky = id('sky');
   s += `<defs><linearGradient id="${sky}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcd8e6"/><stop offset="1" stop-color="#eef0e4"/></linearGradient></defs>`;
   s += R(0, 0, 400, 250, `url(#${sky})`);
@@ -440,68 +440,81 @@ function bedroom(w, hgt, floors, paint, r, furnish) {
 }
 
 const BLOCK = ['#a9a397', '#b1ab9f', '#b8b2a6', '#c4bfb4', '#bfc3c4', '#c9ccce'];
-function basement(w, hgt, lv, r, issues = []) {
+// Where each system sits across the basement, as fractions of its width. The cutaway's tap areas are these slices, and
+// everything basement() draws for a system stays inside its own, so a tap lands on what's drawn under the finger.
+export const BASEMENT_SLICES = { hvac: [0, 0.24], plumbing: [0.24, 0.44], electric: [0.44, 0.62], foundation: [0.62, 1] };
+// mark: wrap each system's pieces in <g data-in="area"> (for the test that keeps them in their slices).
+function basement(w, hgt, lv, r, mark = false) {
   const found = lv.foundation, hv = lv.hvac, el = lv.electric, pl = lv.plumbing;
+  const part = (area, svg) => (mark && svg ? `<g data-in="${area}">${svg}</g>` : svg);
   let s = R(0, 0, w, hgt, BLOCK[found]);
   for (let y = 0; y < hgt; y += 9) for (let x = (y / 9) % 2 ? 0 : 9; x < w; x += 18) s += R(x, y, 18, 9, 'none', `stroke="${shade(BLOCK[found], -0.12)}" stroke-width=".5"`);
   const fy = hgt * 0.86;
   s += R(0, fy, w, hgt - fy, found >= 5 ? '#8e9aa3' : '#a39e94');
   if (found >= 5) s += R(0, fy, w, 2, '#b6c1c8') + E(w * 0.3, fy + 4, w * 0.15, 1.2, '#c9d3d9', 'opacity=".7"');
+  // Damp and efflorescence show on every wall; the crack, the standing water and the bowing wall are the foundation's.
   if (found <= 2) for (let i = 0; i < 4; i++) s += E(r() * w, hgt * (0.2 + r() * 0.5), 8, 14, '#8c8574', 'opacity=".25"');
   if (found <= 1) {
-    s += PATH(`M${w * 0.62} 4 l6 9 l-4 6 l8 10 l-3 8 l7 12`, 'none', 'stroke="#3b342c" stroke-width="1.6"');
+    s += part('foundation', PATH(`M${f(w * 0.68)} 4 l6 9 l-4 6 l8 10 l-3 8 l7 12`, 'none', 'stroke="#3b342c" stroke-width="1.6"'));
     for (let i = 0; i < 5; i++) s += L(w * 0.05 + r() * w * 0.9, hgt * 0.5, w * 0.05 + r() * w * 0.9, hgt * 0.75, '#efede4', 2, 'opacity=".55"');
   }
-  if (found === 0) s += E(w * 0.55, fy + 4, w * 0.2, 3, '#6d9fc4', 'opacity=".8"') + PATH(`M${w * 0.85} 0 q-12 ${hgt * 0.45} 0 ${fy}`, 'none', 'stroke="#3b342c" stroke-width="1.2" stroke-dasharray="4 2"');
-  if (found >= 4) s += R(w * 0.92, fy - 6, 14, 8, '#7a838a', ST(0.6)) + R(w * 0.92 + 4, fy - 20, 3, 14, '#e8e8e4', ST(0.4));
-  if (found === 3) for (let i = 0; i < 3; i++) s += L(w * (0.2 + i * 0.25), 10, w * (0.22 + i * 0.25), 30, '#d9d5cb', 2);
+  if (found === 0) s += part('foundation', E(w * 0.8, fy + 4, w * 0.15, 3, '#6d9fc4', 'opacity=".8"') + PATH(`M${f(w * 0.85)} 0 q-12 ${f(hgt * 0.45)} 0 ${f(fy)}`, 'none', 'stroke="#3b342c" stroke-width="1.2" stroke-dasharray="4 2"'));
+  if (found >= 4) s += part('foundation', R(w * 0.92, fy - 6, 14, 8, '#7a838a', ST(0.6)) + R(w * 0.92 + 4, fy - 20, 3, 14, '#e8e8e4', ST(0.4)));
+  if (found === 3) s += part('foundation', [0, 1, 2].map(i => L(w * (0.66 + i * 0.11), 10, w * (0.68 + i * 0.11), 30, '#d9d5cb', 2)).join(''));
   // Joists along the top and the supply pipes under them
   s += R(0, 0, w, 6, '#9b7b55');
   for (let x = 4; x < w; x += 14) s += R(x, 0, 5, 9, '#8a6b48');
   const pipeA = pl >= 4 ? '#d24a3f' : pl === 3 ? '#c27c4a' : '#8d8478', pipeB = pl >= 4 ? '#3f7fd2' : pipeA;
   s += L(0, 13, w * 0.55, 13, pipeA, 2.4) + L(0, 17, w * 0.55, 17, pipeB, 2.4);
-  if (pl <= 1) for (let i = 0; i < 5; i++) s += C(w * (0.05 + i * 0.1), 15, 1.6, '#a0522d');
+  if (pl <= 1) s += part('plumbing', [0, 1, 2, 3, 4].map(i => C(w * (0.26 + i * 0.04), 15, 1.6, '#a0522d')).join(''));
   // Furnace
   const hx = w * 0.06, hw = w * 0.15;
+  let hvac = '';
   if (hv === 1) {
-    s += E(hx + hw / 2, fy - hgt * 0.25, hw * 0.6, hgt * 0.26, '#8e8a80', ST(1));
-    for (const a of [-1, -0.4, 0.4, 1]) s += L(hx + hw / 2, fy - hgt * 0.45, hx + hw / 2 + a * hw * 0.9, 8, '#9c978c', 6, 'stroke-linecap="round"');
+    hvac += E(hx + hw / 2, fy - hgt * 0.25, hw * 0.6, hgt * 0.26, '#8e8a80', ST(1));
+    for (const a of [-1, -0.4, 0.4, 1]) hvac += L(hx + hw / 2, fy - hgt * 0.45, hx + hw / 2 + a * hw * 0.62, 8, '#9c978c', 6, 'stroke-linecap="round"');
   } else {
     const col = ['#8a6a4a', '#8e8a80', '#d9cfb8', '#d9cfb8', '#f2f1ee', '#e9eaec'][hv];
-    s += R(hx, fy - hgt * 0.5, hw, hgt * 0.5, col, ST(1)) + R(hx + hw * 0.15, fy - hgt * 0.42, hw * 0.7, hgt * 0.12, shade(col, -0.15), ST(0.5));
-    s += R(hx + hw * 0.25, 6, hw * 0.5, fy - hgt * 0.5 - 6, '#b9b6ae', ST(0.7));
-    if (hv >= 4) s += L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#ffffff', 3) + L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#c9c6be', 0.5);
-    if (hv === 0) s += L(hx + 3, fy - hgt * 0.46, hx + hw - 3, fy - 4, '#c0392b', 2) + L(hx + hw - 3, fy - hgt * 0.46, hx + 3, fy - 4, '#c0392b', 2) + R(hx + hw * 0.3, fy - hgt * 0.3, hw * 0.4, 7, '#c0392b');
-    if (hv === 3) s += R(hx + hw * 0.6, fy - hgt * 0.28, 6, 8, '#2e8b57');
-    if (hv === 5) s += R(hx + hw + 6, hgt * 0.32, 9, 12, '#2b2b2b', 'rx="2"') + R(hx + hw + 7.5, hgt * 0.34, 6, 5, '#7fd1b9');
+    hvac += R(hx, fy - hgt * 0.5, hw, hgt * 0.5, col, ST(1)) + R(hx + hw * 0.15, fy - hgt * 0.42, hw * 0.7, hgt * 0.12, shade(col, -0.15), ST(0.5));
+    hvac += R(hx + hw * 0.25, 6, hw * 0.5, fy - hgt * 0.5 - 6, '#b9b6ae', ST(0.7));
+    if (hv >= 4) hvac += L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#ffffff', 3) + L(hx + hw * 0.85, fy - hgt * 0.5, hx + hw * 0.85, 4, '#c9c6be', 0.5);
+    if (hv === 0) hvac += L(hx + 3, fy - hgt * 0.46, hx + hw - 3, fy - 4, '#c0392b', 2) + L(hx + hw - 3, fy - hgt * 0.46, hx + 3, fy - 4, '#c0392b', 2) + R(hx + hw * 0.3, fy - hgt * 0.3, hw * 0.4, 7, '#c0392b');
+    if (hv === 3) hvac += R(hx + hw * 0.6, fy - hgt * 0.28, 6, 8, '#2e8b57');
+    // The thermostat, on the wall between the furnace and the edge of its slice.
+    if (hv === 5) hvac += R(hx + hw + 2, hgt * 0.32, 7, 10, '#2b2b2b', 'rx="2"') + R(hx + hw + 3, hgt * 0.32 + 2, 5, 4, '#7fd1b9');
   }
-  // Water heater
+  s += part('hvac', hvac);
+  // Water heater; a burst pipe sprays over it
   const wx = w * 0.3, ww = w * 0.1;
-  if (pl === 5) s += R(wx, hgt * 0.25, ww * 1.1, hgt * 0.24, '#f2f1ee', ST(0.9)) + R(wx + 2, hgt * 0.29, ww * 0.4, 4, '#7fd1b9') + R(wx + ww * 1.3, hgt * 0.3, ww * 0.35, hgt * 0.2, '#cfd6da', ST(0.6));
+  let plumb = '';
+  if (pl === 5) plumb += R(wx, hgt * 0.25, ww * 1.1, hgt * 0.24, '#f2f1ee', ST(0.9)) + R(wx + 2, hgt * 0.29, ww * 0.4, 4, '#7fd1b9') + R(wx + ww * 1.15, hgt * 0.3, w * 0.02, hgt * 0.2, '#cfd6da', ST(0.6));
   else {
     const col = ['#8f8269', '#9a8f7a', '#cfc7b6', '#cfc7b6', '#f2f1ee'][pl];
-    s += R(wx, fy - hgt * 0.46, ww, hgt * 0.46, col, ST(0.9) + ' rx="3"') + L(wx + ww / 2, fy - hgt * 0.46, wx + ww / 2, 17, pipeA, 2);
-    if (pl <= 1) s += PATH(`M${wx + ww} ${fy - hgt * 0.2} q4 6 2 ${hgt * 0.2}`, 'none', 'stroke="#6d9fc4" stroke-width="1.4"') + E(wx + ww + 4, fy + 3, 8, 2, '#6d9fc4');
-    if (pl === 0) s += PATH(`M${w * 0.45} 15 l6 6 M${w * 0.45} 15 l8 1 M${w * 0.45} 15 l4 8`, 'none', 'stroke="#6d9fc4" stroke-width="1.6"') + E(w * 0.47, fy + 3, w * 0.08, 2.4, '#6d9fc4');
-    if (pl === 3) s += C(wx + ww / 2 - 4, 22, 2.2, '#c0392b') + C(wx + ww / 2 + 4, 22, 2.2, '#2f5d86');
+    plumb += R(wx, fy - hgt * 0.46, ww, hgt * 0.46, col, ST(0.9) + ' rx="3"') + L(wx + ww / 2, fy - hgt * 0.46, wx + ww / 2, 17, pipeA, 2);
+    if (pl <= 1) plumb += PATH(`M${f(wx + ww)} ${f(fy - hgt * 0.2)} q4 6 2 ${f(hgt * 0.2)}`, 'none', 'stroke="#6d9fc4" stroke-width="1.4"') + E(wx + ww + 4, fy + 3, 8, 2, '#6d9fc4');
+    if (pl === 0) { const bx = f(w * 0.36); plumb += PATH(`M${bx} 15 l6 6 M${bx} 15 l8 1 M${bx} 15 l4 8`, 'none', 'stroke="#6d9fc4" stroke-width="1.6"') + E(w * 0.36, fy + 3, w * 0.06, 2.4, '#6d9fc4'); }
+    if (pl === 3) plumb += C(wx + ww / 2 - 4, 22, 2.2, '#c0392b') + C(wx + ww / 2 + 4, 22, 2.2, '#2f5d86');
   }
-  // Electrical panel
+  s += part('plumbing', plumb);
+  // Electrical panel; the EV charger hangs to its left
   const ex = w * 0.5, ew = w * (el >= 4 ? 0.09 : 0.07);
   const ecol = el <= 1 ? '#7b7569' : '#9aa0a4';
-  s += R(ex, hgt * 0.24, ew, hgt * (el >= 4 ? 0.3 : 0.22), ecol, ST(0.9));
-  if (el <= 1) for (let i = 0; i < 4; i++) s += C(ex + ew * (i % 2 ? 0.68 : 0.32), hgt * 0.29 + Math.floor(i / 2) * 8, 2.4, '#c9a227', ST(0.4));
-  else for (let i = 0; i < (el >= 4 ? 6 : 4); i++) s += R(ex + 3, hgt * 0.27 + i * 4, ew - 6, 2, '#2b2b2b');
-  if (el === 3) s += R(ex + ew + 2, hgt * 0.26, 6, 8, '#fffbe6', ST(0.3));
-  if (el === 0) s += E(ex + ew / 2, hgt * 0.2, 9, 5, '#2b2520', 'opacity=".55"') + PATH(`M${ex + 4} ${hgt * 0.46} q4 12 -4 20 M${ex + ew - 4} ${hgt * 0.46} q6 8 2 16`, 'none', 'stroke="#2b2b2b" stroke-width="1"');
-  if (el >= 4) s += L(ex + ew / 2, hgt * 0.24, ex + ew / 2, 6, '#9aa0a4', 3);
-  if (el === 5) s += R(ex + ew + 8, hgt * 0.34, w * 0.05, hgt * 0.16, '#2b2b2b', 'rx="3"') + C(ex + ew + 8 + w * 0.025, hgt * 0.4, 2.5, '#7fd1b9');
+  let elec = R(ex, hgt * 0.24, ew, hgt * (el >= 4 ? 0.3 : 0.22), ecol, ST(0.9));
+  if (el <= 1) for (let i = 0; i < 4; i++) elec += C(ex + ew * (i % 2 ? 0.68 : 0.32), hgt * 0.29 + Math.floor(i / 2) * 8, 2.4, '#c9a227', ST(0.4));
+  else for (let i = 0; i < (el >= 4 ? 6 : 4); i++) elec += R(ex + 3, hgt * 0.27 + i * 4, ew - 6, 2, '#2b2b2b');
+  if (el === 3) elec += R(ex + ew + 2, hgt * 0.26, 6, 8, '#fffbe6', ST(0.3));
+  if (el === 0) elec += E(ex + ew / 2, hgt * 0.2, 9, 5, '#2b2520', 'opacity=".55"') + PATH(`M${f(ex + 4)} ${f(hgt * 0.46)} q4 12 -4 20 M${f(ex + ew - 4)} ${f(hgt * 0.46)} q6 8 2 16`, 'none', 'stroke="#2b2b2b" stroke-width="1"');
+  if (el >= 4) elec += L(ex + ew / 2, hgt * 0.24, ex + ew / 2, 6, '#9aa0a4', 3);
+  if (el === 5) elec += R(ex - 4 - w * 0.04, hgt * 0.34, w * 0.04, hgt * 0.16, '#2b2b2b', 'rx="3"') + C(ex - 4 - w * 0.02, hgt * 0.4, 2.5, '#7fd1b9');
+  s += part('electric', elec);
   // Stairs
   const sx = w * 0.7;
   for (let i = 0; i < 6; i++) s += R(sx + i * w * 0.03, fy - (i + 1) * hgt * 0.12, w * 0.06, 3, '#9b7b55', ST(0.5));
   s += L(sx, fy, sx + w * 0.2, 6, '#7a5f40', 2);
-  void issues;
   return s;
 }
+// The basement on its own with each system's pieces marked, for the test.
+export const basementParts = (w, hgt, lv) => basement(w, hgt, lv, rnd(1), true);
 
 function atticDraw(pts, lv, roofColor) {
   // Roof cut in section: the shingles on top, rafters and insulation under them.
@@ -542,7 +555,8 @@ function roomArt(kind, w, hgt, lv, r, furnish) {
 // opts: furnish ('old' | 'empty' | 'staged'), tappable, progress ({ area: 0..1 }), issues ([{ area, name }]), selected.
 export function cutaway(h, lv, opts = {}) {
   const lay = rooms(h), r = rnd(h.id * 31 + 7);
-  let s = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || 'Inside the house, with the front wall taken off'}">`;
+  // Tappable, it's a group of buttons (one per area) rather than a picture, so a screen reader reaches them.
+  let s = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${opts.label || 'Inside the house, with the front wall taken off'}">`;
   s += R(0, 0, 400, 300, '#dfe9ec');
   s += R(0, lay.ground, 400, 92, '#8b6a4a');
   for (let i = 0; i < 70; i++) s += C(r() * 400, lay.ground + 4 + r() * 88, 0.6 + r() * 1.2, '#a5835f');
@@ -568,10 +582,7 @@ export function cutaway(h, lv, opts = {}) {
   // Work in progress, issues, and the places you can tap.
   const regions = [...lay.floors.map(([x, y, w, hgt, kind]) => ({ area: ROOM_AREA[kind], x, y, w, h: hgt, label: ROOM_LABEL[kind] })),
     { area: 'roof', x: 30, y: lay.roof[1][1], w: 340, h: lay.roof[0][1] - lay.roof[1][1], label: 'Roof' },
-    { area: 'hvac', x: bx, y: by, w: bw * 0.24, h: bh, label: 'Heating & cooling' },
-    { area: 'plumbing', x: bx + bw * 0.24, y: by, w: bw * 0.2, h: bh, label: 'Plumbing' },
-    { area: 'electric', x: bx + bw * 0.44, y: by, w: bw * 0.18, h: bh, label: 'Electrical' },
-    { area: 'foundation', x: bx + bw * 0.62, y: by, w: bw * 0.38, h: bh, label: 'Foundation' }];
+    ...Object.entries(BASEMENT_SLICES).map(([area, [lo, hi]]) => ({ area, x: bx + bw * lo, y: by, w: bw * (hi - lo), h: bh, label: AREAS[area].name }))];
   if (opts.progress) {
     for (const g of regions) {
       const p = opts.progress[g.area];

@@ -752,6 +752,70 @@ test('the same drawing is the same HTML, and each drawing\'s ids are its own', a
   assert.ok(a.every(x => !b.includes(x)), 'two different drawings share an id');
 });
 
+// The box around a run of SVG shapes, in the drawing's units: rects, circles, ellipses, lines (half their stroke
+// either side), polygons and paths made of M, L, Q and their relative forms.
+function svgBox(svg) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (x, y, pad = 0) => { b.x0 = Math.min(b.x0, x - pad); b.x1 = Math.max(b.x1, x + pad); b.y0 = Math.min(b.y0, y - pad); b.y1 = Math.max(b.y1, y + pad); };
+  for (const [, tag, attrs] of svg.matchAll(/<(rect|circle|ellipse|line|polygon|path)\b([^>]*)\/?>/g)) {
+    const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+    const n = k => +a[k];
+    if (tag === 'rect') { add(n('x'), n('y')); add(n('x') + n('width'), n('y') + n('height')); }
+    else if (tag === 'circle') { add(n('cx'), n('cy'), n('r')); }
+    else if (tag === 'ellipse') { add(n('cx') - n('rx'), n('cy') - n('ry')); add(n('cx') + n('rx'), n('cy') + n('ry')); }
+    else if (tag === 'line') { const p = (+a['stroke-width'] || 1) / 2; add(n('x1'), n('y1'), p); add(n('x2'), n('y2'), p); }
+    else if (tag === 'polygon') for (const pt of a.points.trim().split(/\s+/)) { const [x, y] = pt.split(',').map(Number); add(x, y); }
+    else {
+      const tok = a.d.match(/[MLQmlqZz]|-?[\d.]+/g);
+      let i = 0, cmd = 'M', x = 0, y = 0;
+      while (i < tok.length) {
+        if (/[A-Za-z]/.test(tok[i])) cmd = tok[i++];
+        if (/[Zz]/.test(cmd)) continue;
+        const k = /[Qq]/.test(cmd) ? 4 : 2, v = tok.slice(i, i + k).map(Number); i += k;
+        const rel = cmd === cmd.toLowerCase();
+        if (k === 4) { add(rel ? x + v[0] : v[0], rel ? y + v[1] : v[1]); x = rel ? x + v[2] : v[2]; y = rel ? y + v[3] : v[3]; }
+        else { x = rel ? x + v[0] : v[0]; y = rel ? y + v[1] : v[1]; }
+        add(x, y);
+      }
+    }
+  }
+  return b;
+}
+
+// The basement's tap areas are slices of its width, and what's drawn for each system stays inside its own slice at
+// every level, so tapping the burst pipe opens Plumbing, not Electrical. The cutaway's tap areas are those slices.
+test('everything drawn in the basement sits in the slice you tap for it', async () => {
+  const A = await import('../js/art.js');
+  const S5 = A.BASEMENT_SLICES;
+  assert.deepEqual(Object.keys(S5), ['hvac', 'plumbing', 'electric', 'foundation']);
+  for (const [w, hgt] of [[352, 72], [356, 72], [400, 200]]) {
+    for (let n = 0; n <= 5; n++) {
+      for (const mix of [n, 5 - n]) {
+        const lv = Object.fromEntries(AREA_IDS.map(a => [a, a === 'foundation' || a === 'electric' ? mix : n]));
+        const svg = A.basementParts(w, hgt, lv);
+        const seen = new Set();
+        for (const [, area, inner] of svg.matchAll(/<g data-in="(\w+)">(.*?)<\/g>/g)) {
+          seen.add(area);
+          const [lo, hi] = S5[area], b = svgBox(inner);
+          assert.ok(b.x0 >= lo * w - 0.5 && b.x1 <= hi * w + 0.5, `${area} at level ${lv[area]} (w ${w}): drawn from ${b.x0.toFixed(1)} to ${b.x1.toFixed(1)}, outside its slice ${(lo * w).toFixed(1)}-${(hi * w).toFixed(1)}`);
+        }
+        if (n === 0 || n === 5) for (const a of Object.keys(S5)) assert.ok(seen.has(a), `nothing drawn for ${a} at level ${n} (w ${w})`);
+      }
+    }
+  }
+  // The cutaway's tap areas are the same slices, and a tappable cutaway is a group of buttons, not a picture.
+  const G = S.newGame(31), h = G.listings[0].house;
+  const cut = A.cutaway(h, h.levels, { tappable: true });
+  assert.match(cut, /^<svg [^>]*role="group" aria-label="[^"]+"/);
+  assert.match(A.cutaway(h, h.levels, {}), /^<svg [^>]*role="img"/);
+  const base = h.stories >= 2 ? [24, 352] : [22, 356];
+  for (const [area, [lo, hi]] of Object.entries(S5)) {
+    const m = cut.match(new RegExp(`data-area="${area}"[^>]*>(?:<title>[^<]*</title>)<rect x="([\\d.]+)" y="[\\d.]+" width="([\\d.]+)"`));
+    assert.ok(m, `no tap area for ${area}`);
+    assert.ok(Math.abs(+m[1] - (base[0] + lo * base[1])) < 0.11 && Math.abs(+m[2] - (hi - lo) * base[1]) < 0.11, `${area}'s tap area is ${m[1]}+${m[2]}, not its slice`);
+  }
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
