@@ -816,6 +816,27 @@ test('everything drawn in the basement sits in the slice you tap for it', async 
   }
 });
 
+// An area's sheet draws its subject big enough to see: a room at the scale of the cutaway's rooms (its fixtures are
+// sized for them), the floor taking the lower third on the Floors sheet, the roof filling a 2.2:1 frame, and a
+// system named as the game names it.
+test('area sheets frame their subject: rooms to scale, a big floor, the roof filling its frame', async () => {
+  const A = await import('../js/art.js');
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 2]));
+  for (const [style, stories] of Object.entries({ ranch: 1, colonial: 2, bungalow: 1, cape: 1.5 })) {
+    const h = { id: 3, style, stories, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+    const [, y, w, hh] = A.roofBox(h).split(' ').map(Number);
+    assert.ok(Math.abs(w / hh - 2.2) < 0.01, `${style}: the roof's frame is ${w} by ${hh}`);
+    const roof = A.exterior(h, lv).match(/<clipPath id="[^"]+"><polygon points="([^"]+)"\/>/)[1].split(' ').map(p => +p.split(',')[1]);
+    const top = Math.min(...roof), eave = Math.max(...roof);
+    assert.ok(top > y && eave < y + hh, `${style}: the roof runs out of its frame`);
+    assert.ok((eave - top) / hh > 0.6, `${style}: the roof is only ${Math.round(100 * (eave - top) / hh)}% of its frame's height`);
+    for (const a of ['kitchen', 'baths', 'floors', 'paint']) assert.match(A.detail(h, lv, a), /^<svg viewBox="0 0 360 220"[^>]*><svg width="360" height="220" viewBox="0 0 180 110">/, `${a} isn't drawn at the cutaway's scale`);
+    const floor = A.detail(h, lv, 'floors').match(/<rect x="0" y="([\d.]+)" width="180" height="([\d.]+)" fill="#b8a58a"/);
+    assert.ok(floor && Math.abs(+floor[2] / 110 - 0.34) < 0.01, 'the Floors sheet\'s floor isn\'t the lower third');
+    for (const a of ['hvac', 'plumbing', 'electric', 'foundation']) assert.match(A.detail(h, lv, a), new RegExp(`^<svg [^>]*aria-label="${AREAS[a].name}"`));
+  }
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);

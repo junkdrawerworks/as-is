@@ -248,13 +248,13 @@ export function exterior(h, lv, opts = {}) {
   return seal(s);
 }
 
+// The roof's sheet frames the roof itself, 2.2 wide to 1 high: from just over the ridge to just under the gutter, and
+// as wide as that allows around the ridge. A low ranch roof fills it instead of sitting in a strip over the whole front.
 export function roofBox(h) {
   const pts = layout(h).roof;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(...xs) - 12, w = Math.max(...xs) - x0 + 12;
-  const hgt = w * 0.6, mid = (Math.min(...ys) + Math.max(...ys)) / 2 + 12;
-  const y0 = Math.max(0, Math.min(250 - hgt, mid - hgt / 2));
-  return `${x0} ${f(y0)} ${w} ${f(hgt)}`;
+  const y0 = Math.min(...ys) - 10, hgt = Math.max(...ys) + 14 - y0, w = hgt * 2.2;
+  return `${f((Math.min(...xs) + Math.max(...xs)) / 2 - w / 2)} ${f(y0)} ${f(w)} ${f(hgt)}`;
 }
 
 function flag(x, y, text) {
@@ -300,7 +300,14 @@ function floorDraw(w, y, fh, lv, r, kind = 'room') {
   if (lv === 2) for (let x = 0; x < w; x += 5) s += L(x, y, x + 2, y + fh, '#a8957a', 0.4);
   if (lv === 3) for (let x = 0; x < w; x += 18) s += L(x, y, x + 3, y + fh, '#b8956c', 0.7);
   if (lv === 4) for (let x = 0; x < w; x += 24) s += L(x, y, x + 4, y + fh, '#9a7048', 0.8);
-  if (lv === 5) for (let x = -10; x < w; x += 8) s += PATH(`M${x} ${y + fh} l4 ${-fh / 2} l-4 ${-fh / 2} M${x + 4} ${y + fh / 2} l4 ${fh / 2}`, 'none', 'stroke="#8a5c35" stroke-width=".7"');
+  // Herringbone, in courses about 12 units deep (one course on a cutaway's floor, three on the Floors sheet's).
+  if (lv === 5) {
+    const rows = Math.max(1, Math.round(fh / 12)), rh = fh / rows;
+    for (let k = 0; k < rows; k++) {
+      const yb = y + (k + 1) * rh;
+      for (let x = -10; x < w; x += 8) s += PATH(`M${x} ${f(yb)} l4 ${f(-rh / 2)} l-4 ${f(-rh / 2)} M${x + 4} ${f(yb - rh / 2)} l4 ${f(rh / 2)}`, 'none', 'stroke="#8a5c35" stroke-width=".7"');
+    }
+  }
   return s;
 }
 
@@ -412,8 +419,9 @@ function sofa(x, y, w, kind) {
   return R(x - 6, y + 1, w + 12, 3, '#d9c9a8', 'rx="1"') + R(x, y - 13, w, 11, '#8fa3a8', ST(0.8)) + R(x, y - 22, w, 10, '#9eb1b5', ST(0.8)) + R(x + 3, y - 2, 2, 3, '#2b2b2b') + R(x + w - 5, y - 2, 2, 3, '#2b2b2b') + R(x + w * 0.15, y - 20, 9, 7, '#e3b25a', 'rx="2"');
 }
 
-function living(w, hgt, floors, paint, r, furnish) {
-  const fh = hgt * 0.13, fy = hgt - fh;
+// floor: how much of the room's height the floor takes (more on the Floors sheet, where the floor is the subject).
+function living(w, hgt, floors, paint, r, furnish, floor = 0.13) {
+  const fh = hgt * floor, fy = hgt - fh;
   let s = wallDraw(w, hgt, paint, r, 'living') + floorDraw(w, fy, fh, floors, r) + baseboard(w, fy, paint);
   s += winDraw(w * 0.55, hgt * 0.2, w * 0.3, hgt * 0.32, paint);
   if (furnish === 'old') { s += sofa(w * 0.12, fy, w * 0.36, 'old'); s += R(w * 0.66, fy - 12, 14, 12, '#c2a77d', ST(0.6)) + R(w * 0.7, fy - 22, 12, 10, '#b89a6c', ST(0.6)); }
@@ -545,10 +553,10 @@ function rooms(h) {
 const ROOM_AREA = { living: 'floors', kitchen: 'kitchen', bath: 'baths', bedroom: 'paint' };
 export const ROOM_LABEL = { living: 'Living room', kitchen: 'Kitchen', bath: 'Bathroom', bedroom: 'Bedroom' };
 
-function roomArt(kind, w, hgt, lv, r, furnish) {
+function roomArt(kind, w, hgt, lv, r, furnish, floor) {
   if (kind === 'kitchen') return kitchen(w, hgt, lv.kitchen, lv.paint, r);
   if (kind === 'bath') return bath(w, hgt, lv.baths, lv.paint, r);
-  if (kind === 'living') return living(w, hgt, lv.floors, lv.paint, r, furnish);
+  if (kind === 'living') return living(w, hgt, lv.floors, lv.paint, r, furnish, floor);
   return bedroom(w, hgt, lv.floors, lv.paint, r, furnish);
 }
 
@@ -641,10 +649,14 @@ export function detail(h, lv, area, opts = {}) {
     const w = 360, hgt = 220;
     // A floor problem on the floor; others at the left, below where the slider's tags sit.
     const at = area === 'floors' ? i => [16 + i * 18, hgt - 16] : i => clearOfTags(16 + i * 18, 16, w);
-    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}">${roomArt(kind, w, hgt, lv, r, opts.furnish)}${flags(opts.issues, at)}</svg>`;
+    // The room is drawn at half size and scaled up: its fixtures (a toilet, a mirror, a lamp, the bulbs over a vanity)
+    // are sized for the cutaway's rooms, and at the sheet's full width they were doll-sized beside a full-size tub. On
+    // the Floors sheet the floor takes the lower third. The flags go over it in the sheet's own units.
+    const room = roomArt(kind, w / 2, hgt / 2, lv, r, opts.furnish, area === 'floors' ? 0.34 : undefined);
+    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${w / 2} ${hgt / 2}">${room}</svg>${flags(opts.issues, at)}</svg>`;
   }
   const w = 400, hgt = 200;
-  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || area}">${basement(w, hgt, lv, r)}`;
+  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || AREAS[area]?.name || area}">${basement(w, hgt, lv, r)}`;
   // A system's problem goes on its spotlight, at its top left and down from there, never as high as the slider's tags
   // where they reach. That keeps it on the 'Now' side of the slider, which starts through the middle of the equipment
   // (SPLIT). The foundation's, with the slider down the middle, at the left below the tags.
