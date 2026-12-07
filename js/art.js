@@ -228,6 +228,27 @@ export function exterior(h, lv, opts = {}) {
     s += R(30, 200, 14, 8, '#8a6a4a') + R(48, 198, 10, 10, '#b5b0a6') + R(62, 201, 12, 7, '#6f6150');
   }
   if (['listed', 'contract', 'sold'].includes(opts.phase)) s += saleSign(h, opts.phase);
+  // Work on the outside while the job runs: a bar on the roof's face and on the lawn (a check when it's done), and a
+  // ladder against the eave while the roof is being done, on the side away from the tree (a ranch's on its driveway).
+  if (opts.progress) {
+    const [[ex0, eaveY], [ax, ay], [ex1]] = lay.roof;
+    for (const area of ['roof', 'curb']) {
+      const p = opts.progress[area];
+      if (p == null) continue;
+      const [cx, cy] = area === 'roof' ? [{ colonial: 227, bungalow: 238, cape: 200 }[h.style] ?? ax + 40, (ay + eaveY) / 2 + 8] : [h.style === 'ranch' ? 212 : 290, 216];
+      if (p >= 1) s += C(cx, cy, 6, '#2e7d4f', 'stroke="#fff" stroke-width="1.2"') + PATH(`M${f(cx - 3)} ${f(cy)} l2 2.4 l4 -4.6`, 'none', 'stroke="#fff" stroke-width="1.6" stroke-linecap="round"');
+      else s += R(cx - 20, cy - 2.5, 40, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(cx - 19, cy - 1.5, 38 * p, 3, '#f2c230', 'rx="1.5"');
+      if (area === 'roof' && p > 0 && p < 1) {
+        const right = h.style === 'ranch' || h.colors.tree % 2 === 1, sgn = right ? 1 : -1;
+        const x0 = right ? bx + bw + 10 : bx - 10, x1 = right ? bx + bw - 2 : bx + 2, y0 = 199, y1 = eaveY + 3;
+        const len = Math.hypot(x1 - x0, y1 - y0), nx = (y0 - y1) / len * 3 * sgn, ny = (x1 - x0) / len * 3 * sgn;
+        let lad = L(x0 - nx, y0 - ny, x1 - nx, y1 - ny, '#9aa1a7', 1.6) + L(x0 + nx, y0 + ny, x1 + nx, y1 + ny, '#9aa1a7', 1.6);
+        for (let t = 0.08; t < 0.98; t += 9 / len) lad += L(x0 + (x1 - x0) * t - nx, y0 + (y1 - y0) * t - ny, x0 + (x1 - x0) * t + nx, y0 + (y1 - y0) * t + ny, '#9aa1a7', 1.1);
+        s += lad;
+        void ex0; void ex1;
+      }
+    }
+  }
   // Problems you know about, outside only (the cutaway shows the rest): a roof problem on the roof's face, a curb one at
   // the front of the house. Each is { area, name }, or (from older callers) its name alone, which goes on the front.
   let onRoof = 0, onFront = 0;
@@ -696,9 +717,13 @@ export function cutaway(h, lv, opts = {}) {
       const p = opts.progress[g.area];
       if (p == null) continue;
       if (p < 1) {
-        const hid = id('hatch');
-        s += `<defs><pattern id="${hid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#f2c230" opacity=".28"/></pattern></defs>`;
-        if (g.area !== 'roof') s += R(g.x, g.y, g.w, g.h, `url(#${hid})`);
+        // Hatched while the crew is on it; planned but not started, a dashed outline and an empty bar, so waiting
+        // doesn't look like working.
+        if (p > 0) {
+          const hid = id('hatch');
+          s += `<defs><pattern id="${hid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#f2c230" opacity=".28"/></pattern></defs>`;
+          if (g.area !== 'roof') s += R(g.x, g.y, g.w, g.h, `url(#${hid})`);
+        } else if (g.area !== 'roof') s += R(g.x + 2, g.y + 2, g.w - 4, g.h - 4, 'none', 'stroke="#f2c230" stroke-width="1.4" stroke-dasharray="4 3" rx="2"');
         const bwid = Math.min(g.w - 10, 60);
         const yy = g.area === 'roof' ? g.y + g.h - 16 : g.y + g.h - 10;
         s += R(g.x + (g.w - bwid) / 2, yy, bwid, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(g.x + (g.w - bwid) / 2 + 1, yy + 1, Math.max(0, (bwid - 2) * p), 3, '#f2c230', 'rx="1.5"');

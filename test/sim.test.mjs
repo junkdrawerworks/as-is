@@ -871,6 +871,43 @@ test('the sign, the house number, a narrow bath, stone and efflorescence are dra
   assert.ok(drips.length >= 5 && drips.every(m => Math.abs(m[3] - m[1]) <= 2 && m[4] - m[2] <= 16.1), 'efflorescence isn\'t short drips');
 });
 
+// While the job runs, a part being worked on is hatched with its bar; one planned but not started gets a dashed
+// outline and an empty bar instead (it used to be hatched from day one). Outside, the roof's and the yard's work show a
+// bar or a check on the roof's face and on the lawn, and a ladder leans on the eave while the roof is being done.
+test('job progress: hatched only while worked on, and shown outside too', async () => {
+  const A = await import('../js/art.js');
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 2]));
+  const h = { id: 3, style: 'colonial', stories: 2, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+  const hatches = svg => (svg.match(/fill="url\(#hatch/g) || []).length, dashed = svg => (svg.match(/stroke-dasharray="4 3"/g) || []).length;
+  assert.equal(hatches(A.cutaway(h, lv, { progress: { kitchen: 0, baths: 0 } })), 0, 'a part not started is hatched');
+  assert.equal(dashed(A.cutaway(h, lv, { progress: { kitchen: 0, baths: 0 } })), 2);
+  assert.equal(hatches(A.cutaway(h, lv, { progress: { kitchen: 0.5, baths: 0 } })), 1);
+  for (const style of ['ranch', 'colonial', 'bungalow', 'cape']) {
+    const hs = { ...h, style, stories: style === 'colonial' ? 2 : 1 };
+    const roof = A.exterior(hs, lv).match(/<clipPath id="[^"]+"><polygon points="([^"]+)"\/>/)[1].split(' ').map(p => p.split(',').map(Number));
+    const inTri = ([a, b, c], [x, y]) => { const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const d = [s(a, b, [x, y]), s(b, c, [x, y]), s(c, a, [x, y])]; return d.every(v => v >= 0) || d.every(v => v <= 0); };
+    const working = A.exterior(hs, lv, { phase: 'reno', progress: { roof: 0.4, curb: 0.5 } });
+    const bars = [...working.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="40" height="5" fill="#3d352d"/g)].map(m => [+m[1], +m[2]]);
+    assert.equal(bars.length, 2, `${style}: no bars outside`);
+    assert.ok([[0, 0], [40, 0], [0, 5], [40, 5]].every(([dx, dy]) => inTri(roof, [bars[0][0] + dx, bars[0][1] + dy])), `${style}: the roof's bar isn't on the roof`);
+    assert.ok(bars[1][1] > 198 && bars[1][1] + 5 < 232, `${style}: the yard's bar isn't on the lawn`);
+    assert.ok(working.includes('stroke="#9aa1a7"'), `${style}: no ladder while the roof is being done`);
+    const done = A.exterior(hs, lv, { phase: 'reno', progress: { roof: 1, curb: 0 } });
+    assert.ok(!done.includes('stroke="#9aa1a7"') && /<circle cx="[\d.]+" cy="[\d.]+" r="6" fill="#2e7d4f"/.test(done), `${style}: a finished roof has a ladder, or no check`);
+  }
+  // The job screen's Outside tab shows it.
+  const G = S.newGame(7);
+  const l = G.listings.find(x => S.offerTerms(G, x, x.asking, 'cash', 'none').ok) || G.listings[0];
+  G.cash = 2e6;
+  l.draft = { plan: Object.fromEntries(AREA_IDS.map(a => [a, ['roof', 'curb', 'kitchen'].includes(a) ? 2 : 0])), contractor: 'gc' };
+  const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.2 / 500) * 500, 'cash', 'none');
+  if (r.status === 'countered') S.takeCounter(G, l.id);
+  for (let i = 0; i < 20 && G.deal.phase !== 'plan'; i++) { if (G.deal.pending) S.resolve(G, 'ok'); else S.tick(G); }
+  G.deal.plan = l.draft.plan; S.startWork(G);
+  const out = V.deal(G, { screen: 'deal', tab: 'outside', open: {} }).map(p => p[1]).join('');
+  assert.equal((out.match(/width="40" height="5" fill="#3d352d"/g) || []).length, 2, 'the job\'s Outside tab shows no progress');
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
