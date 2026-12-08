@@ -1924,6 +1924,50 @@ test('an FHA lender\'s required repair of a failing roof costs a repair and leav
   assert.equal(n, 5);
 });
 
+// Leaving a problem and disclosing it used to cost a buyer's credit of 1.1 times the problem's own cost, so knob-and-tube
+// left in the walls cost a fraction of the rewire fixing it needs. A buyer's credit and an FHA lender's required repair
+// now cost the real fix: the problem's own cost, plus the work it forces while that part of the house is below what the
+// fix needs. The lender's repair brings that part up to it, and a failing system the fix replaces isn't asked twice.
+test('a disclosed problem\'s credit and an FHA-required repair cost the real fix, the work it forces included', () => {
+  const card = G => { for (let i = 0; i < 4 && !G.deal.pending; i++) S.tick(G); return G.deal.pending; };
+  for (const seed of [3, 5, 8]) {
+    // Serviced wiring, knob-and-tube in the walls, disclosed: the credit counts the rewire.
+    let G = fhaContract(seed, { electric: 3 }), d = G.deal, h = d.house;
+    d.contract.type = 'conventional';
+    d.issues = { knob: { state: 'known', decided: true } };
+    const real = M.issueCost(h, 'knob') + M.tierCost(h, 'electric', 2, 3);
+    assert.ok(real > 2 * M.issueCost(h, 'knob'), `seed ${seed}: the rewire should be most of the fix`);
+    assert.equal(S.expectedCredits(d), M.round(1.1 * real, 100));
+    assert.equal(S.realFix(d, 'knob'), real);
+    let p = card(G);
+    assert.equal(p?.kind, 'buyerInspection', `seed ${seed}: no buyer's inspection card`);
+    assert.equal(p.items.find(i => i.iid === 'knob').amount, M.round(1.1 * real, 100), `seed ${seed}: the credit should be 1.1 times the real fix`);
+    // Already rewired: only the problem's own cost is left to bill.
+    G = fhaContract(seed, { electric: 4 }); G.deal.issues = { knob: { state: 'known', decided: true } };
+    assert.equal(S.realFix(G.deal, 'knob'), M.issueCost(G.deal.house, 'knob'));
+    // A failing fuse box as well: the rewire replaces it, so the buyer asks for the rewire once.
+    G = fhaContract(seed, { electric: 1 }); d = G.deal; h = d.house;
+    d.contract.type = 'conventional';
+    d.issues = { knob: { state: 'known', decided: true } };
+    const real1 = M.issueCost(h, 'knob') + M.tierCost(h, 'electric', 2, 1);
+    assert.equal(S.expectedCredits(d), M.round(1.1 * real1, 100));
+    p = card(G);
+    assert.ok(!p.items.some(i => i.area === 'electric'), `seed ${seed}: the failing wiring was billed beside its rewire`);
+    assert.equal(p.items.find(i => i.iid === 'knob').amount, M.round(1.1 * real1, 100));
+    // An FHA buyer's lender requires the real fix, and it leaves the house rewired.
+    G = fhaContract(seed, { electric: 3 }); d = G.deal;
+    d.issues = { knob: { state: 'known', decided: true } };
+    p = toFhaCard(G);
+    assert.deepEqual(p?.items.map(i => [i.iid, i.fix]), [['knob', real]], `seed ${seed}: the FHA repair should be the real fix`);
+    S.resolve(G, 'fix');
+    assert.equal(d.levels.electric, 4, 'the repair should leave the house rewired');
+    assert.equal(d.issues.knob.state, 'fixed');
+    assert.equal(d.ledger.surprises.find(x => x.kind === 'fha').amount, real);
+    const s = sell(G);
+    assert.ok(s && adds(s) && itemsAdd(s), `seed ${seed}: the ledger doesn't add up`);
+  }
+});
+
 // The FHA appraiser is the one who flags required repairs (HUD 4000.1 II.D.3), so the card comes with the appraisal,
 // after any low-appraisal card, and the Appraisal step is done when it shows. The list is still drawn up at the buyer's
 // inspection, with the same draws as before, so the same seed plays the same run. A save made with the card waiting at

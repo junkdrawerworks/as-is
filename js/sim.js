@@ -771,26 +771,30 @@ function contractWeek(G, d, rng) {
   if (!k.inspected && G.week >= k.start + 1) {
     k.inspected = true;
     if (k.type === 'cash' && rng.chance(0.35)) { note(d, G.week, 'The cash buyer waived the inspection.', 'good'); return; }
-    const items = [], must = [];
+    const items = [], must = [], sys = [], probs = [];
     for (const a of SYSTEMS) {
       const lv = d.levels[a];
       if (lv > 1) continue;
       const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, why: 'failing' };
       const safety = lv === 0 || ['roof', 'electric', 'foundation'].includes(a);
       // An FHA lender wants it brought up to standard, not replaced: the Repair tier, which leaves it serviced.
-      if (k.type === 'fha' && safety) must.push({ ...item, fix: round(tierCost(h, a, 1, lv), 100) });
-      else items.push(item);
+      sys.push(k.type === 'fha' && safety ? [must, { ...item, fix: round(tierCost(h, a, 1, lv), 100) }] : [items, item]);
     }
+    // A problem is priced at its real fix, the work it forces included (see realFix).
     for (const [iid, s] of Object.entries(d.issues)) {
-      const is = ISSUES[iid], cost = issueCost(h, iid);
+      const is = ISSUES[iid], cost = realFix(d, iid);
       let item = null;
       if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * cost, 100), iid, why: 'disclosed' };
       else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * cost, 100), iid, why: 'found' }; }
       else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid, why: 'patched' }; }
       if (!item) continue;
       item.fix = cost;
-      (k.type === 'fha' && is.safety ? must : items).push(item);
+      probs.push([k.type === 'fha' && is.safety ? must : items, item]);
     }
+    // A failing system whose replacement a problem's fix on the same list already counts (knob-and-tube's rewire)
+    // isn't asked twice.
+    const covered = ([list, i]) => probs.some(([l, p]) => l === list && forcedArea(d, p.iid) === i.area);
+    for (const [list, item] of [...sys.filter(x => !covered(x)), ...probs]) list.push(item);
     if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100, why: 'small' });
     // What the FHA appraiser will require is settled now, and asked at the appraisal (fhaItems, kept on the contract).
     if (must.length) k.fhaItems = must;
@@ -874,7 +878,12 @@ function fhaChoice(G, d, p, choice) {
   if (choice === 'fix') {
     for (const it of p.items) {
       if (it.area) d.levels[it.area] = Math.max(d.levels[it.area], 3);
-      if (it.iid) d.issues[it.iid].state = 'fixed';
+      // A problem fixed for the lender is fixed properly, and the work it forces brings its part of the house up too.
+      if (it.iid) {
+        const is = ISSUES[it.iid];
+        d.issues[it.iid].state = 'fixed';
+        if (is.needs) d.levels[is.area] = Math.max(d.levels[is.area], TIER_TARGET[is.needs]);
+      }
       d.ledger.surprises.push({ label: `Required by the buyer's FHA lender: ${it.label.toLowerCase()}`, amount: it.fix, kind: 'fha', ...(it.area ? { area: it.area } : { iid: it.iid }) });
       pay(G, d, it.fix, 'surprise', it.area || ISSUES[it.iid].area);
     }
@@ -943,14 +952,28 @@ export function flipNetAt(G, price, credits = 0, weeksToClose = 0, asIs = false)
 }
 
 // What a buyer's inspector would ask credits for, from what's known now: failing systems, and problems left and
-// disclosed. The same amounts the buyer's inspection asks.
+// disclosed. The same amounts the buyer's inspection asks, a system whose replacement a problem's fix counts once.
 export function expectedCredits(d, levels = d.levels) {
-  const h = d.house;
+  const h = d.house, known = Object.keys(d.issues).filter(iid => d.issues[iid].state === 'known');
+  const forced = new Set(known.map(iid => forcedArea(d, iid, levels)).filter(Boolean));
   let c = 0;
-  for (const a of SYSTEMS) if (levels[a] <= 1) c += round(0.8 * tierCost(h, a, 2, levels[a]), 100);
-  for (const [iid, s] of Object.entries(d.issues)) if (s.state === 'known') c += round(1.1 * issueCost(h, iid), 100);
+  for (const a of SYSTEMS) if (levels[a] <= 1 && !forced.has(a)) c += round(0.8 * tierCost(h, a, 2, levels[a]), 100);
+  for (const iid of known) c += round(1.1 * realFix(d, iid, levels), 100);
   return c;
 }
+
+// What it takes to put a problem right in the house as it stands, which is what a buyer's inspector bills for it and an
+// FHA lender requires: its own cost, plus the work it forces (knob-and-tube means a rewire) while that part of the
+// house is still below what the fix needs, at a licensed crew's prices.
+export function realFix(d, iid, levels = d.levels) {
+  const a = forcedArea(d, iid, levels);
+  return issueCost(d.house, iid) + (a ? tierCost(d.house, a, ISSUES[iid].needs, levels[a]) : 0);
+}
+// The part of the house a problem's fix would force work on, if it isn't up to what the fix needs yet.
+const forcedArea = (d, iid, levels = d.levels) => {
+  const is = ISSUES[iid];
+  return is?.needs && levels[is.area] < TIER_TARGET[is.needs] ? is.area : null;
+};
 
 // About how long a house takes to sell and close here, once it's listed near the agent's number.
 export const sellWeeks = h => Math.round(7 / HOODS[h.hood].heat);
