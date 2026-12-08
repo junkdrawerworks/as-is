@@ -197,7 +197,7 @@ export const CONTRACTORS = {
   },
   gc: {
     name: 'Northgate Builders', short: 'Licensed contractor',
-    blurb: 'Licensed and insured, solid references. Three weeks out.',
+    blurb: 'Licensed and insured, solid references.',
     cost: 1.0, speed: 2.0, outside: 1.0, start: 3,
     risk: { noshow: 0.015, sloppy: 0.07, walkoff: 0, inspect: 0.12 },
     // After three jobs together, this crew starts a week sooner.
@@ -205,7 +205,7 @@ export const CONTRACTORS = {
   },
   premium: {
     name: 'Halvorsen Design-Build', short: 'Top crew',
-    blurb: 'The best crew in town, and they know it. Buyers pay more for their updated and high-end finishes. Five weeks out.',
+    blurb: 'The best crew in town, and they know it. Buyers pay more for their updated and high-end finishes.',
     // craft: the finishes this crew updates or takes high-end count CRAFT of a level better with buyers (model.js crafted).
     cost: 1.15, speed: 2.9, outside: 1.3, start: 5, craft: true,
     risk: { noshow: 0, sloppy: 0.02, walkoff: 0, inspect: 0.05 },
