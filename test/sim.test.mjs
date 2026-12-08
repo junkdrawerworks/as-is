@@ -3852,9 +3852,10 @@ test('the top bar says what you have, what you owe and to whom', () => {
 });
 
 // Milestones on the way to $1M, each said once in a toast and kept in the record with when: the first flip that made
-// money, the first in each neighborhood, each step of the lender's ladder, $250,000 and $500,000. After $1M the goal bar
-// aims at $2.5M, then $5M, and the record lists what's left to aim for. A run saved before they were kept gets the ones
-// it had reached, without a word.
+// money (naming its neighborhood, so the first sale says one thing), the first in each other neighborhood, each step of
+// the lender's ladder, $250,000 and $500,000. After $1M the goal bar aims at $2.5M, then $5M, and the record lists what's
+// left to aim for, among them a sale with no credits to the buyer, which counts only after the win. A run saved before
+// they were kept gets the ones it had reached, without a word.
 test('milestones on the way to $1M, and targets after it', () => {
   const G = S.newGame(5, { mode: 'easy' });
   const sold = (hood, profit, extra = {}) => {
@@ -3862,16 +3863,17 @@ test('milestones on the way to $1M, and targets after it', () => {
     return S.finishDeal(G);
   };
   assert.deepEqual(sold('railside', -9000), []);
-  assert.deepEqual(sold('railside', 30000), ['Your first flip that made money', 'Your first flip that made money in Railside']);
+  assert.deepEqual(sold('railside', 30000, { lines: [] }), ['Your first flip that made money, in Railside'], 'the first sale should say one milestone');
   G.week = 40;
-  assert.deepEqual(sold('maple', 40000, { lines: [] }), ['Your first flip that made money in Maple Heights', 'A flip sold with no credits to the buyer', 'Your lender lends on houses up to $425,000 now']);
+  assert.deepEqual(sold('maple', 40000, { lines: [] }), ['Your first flip that made money in Maple Heights', 'Your lender lends on houses up to $425,000 now']);
   assert.deepEqual(sold('maple', 30000), []);
   G.cash = 260000;
   assert.deepEqual(sold('brookfield', 1500), ['$250,000 in cash'], 'a flip that broke even made a milestone');
-  assert.deepEqual(G.marks.map(m => m.w), [0, 0, 40, 40, 40, 40]);
+  assert.deepEqual(G.marks.map(m => m.w), [0, 40, 40, 40]);
   // Said once each, in the record, with when.
   const rec = V.record(G).map(p => p[1]).join('');
   assert.ok(rec.includes('<h3 class="h">Milestones</h3>') && rec.includes(`<li><span>${V.when(40)}</span>Your lender lends on houses up to $425,000 now</li>`), 'the record doesn\'t list the milestones');
+  assert.ok(rec.includes(`<li><span>${V.when(0)}</span>Your first flip that made money, in Railside</li>`) && !rec.includes('money in Railside'), 'the first flip is said twice in the record');
   assert.ok(!rec.includes('Next to aim for'), 'targets before the win');
   assert.equal(S.goalOf(G), 1000000);
   // The win: $1M in under five years, and the goal bar aims at $2.5M; then $5M.
@@ -3880,8 +3882,11 @@ test('milestones on the way to $1M, and targets after it', () => {
   assert.equal(S.goalOf(G), 2500000);
   assert.match(V.header(G, { screen: 'town' }), /% of the way to \$2,500,000/);
   const after = V.record(G).map(p => p[1]).join('');
-  assert.ok(after.includes('Next to aim for') && after.includes('<li>$2,500,000 in cash</li>') && after.includes('<li>A flip that made money in every neighborhood</li>') && !after.includes('<li>A flip sold with no credits'), 'the record doesn\'t list what\'s left to aim for');
+  assert.ok(after.includes('Next to aim for') && after.includes('<li>$2,500,000 in cash</li>') && after.includes('<li>A flip that made money in every neighborhood</li>') && after.includes('<li>A flip sold with no credits to the buyer</li>'), 'the record doesn\'t list what\'s left to aim for');
   assert.ok(after.includes('$1,000,000 in cash, in 3.8 years'), 'the win isn\'t among the milestones');
+  // After the win, a sale with no credits to the buyer is one of them.
+  assert.deepEqual(sold('maple', 20000), []);
+  assert.deepEqual(sold('maple', 20000, { lines: [] }), ['A flip sold with no credits to the buyer']);
   G.cash = 2.6e6;
   assert.deepEqual(S.waitMonth(G), ['$2,500,000 in cash']);
   assert.equal(S.goalOf(G), 5000000);

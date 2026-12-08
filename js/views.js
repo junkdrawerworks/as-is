@@ -1194,7 +1194,7 @@ export function record(G) {
   }).join('')}</ul>` : '';
   // Milestones reached, with when, and the win among them; after the win, the targets still to aim for.
   // (The win's own line says how many years, so the one for under five isn't said again.)
-  const marks = S.marksOf(G).filter(m => !(G.won && m.id === 'fast')).map(m => [m.w, S.markLine(m)]);
+  const marks = S.marksOf(G).filter(m => !(G.won && m.id === 'fast')).map(m => [m.w, S.markLine(m, G)]);
   if (G.won) marks.push([G.won.week, `${$(GOAL)} in cash, in ${(G.won.week / 52).toFixed(1)} years`]);
   marks.sort((a, b) => a[0] - b[0]);
   const have = new Set(S.marksOf(G).map(m => m.id));

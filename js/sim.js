@@ -1861,17 +1861,18 @@ function checkWon(G) {
 
 // ---------- Milestones ----------
 // Marks on the way to $1M, and targets after it, each kept once on the run with the week it was reached (G.marks:
-// [{ id, w }]): the first flip that made money, the first that made money in each neighborhood, each step of the
-// lender's ladder, $250,000 and $500,000 in cash; after $1M, $2.5M and then $5M, and three on the side: a flip that made
-// money in every neighborhood, one sold with no credits to the buyer, and $1M in under five years. Cash counts with no
+// [{ id, w }]): the first flip that made money (which names its neighborhood, so the first in a neighborhood is said once),
+// the first that made money in each other neighborhood, each step of the lender's ladder, $250,000 and $500,000 in cash;
+// after $1M, $2.5M and then $5M, and three on the side: a flip that made money in every neighborhood, one sold after the
+// win with no credits to the buyer, and $1M in under five years. Cash counts with no
 // house on the go, as the win does. A run saved before they were kept gets the ones it had already reached, from its
 // flips and its cash over time, without a word.
 export const TARGETS = [2500000, 5000000];
 const FAST = 5 * 52;
-const markText = id => {
-  const [kind, arg] = id.split(':');
+const markText = (id, G = null) => {
+  const [kind, arg] = id.split(':'), first = kind === 'profit' && HOODS[G?.flips.find(atProfit)?.hood];
   return {
-    profit: 'Your first flip that made money',
+    profit: `Your first flip that made money${first ? `, in ${first.name}` : ''}`,
     hood: `Your first flip that made money in ${HOODS[arg]?.name}`,
     lender: arg === 'any' ? 'Your lender lends on any house now' : `Your lender lends on houses up to ${money(+arg)} now`,
     cash: `${money(+arg)} in cash`,
@@ -1880,21 +1881,25 @@ const markText = id => {
     fast: `${money(GOAL)} in under five years`,
   }[kind] || '';
 };
-export const markLine = m => markText(m.id);
+export const markLine = (m, G = null) => markText(m.id, G);
 // The marks reached by the flips (in order) and the cash so far: { id: week }.
 function reached(G, cashAt = null) {
-  const out = {}, hit = (id, w) => { if (!(id in out)) out[id] = w; };
+  const out = {}, hit = (id, w) => { if (!(id in out)) out[id] = w; }, hoods = new Set();
   let wins = 0;
-  for (const f of G.flips) {
+  G.flips.forEach((f, i) => {
     const w = f.closedWeek ?? G.week;
-    if (!atProfit(f)) continue;
+    if (!atProfit(f)) return;
     wins++;
-    hit('profit', w);
-    if (HOODS[f.hood]) hit(`hood:${f.hood}`, w);
-    if (HOOD_IDS.every(h => `hood:${h}` in out)) hit('every', w);
-    if (f.how === 'sold' && !f.lines?.some(l => l.label === 'Credits to the buyer')) hit('clean', w);
-    LENDER.sold.forEach((k, i) => { if (wins === k) hit(`lender:${LENDER.caps[i + 1] || 'any'}`, w); });
-  }
+    // The first flip that made money is the first in its neighborhood too: one milestone, which names it.
+    if (wins === 1) hit('profit', w);
+    else if (HOODS[f.hood] && !hoods.has(f.hood)) hit(`hood:${f.hood}`, w);
+    if (HOODS[f.hood]) hoods.add(f.hood);
+    if (HOOD_IDS.every(h => hoods.has(h))) hit('every', w);
+    // A sale with no credits to the buyer is a target after $1M (early on it's mostly a cash buyer who waived the
+    // inspection): the flips sold after the win.
+    if (G.won && i >= G.won.flips && f.how === 'sold' && !f.lines?.some(l => l.label === 'Credits to the buyer')) hit('clean', w);
+    LENDER.sold.forEach((k, j) => { if (wins === k) hit(`lender:${LENDER.caps[j + 1] || 'any'}`, w); });
+  });
   for (const x of [250000, 500000, ...(G.won ? TARGETS : [])]) {
     const w = cashAt ? cashAt(x) : !G.deal && G.cash >= x ? G.week : null;
     if (w != null) hit(`cash:${x}`, w);
@@ -1914,7 +1919,7 @@ const keepMarks = G => { if (!Array.isArray(G.marks)) G.marks = marksOf(G); retu
 // made money').
 export function newMarks(G) {
   const have = new Set(keepMarks(G).map(m => m.id)), out = [];
-  for (const id of Object.keys(reached(G))) if (!have.has(id)) { G.marks.push({ id, w: G.week }); out.push(markText(id)); }
+  for (const id of Object.keys(reached(G))) if (!have.has(id)) { G.marks.push({ id, w: G.week }); out.push(markText(id, G)); }
   return out;
 }
 // What the goal bar aims at: $1M, then once that's made, the first target not yet reached.
