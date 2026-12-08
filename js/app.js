@@ -465,10 +465,11 @@ const actions = {
   },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
-    S.finishDeal(G);
+    const marks = S.finishDeal(G);
     // (Back to the listings, unless the cash ran out and a rental came back to be sold.)
     ui.tab = 'inside'; ui.screen = G.deal ? 'deal' : 'town'; ui.listing = null;
-    commit(); window.scrollTo(0, 0);
+    if (commit() && marks.length && !G.over && !(G.won && !G.wonSeen)) toast(milestones(marks));
+    window.scrollTo(0, 0);
   },
   // A month on: the toast says the day it is now and what changed on the board ('Mar 29, 2027: 2 sold, 3 new, 1 price
   // cut.'), then any headline and any house you'd planned that sold, and the page goes up to the listings.
@@ -477,7 +478,7 @@ const actions = {
     const from = G.week, was = new Map(G.listings.map(l => [l.id, l.asking]));
     const kept = () => S.rentalsOf(G).reduce((s, r) => s + r.ledger.rent - r.ledger.rentCosts, 0), keptFrom = kept();
     const ups = S.rentalsOf(G).filter(r => !S.leaseUp(r));
-    S.waitMonth(G);
+    const marks = S.waitMonth(G) || [];
     // Out of cash, a rental came back to be sold: its house, with the decision.
     if (G.deal) { ui.screen = 'deal'; ui.listing = null; if (commit()) toast(`Out of cash: ${G.deal.house.address} has to be sold.`); window.scrollTo(0, 0); return; }
     const now = new Map(G.listings.map(l => [l.id, l.asking]));
@@ -489,12 +490,14 @@ const actions = {
     // What the rentals cleared over the month, and any whose first lease came up.
     const rented = S.rentalsOf(G).length ? Math.round(kept() - keptFrom) : null, nowUp = ups.filter(r => S.leaseUp(r));
     const rentNews = rented == null ? '' : ` Your rentals ${rented >= 0 ? `cleared ${S.money(rented)}` : `cost ${S.money(-rented)}`}.${nowUp.map(r => ` The lease on ${r.house.address} is up: you can sell it.`).join('')}`;
-    toast(`${V.fullDay(G.week)}: ${board}.${G.market.news ? ` ${G.market.news}` : ''}${planned ? ` ${planned === 1 ? '1 house' : `${planned} houses`} you planned sold.` : ''}${rentNews}`);
+    toast(`${V.fullDay(G.week)}: ${board}.${G.market.news ? ` ${G.market.news}` : ''}${planned ? ` ${planned === 1 ? '1 house' : `${planned} houses`} you planned sold.` : ''}${rentNews}${marks.length ? ` ${milestones(marks)}` : ''}`);
     if (commit()) underTop(main.querySelector('section[data-k="listings"] h2'));
   },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
 };
 
+// Milestones reached, in a toast: 'Milestone: your first flip that made money.'
+const milestones = list => `${list.length > 1 ? 'Milestones' : 'Milestone'}: ${list.map(t => (t[0] === '$' ? t : t[0].toLowerCase() + t.slice(1))).join('; ')}.`;
 function afterOffer(r) {
   ui.offer.result = r;
   if (r.status === 'accepted') {

@@ -353,8 +353,12 @@ await page.evaluate(() => scrollTo(0, 0));
 const dragged = await touchSwipe('main [data-ba]', 0.8, -120, 0);
 assert.ok(dragged < 60 && dragged > 20, `a sideways drag on the ledger's picture didn't move the divider (${dragged}%)`);
 assert.equal(await touchSwipe('main [data-ba]', 0.8, 0, 0, 0), 80, 'a tap on the ledger\'s picture didn\'t move the divider there');
+const madeMoney = await page.evaluate(() => window.__asis.G.deal.summary.profit > 2000);
 await page.click('[data-act="finish"]');
 assert.equal(await page.evaluate(() => window.__asis.G.flips.length), 1);
+// The first flip that made money is a milestone, said as the listings come back.
+if (madeMoney) assert.match(await page.$eval('#toast', t => t.textContent), /^Milestones?: your first flip that made money; /);
+else assert.ok(await page.$eval('#toast', t => t.hidden || !/^Milestone/.test(t.textContent)), 'a milestone for a flip that didn\'t make money');
 
 // A hot listing takes one sealed offer. Losing it says so, and the one button goes back to the listings.
 const hot = await page.evaluate(() => {

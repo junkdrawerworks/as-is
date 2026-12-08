@@ -443,9 +443,11 @@ export function tick(G, rngIn) {
 // Waiting with no house: the market moves, listings turn over and rentals run. It stops early if a rental comes back
 // to be sold (out of cash).
 export function waitMonth(G) {
+  keepMarks(G);
   withRng(G, rng => { const end = G.week + 4 - (G.week % 4 || 0); while (G.week < end && !G.deal) tick(G, rng); });
-  // Rent can carry the cash past the goal while you wait.
+  // Rent can carry the cash past the goal while you wait, and past a milestone.
   if (rentalsOf(G).length) checkWon(G);
+  return newMarks(G);
 }
 
 export function canTick(G) {
@@ -1841,19 +1843,82 @@ function summarize(G, d) {
   };
 }
 
-// Back to town with the money (or without it).
+// Back to town with the money (or without it). Returns the milestones the sale reached (see newMarks).
 export function finishDeal(G) {
   const d = G.deal;
-  if (d?.phase !== 'closed') return;
+  if (d?.phase !== 'closed') return [];
+  keepMarks(G);
   G.flips.push(d.summary);
   G.deal = null;
   checkWon(G);
   checkBroke(G);
+  return newMarks(G);
 }
 
 function checkWon(G) {
   if (!G.deal && G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length, cash: Math.round(G.cash) };
 }
+
+// ---------- Milestones ----------
+// Marks on the way to $1M, and targets after it, each kept once on the run with the week it was reached (G.marks:
+// [{ id, w }]): the first flip that made money, the first that made money in each neighborhood, each step of the
+// lender's ladder, $250,000 and $500,000 in cash; after $1M, $2.5M and then $5M, and three on the side: a flip that made
+// money in every neighborhood, one sold with no credits to the buyer, and $1M in under five years. Cash counts with no
+// house on the go, as the win does. A run saved before they were kept gets the ones it had already reached, from its
+// flips and its cash over time, without a word.
+export const TARGETS = [2500000, 5000000];
+const FAST = 5 * 52;
+const markText = id => {
+  const [kind, arg] = id.split(':');
+  return {
+    profit: 'Your first flip that made money',
+    hood: `Your first flip that made money in ${HOODS[arg]?.name}`,
+    lender: arg === 'any' ? 'Your lender lends on any house now' : `Your lender lends on houses up to ${money(+arg)} now`,
+    cash: `${money(+arg)} in cash`,
+    every: 'A flip that made money in every neighborhood',
+    clean: 'A flip sold with no credits to the buyer',
+    fast: `${money(GOAL)} in under five years`,
+  }[kind] || '';
+};
+export const markLine = m => markText(m.id);
+// The marks reached by the flips (in order) and the cash so far: { id: week }.
+function reached(G, cashAt = null) {
+  const out = {}, hit = (id, w) => { if (!(id in out)) out[id] = w; };
+  let wins = 0;
+  for (const f of G.flips) {
+    const w = f.closedWeek ?? G.week;
+    if (!atProfit(f)) continue;
+    wins++;
+    hit('profit', w);
+    if (HOODS[f.hood]) hit(`hood:${f.hood}`, w);
+    if (HOOD_IDS.every(h => `hood:${h}` in out)) hit('every', w);
+    if (f.how === 'sold' && !f.lines?.some(l => l.label === 'Credits to the buyer')) hit('clean', w);
+    LENDER.sold.forEach((k, i) => { if (wins === k) hit(`lender:${LENDER.caps[i + 1] || 'any'}`, w); });
+  }
+  for (const x of [250000, 500000, ...(G.won ? TARGETS : [])]) {
+    const w = cashAt ? cashAt(x) : !G.deal && G.cash >= x ? G.week : null;
+    if (w != null) hit(`cash:${x}`, w);
+  }
+  if (G.won && G.won.week < FAST) hit('fast', G.won.week);
+  return out;
+}
+// The run's marks (read only): for a run saved before they were kept, the ones it had already reached.
+export function marksOf(G) {
+  if (Array.isArray(G.marks)) return G.marks;
+  const first = x => (G.history || []).find(p => p.c >= x)?.w ?? (!G.deal && G.cash >= x ? G.week : null);
+  return Object.entries(reached(G, first)).sort((a, b) => a[1] - b[1]).map(([id, w]) => ({ id, w }));
+}
+// The same, kept on the run, so what's reached next is new.
+const keepMarks = G => { if (!Array.isArray(G.marks)) G.marks = marksOf(G); return G.marks; };
+// The marks reached since they were last looked at, kept on the run with this week, in words ('Your first flip that
+// made money').
+export function newMarks(G) {
+  const have = new Set(keepMarks(G).map(m => m.id)), out = [];
+  for (const id of Object.keys(reached(G))) if (!have.has(id)) { G.marks.push({ id, w: G.week }); out.push(markText(id)); }
+  return out;
+}
+// What the goal bar aims at: $1M, then once that's made, the first target not yet reached.
+export const goalOf = G => (!G.won ? GOAL : TARGETS.find(t => !marksOf(G).some(m => m.id === `cash:${t}`)) || TARGETS[TARGETS.length - 1]);
 // With no house on the go and too little cash, the run is over, unless you keep a rental: then one comes back to be
 // sold if the cash is gone.
 function checkBroke(G) {

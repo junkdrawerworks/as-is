@@ -57,7 +57,8 @@ const ICON = {
 // mortgages, and while the work runs, what's left of the lender's money for it. Then the tabs.
 export function header(G, ui) {
   if (!G || ui.screen === 'title' || ui.screen === 'modes') return '';
-  const pct = Math.max(0, Math.min(100, (G.cash / GOAL) * 100));
+  // The goal: $1M, then once that's made, the next target.
+  const goal = S.goalOf(G), pct = Math.max(0, Math.min(100, (G.cash / goal) * 100));
   const d = G.deal, o = S.owedNow(G), short = n => $(n, { short: true });
   const owing = [
     o.loan && `${o.mortgage ? 'Mortgage' : 'Hard money'} <b>${short(o.loan)}</b> on ${esc(d.house.address)}`,
@@ -70,7 +71,7 @@ export function header(G, ui) {
     <div class="when">${when(G.week)}</div>
     <div class="money"><div class="cash${G.cash < 0 ? ' neg' : ''}"><small>Cash</small><b>${$(G.cash)}</b></div>${o.total ? `<div class="owe"><small>Owe</small><b>${short(o.total)}</b></div>` : ''}</div>
   </div>
-  <div class="goal" title="${Math.round(pct)}% of the way to ${$(GOAL)}"><i style="width:${pct.toFixed(1)}%"></i></div></div>
+  <div class="goal" title="${Math.round(pct)}% of the way to ${$(goal)}"><i style="width:${pct.toFixed(1)}%"></i></div></div>
   ${owing.length ? `<p class="owing">${owing.join(' · ')}</p>` : ''}
   <nav class="tabs">
     ${d ? `<button data-act="go" data-to="deal" class="${['deal', 'plan'].includes(ui.screen) && !ui.listing ? 'on' : ''}">Your house</button>` : ''}
@@ -1182,11 +1183,21 @@ export function record(G) {
     const owe = r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0;
     return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month · worth ${$(S.agentRange(G, r).mid, { short: true })}${owe ? `, owe ${$(owe, { short: true })}` : ''}</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
   }).join('')}</ul>` : '';
+  // Milestones reached, with when, and the win among them; after the win, the targets still to aim for.
+  // (The win's own line says how many years, so the one for under five isn't said again.)
+  const marks = S.marksOf(G).filter(m => !(G.won && m.id === 'fast')).map(m => [m.w, S.markLine(m)]);
+  if (G.won) marks.push([G.won.week, `${$(GOAL)} in cash, in ${(G.won.week / 52).toFixed(1)} years`]);
+  marks.sort((a, b) => a[0] - b[0]);
+  const have = new Set(S.marksOf(G).map(m => m.id));
+  const next = G.won ? [S.TARGETS.find(t => !have.has(`cash:${t}`)) && `${$(S.TARGETS.find(t => !have.has(`cash:${t}`)))} in cash`, !have.has('every') && 'A flip that made money in every neighborhood', !have.has('clean') && 'A flip sold with no credits to the buyer'].filter(Boolean) : [];
+  const milestones = marks.length ? `<h3 class="h">Milestones</h3><ul class="marks">${marks.map(([w, t]) => `<li><span>${when(w)}</span>${esc(t)}</li>`).join('')}</ul>
+    ${next.length ? `<h4 class="marks-next">Next to aim for</h4><ul class="marks next">${next.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
   return [['rec', `<div class="page">
     <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}</p></div>
     ${chart(G)}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
+    ${milestones}
     ${rentList}
     ${f.length && rent.length ? '<h3 class="h">Your flips</h3>' : ''}
     ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}

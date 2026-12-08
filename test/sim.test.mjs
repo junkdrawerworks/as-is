@@ -3837,3 +3837,47 @@ test('the top bar says what you have, what you owe and to whom', () => {
   assert.equal(o.total, d.loan.purchase + d.loan.reno + 20000 + 250000);
   assert.ok(bar(G).includes('Private loan <b>$20K</b>') && bar(G).includes('Rental mortgages <b>$250K</b>') && bar(G).includes(`<small>Owe</small><b>${S.money(o.total, { short: true })}</b>`));
 });
+
+// Milestones on the way to $1M, each said once in a toast and kept in the record with when: the first flip that made
+// money, the first in each neighborhood, each step of the lender's ladder, $250,000 and $500,000. After $1M the goal bar
+// aims at $2.5M, then $5M, and the record lists what's left to aim for. A run saved before they were kept gets the ones
+// it had reached, without a word.
+test('milestones on the way to $1M, and targets after it', () => {
+  const G = S.newGame(5, { mode: 'easy' });
+  const sold = (hood, profit, extra = {}) => {
+    G.deal = { phase: 'closed', summary: { hood, profit, sold: 200000, how: 'sold', closedWeek: G.week, lines: [{ label: 'Credits to the buyer', amount: -3000 }], ...extra } };
+    return S.finishDeal(G);
+  };
+  assert.deepEqual(sold('railside', -9000), []);
+  assert.deepEqual(sold('railside', 30000), ['Your first flip that made money', 'Your first flip that made money in Railside']);
+  G.week = 40;
+  assert.deepEqual(sold('maple', 40000, { lines: [] }), ['Your first flip that made money in Maple Heights', 'A flip sold with no credits to the buyer', 'Your lender lends on houses up to $425,000 now']);
+  assert.deepEqual(sold('maple', 30000), []);
+  G.cash = 260000;
+  assert.deepEqual(sold('brookfield', 1500), ['$250,000 in cash'], 'a flip that broke even made a milestone');
+  assert.deepEqual(G.marks.map(m => m.w), [0, 0, 40, 40, 40, 40]);
+  // Said once each, in the record, with when.
+  const rec = V.record(G).map(p => p[1]).join('');
+  assert.ok(rec.includes('<h3 class="h">Milestones</h3>') && rec.includes(`<li><span>${V.when(40)}</span>Your lender lends on houses up to $425,000 now</li>`), 'the record doesn\'t list the milestones');
+  assert.ok(!rec.includes('Next to aim for'), 'targets before the win');
+  assert.equal(S.goalOf(G), 1000000);
+  // The win: $1M in under five years, and the goal bar aims at $2.5M; then $5M.
+  G.cash = 1.1e6; G.week = 200;
+  assert.deepEqual(sold('ridgeline', 90000), ['Your first flip that made money in Ridgeline', 'Your lender lends on any house now', '$500,000 in cash', '$1,000,000 in under five years']);
+  assert.equal(S.goalOf(G), 2500000);
+  assert.match(V.header(G, { screen: 'town' }), /% of the way to \$2,500,000/);
+  const after = V.record(G).map(p => p[1]).join('');
+  assert.ok(after.includes('Next to aim for') && after.includes('<li>$2,500,000 in cash</li>') && after.includes('<li>A flip that made money in every neighborhood</li>') && !after.includes('<li>A flip sold with no credits'), 'the record doesn\'t list what\'s left to aim for');
+  assert.ok(after.includes('$1,000,000 in cash, in 3.8 years'), 'the win isn\'t among the milestones');
+  G.cash = 2.6e6;
+  assert.deepEqual(S.waitMonth(G), ['$2,500,000 in cash']);
+  assert.equal(S.goalOf(G), 5000000);
+  // A run from before milestones gets the ones it reached, silently, and only new ones are said.
+  const F = S.loadSave(readFileSync(new URL('./fixtures/crisis.json', import.meta.url), 'utf8'));
+  assert.ok(!('marks' in F));
+  const past = S.marksOf(F);
+  assert.ok(past.some(m => m.id === 'profit') && !('marks' in F), 'reading the marks changed the run');
+  F.deal = { phase: 'closed', summary: { hood: 'maple', profit: -1, sold: 1, how: 'sold', closedWeek: F.week, lines: [] } };
+  assert.deepEqual(S.finishDeal(F), []);
+  assert.deepEqual(F.marks.map(m => m.id), past.map(m => m.id));
+});
