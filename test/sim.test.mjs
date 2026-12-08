@@ -1598,8 +1598,10 @@ test('each tier tile shows the level it reaches, and the one that meets the neig
   assert.match(tile(first), /class="tier[^"]* meets"/, `the ${first} tile isn't marked for buyers expecting ${expect}`);
   assert.equal((html.match(/ meets"/g) || []).length, 1);
   assert.ok(!html.includes('crew-wk') && /\+\d+ wk|no extra time/.test(tile(1)));
-  // Systems have no neighborhood expectation to mark.
-  assert.ok(!V.sheetHTML(V.areaSheet(G, { area: 'hvac', screen: 'listing', listing: l.id })).includes(' meets"'));
+  // Systems have no neighborhood expectation to mark: a failing one marks what passes a buyer's inspection instead.
+  const hvac = V.sheetHTML(V.areaSheet(G, { area: 'hvac', screen: 'listing', listing: l.id }));
+  assert.ok(!hvac.includes('>Expected</i>'));
+  assert.equal(hvac.includes(' meets"'), l.house.levels.hvac <= 1);
 });
 
 // Dale's crew did permitted rewires, furnaces and kitchens at 15% off and out-earned the licensed contractor. He subs
@@ -4053,7 +4055,7 @@ test('the guided first flip says what to do next until the first sale', () => {
   assert.match(html(E, town), /<b>2 of 7<\/b> Open a house you can afford\./);
   const l = E.listings.slice().sort((a, b) => a.asking - b.asking)[0];
   const at = { screen: 'listing', listing: l.id, tab: 'inside', open: {} };
-  assert.match(html(E, at), /<b>3 of 7<\/b> Plan it: each room's Expected tile\./);
+  assert.match(html(E, at), /<b>3 of 7<\/b> Plan the work: the Expected tile in each room, and Repair on anything Failing\./);
   l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1 }, contractor: 'gc' };
   const line = V.ruleLine(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)));
   assert.ok(line < l.asking, 'setup: the 70% rule over asking');
@@ -4581,4 +4583,47 @@ test('selling, the coach says what near your price means and what comes next, an
   for (let i = 0; i < 20 && d.phase !== 'contract'; i++) { if (d.pending) answer(); else S.tick(G); }
   assert.equal(d.phase, 'contract', 'setup: not under contract');
   assert.equal(V.coachStep(G, ui).join(' '), `7 Keep going: their inspection, ${d.contract.type === 'cash' ? '' : 'the appraisal, '}then closing.`);
+});
+
+// On a Failing or Failed system or roof, the tile that gets it past a buyer's inspection is marked 'Passes inspection';
+// with a problem found that needs more (a cracked heat exchanger needs a new furnace), the tile its fix needs is marked
+// 'Fixes it', and the plan says when the tile chosen won't fix it. (The roof and systems marked no tile, and a repair
+// chosen before knob-and-tube needed a rewire anyway was money spent twice.)
+test('a failing system marks the tile that passes inspection, and a problem found marks the tile that fixes it', () => {
+  const tags = html => [...html.matchAll(/data-t="(\d)"[^>]*>\s*(?:<i class="exp[^"]*">([^<]+)<\/i>)?/g)].filter(m => m[2]).map(m => [+m[1], m[2]]);
+  let G, l;
+  for (let seed = 1; seed < 100 && !l; seed++) { G = S.newGame(seed, { mode: 'easy' }); l = G.listings.find(x => x.house.levels.roof <= 1); }
+  assert.ok(l, 'setup: no failing roof');
+  const ui = { screen: 'plan', listing: l.id, area: 'roof', tab: 'inside', open: {} };
+  const roof = V.sheetHTML(V.areaSheet(G, ui));
+  assert.deepEqual(tags(roof), [[1, 'Passes inspection']], 'the failing roof\'s Repair isn\'t marked');
+  assert.ok(roof.includes('the tile marked Passes inspection gets it past'));
+  // A system that isn't failing marks nothing.
+  const fine = AREA_IDS.find(a => ['hvac', 'electric', 'plumbing', 'foundation'].includes(a) && l.house.levels[a] >= 2);
+  if (fine) assert.deepEqual(tags(V.sheetHTML(V.areaSheet(G, { ...ui, area: fine }))), []);
+  // A finish still marks Expected.
+  const fin = ['kitchen', 'baths', 'floors', 'paint'].find(a => l.house.levels[a] < HOODS[l.house.hood].expect - 0.5);
+  if (fin) assert.equal(tags(V.sheetHTML(V.areaSheet(G, { ...ui, area: fin })))[0][1], 'Expected');
+  // Your own house with a cracked heat exchanger found: Replace fixes it, and a Repair planned says it won't.
+  let D = null;
+  for (let seed = 1; seed < 800 && !D; seed++) {
+    const H = S.newGame(seed, { mode: 'easy' });
+    H.cash = 1e6;
+    for (const x of H.listings.filter(y => y.kind !== 'hot' && y.house.issues.includes('hx') && y.house.levels.hvac < 3)) {
+      const T = JSON.parse(JSON.stringify(H));
+      if (S.makeOffer(T, x.id, Math.round(x.asking * 1.05 / 500) * 500, 'cash', 'full').status !== 'accepted' || !T.deal.pending?.found.some(f => f.iid === 'hx')) continue;
+      S.inspectionChoice(T, 'proceed');
+      D = T; break;
+    }
+  }
+  assert.ok(D, 'setup: no house with a cracked heat exchanger found');
+  const deal = { screen: 'deal', area: 'hvac', tab: 'inside', open: {} };
+  const hv = V.sheetHTML(V.areaSheet(D, deal));
+  assert.deepEqual(tags(hv).filter(([, t]) => t !== 'Expected'), [[2, 'Fixes it']], 'Replace isn\'t marked as what fixes the heat exchanger');
+  assert.ok(hv.includes('Fixing the cracked heat exchanger takes the tile marked Fixes it.'));
+  const rows = () => V.plan(D, { screen: 'deal', tab: 'inside', open: {} }).map(x => x[1]).join('');
+  D.deal.plan.hvac = 1;
+  assert.ok(rows().includes('<span class="row-note">Repair won\'t fix the cracked heat exchanger: that takes Replace.</span>'), 'the plan doesn\'t say Repair won\'t fix it');
+  D.deal.plan.hvac = 2;
+  assert.ok(!rows().includes('row-note'), 'Replace still said it won\'t fix it');
 });

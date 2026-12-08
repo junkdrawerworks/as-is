@@ -113,7 +113,7 @@ export function coachStep(G, ui, offer = null) {
   }
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
-  if (!planned(l)) return [3, 'Plan it: each room\'s Expected tile.'];
+  if (!planned(l)) return [3, 'Plan the work: the Expected tile in each room, and Repair on anything Failing.'];
   const h = l.house, line = ruleLine(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)));
   // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
   // comes out over its asking price isn't offered more than it asks.
@@ -694,15 +694,28 @@ function dealProj(G, d, p) {
   ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}`;
 }
 
+// The highest tier a problem found in an area needs before the work starts, and its name (a found problem not yet
+// dealt with, on your own house): { tier, name }, or null.
+function needsFor(d, a) {
+  if (!d || d.workers) return null;
+  const list = Object.entries(d.issues || {}).filter(([iid, s]) => s.state === 'known' && !s.decided && ISSUES[iid].area === a && ISSUES[iid].needs);
+  if (!list.length) return null;
+  const [iid] = list.reduce((m, x) => (ISSUES[x[0]].needs > ISSUES[m[0]].needs ? x : m));
+  return { tier: ISSUES[iid].needs, name: ISSUES[iid].name };
+}
+
 function planRow(t, a) {
   const lv = t.levels[a], tier = t.plan[a] || 0;
   const target = tier ? TIER_TARGET[tier] : lv;
   const cost = tier ? round(tierCost(t.house, a, tier, lv) * crewRate(t.contractor, a, tier), 100) : 0;
   const known = t.deal ? issueList(t.deal, a) : [];
+  // A tile chosen that won't fix a problem found here: it says so, and what will.
+  const need = t.deal ? needsFor(t.deal, a) : null, short = need && tier && tier < need.tier && tierUseful(t.levels, a, need.tier);
   return `<button class="row" data-act="area" data-area="${a}">
     <span class="row-name">${AREAS[a].name}${known.length ? ' <i class="flag-dot" title="Known issue">!</i>' : ''}</span>
     <span class="row-lv">${chip(a, lv)}${tier ? `<span class="to">→</span>${chip(a, target)}` : ''}</span>
     <span class="row-tier">${tier ? `${tierName(a, tier)} · ${$(cost)}` : '<em>Leave it</em>'}</span>
+    ${short ? `<span class="row-note">${tierName(a, tier)} won't fix the ${need.name.toLowerCase()}: that takes ${tierName(a, need.tier)}.</span>` : ''}
   </button>`;
 }
 
@@ -730,9 +743,16 @@ export function areaSheet(G, ui) {
   void after;
   const hd = HOODS[h.hood];
   // Each tile shows the level it reaches. For a finish, the first tile that reaches what this neighborhood's buyers
-  // expect is marked: below it they pay a lot less, above it they barely pay more.
+  // expect is marked: below it they pay a lot less, above it they barely pay more. On a Failing or Failed system or
+  // roof, the first tile that gets it past a buyer's inspection (to Old or better) is marked; and on your own house
+  // before the work starts, with a problem found that needs more (knob-and-tube needs a rewire), the tile its fix needs
+  // is marked instead.
   const reach = n => (n ? Math.max(lv, TIER_TARGET[n]) : lv);
   const meets = isSystem(a) ? -1 : [0, 1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= hd.expect - 1e-9) ?? -1;
+  const needed = t && !t.draft ? needsFor(d, a) : null;
+  const fixes = needed && tierUseful(levels, a, needed.tier) ? needed.tier : -1;
+  const passes = isSystem(a) && lv <= 1 ? [1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= 2) ?? -1 : -1;
+  const tagOn = n => (n === fixes ? 'Fixes it' : n === passes && !(fixes > passes) ? 'Passes inspection' : n === meets ? 'Expected' : '');
   // Each tile says what it adds to the job's time with the crew chosen, against leaving this part alone: '+3 wk', or
   // 'no extra time' when the crew fits it in.
   const start = t ? S.crewStart(G, t.contractor) : 0, without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor, start) : 0;
@@ -740,8 +760,9 @@ export function areaSheet(G, ui) {
     const ok = tierUseful(levels, a, n);
     const cost = n ? round(tierCost(h, a, n, lv) * crewRate(t.contractor, a, n), 100) : 0;
     const more = n && ok ? estimateWeeks(h, levels, { ...t.plan, [a]: n }, t.contractor, start) - without : 0;
-    return `<button class="tier${tier === n ? ' on' : ''}${meets === n ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
-      ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${more > 0 ? `+${more} wk` : 'no extra time'}${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
+    const tag = tagOn(n);
+    return `<button class="tier${tier === n ? ' on' : ''}${tag ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
+      ${tag ? `<i class="exp${tag.length > 8 ? ' long' : ''}">${tag}</i>` : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${more > 0 ? `+${more} wk` : 'no extra time'}${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
     </button>`;
   }).join('') : '';
   const permits = t && [1, 2, 3].some(n => tierUseful(levels, a, n) && needsPermit(a, n)) ? ' Permits take 2–5 weeks.' : '';
@@ -752,8 +773,8 @@ export function areaSheet(G, ui) {
     ['now', `<p class="now"><b>Now:</b> ${chip(a, lv)} ${LOOKS[a][lv]}</p>
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
     ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}`],
-    t && ['tiers', `<div class="tiers">${tiers}</div>`],
-    t && ['note', `<p class="small muted">${isSystem(a) ? 'Buyers barely pay for new systems, but a failing one comes back to you at their inspection.' : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}${permits}</p>`],
+    t && ['tiers', `<div class="tiers${passes > 0 && !(fixes > passes) ? ' tall' : ''}">${tiers}</div>`],
+    t && ['note', `<p class="small muted">${isSystem(a) ? `Buyers barely pay for new systems, but a failing one comes back to you at their inspection${passes > 0 && !(fixes > passes) ? '; the tile marked Passes inspection gets it past' : ''}.` : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${fixes > 0 ? ` Fixing the ${needed.name.toLowerCase()} takes the tile marked Fixes it.` : ''}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}${permits}</p>`],
     !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
     ['done', '<div class="actions pin"><button class="btn primary wide" data-act="close">Done</button></div>'],
   ]);
