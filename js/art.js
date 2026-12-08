@@ -739,7 +739,10 @@ function atticDraw(pts, lv, roofColor) {
 }
 
 // The roof's tap area, grown by d along both slopes (its eaves narrow to nothing, and its peak is about 40 px on a
-// phone), but no lower than the eaves, where the rooms' own tap areas start.
+// phone), but no lower than the eaves, where the rooms' own tap areas start. 16 keeps a 44 px square in it on a 390 px
+// phone (the cutaway is 338 px wide there, so 52 units) for every style; a cape's, with its half story taking the
+// middle of the attic, is grown into the sky until there's one beside the half story.
+const ROOF_PAD = 16, HALF_STORY_ROOF_PAD = 40;
 function padRoof([[x0, y0], [xa, ya], [x1]], d) {
   const len = Math.hypot(xa - x0, ya - y0), rise = y0 - ya;
   return [[x0 - d * len / rise, y0], [xa, ya - d * len / (xa - x0)], [x1 + d * len / rise, y0]];
@@ -915,7 +918,7 @@ export function cutaway(h, lv, opts = {}) {
     for (const g of regions) {
       const sel = opts.selected === g.area ? ' sel' : '';
       s += `<g class="hot${sel}" data-act="area" data-area="${esc(g.area)}" tabindex="0" role="button" aria-label="${esc(g.label)}"><title>${esc(g.label)}</title>`;
-      s += g.area === 'roof' ? P(padRoof(lay.roof, 10), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : g.pts ? P(g.pts, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
+      s += g.area === 'roof' ? P(padRoof(lay.roof, halfRoom ? HALF_STORY_ROOF_PAD : ROOF_PAD), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : g.pts ? P(g.pts, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
       s += '</g>';
     }
   }

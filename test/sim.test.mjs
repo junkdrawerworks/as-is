@@ -4354,3 +4354,44 @@ test('each house style looks like itself, and the garages a listing names are dr
     assert.ok(bars[1][1] > 198 && bars[1][1] + 5 < 232, `${style} in ${hood}: the yard's bar isn't on the lawn`);
   }
 });
+
+// Every tap area in the cutaway holds a square a thumb can hit, 44 px on a 390 px phone (the cutaway is 338 px wide
+// there, so 52 of its 400 units), counting only what's on top: the cape's half story takes the middle of its attic, so
+// its roof's tap area is grown into the sky beside it. And each room's tap area is over the room drawn there.
+test('every cutaway tap area holds a 44 px square on a phone, over what it opens', async () => {
+  const A = await import('../js/art.js');
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 2]));
+  const house = (style, hood, fs = []) => ({ id: 3, style, hood, stories: style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1, address: '42 Depot St', features: fs.map(x => [x, 0]), colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } });
+  const inPoly = (pts, x, y) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  const kinds = [['ranch', 'maple'], ['ranch', 'maple', ['Carport, no garage']], ['ranch', 'ridgeline'], ['colonial', 'brookfield'], ['colonial', 'ridgeline'], ['bungalow', 'railside'], ['cape', 'railside']];
+  for (const [style, hood, fs] of kinds) {
+    const svg = A.cutaway(house(style, hood, fs), lv, { tappable: true });
+    // Each tap area's shapes, in the order they're drawn (a later one is on top).
+    const hots = [...svg.matchAll(/<g class="hot[^"]*" data-act="area" data-area="(\w+)"[^>]*aria-label="([^"]+)"><title>[^<]*<\/title>(.*?)<\/g>/g)].map(([, area, label, inner]) => ({
+      area, label,
+      shapes: [...inner.matchAll(/<polygon points="([^"]+)"/g)].map(m => ({ pts: m[1].split(' ').map(p => p.split(',').map(Number)) }))
+        .concat([...inner.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => ({ rect: m.slice(1).map(Number) }))),
+    }));
+    const hit = (g, x, y) => g.shapes.some(s => (s.pts ? inPoly(s.pts, x, y) : x >= s.rect[0] && x <= s.rect[0] + s.rect[2] && y >= s.rect[1] && y <= s.rect[1] + s.rect[3]));
+    // What a tap at each unit lands on, then the biggest square of each.
+    const best = new Map(hots.map(g => [g.label, 0])), prev = new Array(400).fill(0), cur = new Array(400).fill(0), top = new Array(400);
+    let above = new Array(400).fill(null);
+    for (let y = 0; y < 300; y++) {
+      for (let x = 0; x < 400; x++) {
+        let on = null;
+        for (const g of hots) if (hit(g, x + 0.5, y + 0.5)) on = g.label;
+        top[x] = on;
+        cur[x] = !on ? 0 : x && on === top[x - 1] && on === above[x] && on === above[x - 1] ? 1 + Math.min(prev[x], cur[x - 1], prev[x - 1]) : 1;
+        if (on && cur[x] > best.get(on)) best.set(on, cur[x]);
+      }
+      prev.splice(0, 400, ...cur);
+      above = [...top];
+    }
+    for (const [label, side] of best) assert.ok(side >= 52, `${style} in ${hood}${fs ? `, ${fs}` : ''}: the ${label}'s tap area holds only a ${side}-unit square (${Math.round(side * 338 / 400)} px on a phone)`);
+    // A room's tap area is the room drawn there.
+    for (const g of hots.filter(x => !['roof', 'hvac', 'plumbing', 'electric', 'foundation'].includes(x.area))) {
+      const s = g.shapes[0];
+      if (s.rect) assert.ok(svg.includes(`<svg x="${s.rect[0]}" y="${s.rect[1]}" width="${s.rect[2]}" height="${s.rect[3]}" viewBox`), `${style} in ${hood}: the ${g.label}'s tap area isn't over a room`);
+    }
+  }
+});
