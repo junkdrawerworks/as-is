@@ -1025,7 +1025,7 @@ test('area sheets frame their subject: rooms to scale, a big floor, the roof fil
     for (const a of ['kitchen', 'baths', 'floors', 'paint']) assert.match(A.detail(h, lv, a), /^<svg viewBox="0 0 360 220"[^>]*><svg width="360" height="220" viewBox="0 0 180 110">/, `${a} isn't drawn at the cutaway's scale`);
     const floor = A.detail(h, lv, 'floors').match(/<rect x="0" y="([\d.]+)" width="180" height="([\d.]+)" fill="#b8a58a"/);
     assert.ok(floor && Math.abs(+floor[2] / 110 - 0.34) < 0.01, 'the Floors sheet\'s floor isn\'t the lower third');
-    for (const a of ['hvac', 'plumbing', 'electric', 'foundation']) assert.match(A.detail(h, lv, a), new RegExp(`^<svg [^>]*aria-label="${AREAS[a].name}"`));
+    for (const a of ['hvac', 'plumbing', 'electric', 'foundation']) assert.match(A.detail(h, lv, a), new RegExp(`^<svg [^>]*aria-label="${AREAS[a].name.replace('&', '&amp;')}"`));
   }
 });
 
@@ -4163,4 +4163,51 @@ test('the key under the cards folds away once a house has sold', () => {
   G.flips.push({ profit: 1000, sold: 1, lines: [] });
   assert.match(town(), /<details class="small muted tag-legend" data-details="key"><summary>What the tags and 'to close' mean<\/summary><p>To close: the cash it takes/);
   assert.ok(town({ open: { key: true } }).includes('data-details="key" open>'));
+});
+
+// A drawing doesn't trust its input: a label, an address, a problem's name or a colour holding markup goes into the
+// SVG as text. (A pasted run code once put a house's address into the listing's drawing as aria-label="...".)
+// wellFormed: every tag closed in order, every attribute quoted with no < or " inside it, and no bare < or & in text.
+function wellFormed(svg) {
+  const stack = [];
+  let i = 0;
+  while (i < svg.length) {
+    const lt = svg.indexOf('<', i);
+    const text = svg.slice(i, lt < 0 ? svg.length : lt);
+    if (/&(?!(amp|lt|gt|quot|#39);)/.test(text) || text.includes('>')) return `bad text: ${text.slice(0, 60)}`;
+    if (lt < 0) break;
+    const m = svg.slice(lt).match(/^<(\/?)([a-zA-Z][\w:-]*)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>/);
+    if (!m) return `bad tag at ${svg.slice(lt, lt + 80)}`;
+    for (const [, v] of m[3].matchAll(/="([^"]*)"/g)) if (/&(?!(amp|lt|gt|quot|#39);)/.test(v)) return `bad attribute: ${v}`;
+    if (m[1]) { if (stack.pop() !== m[2]) return `</${m[2]}> closes nothing open`; }
+    else if (!m[4]) stack.push(m[2]);
+    i = lt + m[0].length;
+  }
+  return stack.length ? `left open: ${stack.join(' ')}` : '';
+}
+test('a drawing escapes every text it\'s given', async () => {
+  const A = await import('../js/art.js');
+  const bad = `<img src=x onerror="alert(1)"> & 'it'`, escaped = '&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;it&#39;';
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 3]));
+  for (const [style, stories] of Object.entries({ ranch: 1, colonial: 2, bungalow: 1, cape: 1.5 })) {
+    const h = { id: 3, style, stories, address: `12 ${bad}`, colors: { siding: `#c9b48f${bad}`, trim: '#f4efe4', roof: `#5b5550"${bad}`, door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+    const issues = [{ area: 'roof', name: bad }, { area: 'curb', name: bad }, { area: 'electric', name: bad }];
+    const drawings = {
+      exterior: A.exterior(h, lv, { label: bad, issues, phase: 'listed', tappable: true }),
+      cutaway: A.cutaway(h, lv, { label: bad, issues, tappable: true, progress: { kitchen: 0.5 } }),
+      kitchen: A.detail(h, lv, 'kitchen', { label: bad, issues: [{ area: 'kitchen', name: bad }] }),
+      electric: A.detail(h, lv, 'electric', { label: bad, issues }),
+      roof: A.detail(h, lv, 'roof', { label: bad, issues }),
+    };
+    for (const [what, svg] of Object.entries(drawings)) {
+      assert.equal(wellFormed(svg), '', `${style} ${what}: not well-formed`);
+      assert.ok(svg.includes(`aria-label="${escaped}"`), `${style} ${what}: the label isn't escaped`);
+      assert.ok(!svg.includes('<img') && !svg.includes('onerror="'), `${style} ${what}: markup from the input got in`);
+    }
+    assert.ok(drawings.exterior.includes(`<title>${escaped}</title>`) && drawings.cutaway.includes(`<title>${escaped}</title>`), `${style}: a problem's name isn't escaped`);
+  }
+  // Ordinary text comes through as it was.
+  const h = { id: 3, style: 'ranch', stories: 1, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+  assert.match(A.exterior(h, lv, { label: '42 Depot St' }), /aria-label="42 Depot St"/);
+  assert.equal(wellFormed(A.exterior(h, lv, {})), '');
 });

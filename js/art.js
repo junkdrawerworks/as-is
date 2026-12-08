@@ -3,6 +3,12 @@
 import { AREAS, ISSUES } from './data.js';
 
 const INK = '#3d352d';
+// Text that comes from outside a drawing (a label, a house's address and number, a problem's name, a house's colours)
+// goes in as text, never as markup: a drawing doesn't trust its input.
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = s => String(s).replace(/[&<>"']/g, ch => ESC[ch]);
+// A house's colours, escaped the same way (the tree's number stays a number).
+const huesOf = h => Object.fromEntries(Object.entries(h.colors || {}).map(([k, v]) => [k, typeof v === 'number' ? v : esc(v)]));
 // Ids for gradients, clips, hatching and masks. Each drawing is made with placeholders and seal() names them after
 // the finished drawing, so the same drawing is always the same HTML (the page then leaves it alone instead of
 // rebuilding it), and two different drawings on one page never share an id.
@@ -139,7 +145,7 @@ function doorDraw([x, y, w, hgt], lv, colors) {
   if (lv >= 4) s += R(x - 12, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x - 9.5, y + 11, 2, '#ffe9a8') + R(x + w + 7, y + 6, 5, 9, '#2b2b2b', 'rx="1"') + C(x + w + 9.5, y + 11, 2, '#ffe9a8');
   // The house number over the door, or beside it under the lantern where the eave is too low (the cape's).
   const [nx, ny] = colors.numBeside ? [x + w + 3, y + 18] : [x + w / 2 - 6, y - 12];
-  if (lv >= 3) s += R(nx, ny, 12, 6, '#2b2b2b', 'rx="1"') + `<text x="${nx + 6}" y="${ny + 4.5}" font-size="5" text-anchor="middle" fill="#fff" font-family="sans-serif">${(colors.num || 12)}</text>`;
+  if (lv >= 3) s += R(nx, ny, 12, 6, '#2b2b2b', 'rx="1"') + `<text x="${nx + 6}" y="${ny + 4.5}" font-size="5" text-anchor="middle" fill="#fff" font-family="sans-serif">${esc(colors.num || 12)}</text>`;
   return s;
 }
 
@@ -177,10 +183,10 @@ function landscape(lay, lv, r, door) {
 }
 
 export function exterior(h, lv, opts = {}) {
-  const lay = layout(h), r = rnd(h.id * 97 + 13), c = h.colors;
+  const lay = layout(h), r = rnd(h.id * 97 + 13), c = huesOf(h);
   const curb = lv.curb, roof = lv.roof;
   const [bx, by, bw, bh] = lay.body;
-  let s = `<svg viewBox="${opts.viewBox || '0 0 400 250'}" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${opts.label || 'The front of the house'}"${opts.fill ? ' preserveAspectRatio="xMidYMax slice"' : ''}>`;
+  let s = `<svg viewBox="${esc(opts.viewBox || '0 0 400 250')}" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${esc(opts.label || 'The front of the house')}"${opts.fill ? ' preserveAspectRatio="xMidYMax slice"' : ''}>`;
   const sky = id('sky');
   s += `<defs><linearGradient id="${sky}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcd8e6"/><stop offset="1" stop-color="#eef0e4"/></linearGradient></defs>`;
   s += R(0, 0, 400, 250, `url(#${sky})`);
@@ -194,7 +200,7 @@ export function exterior(h, lv, opts = {}) {
   if (curb >= 5) for (let y = 203; y < 232; y += 6) s += L(dx - 13, y, dx + 13, y, '#a99e8b', 0.6);
   if (curb <= 2) s += `<path d="M${dx - 6} 205 l5 7 l-3 6 l6 8" stroke="#8d877b" fill="none" stroke-width=".8"/>`;
   if (curb === 5) for (const yy of [210, 224]) s += R(dx - 19, yy - 6, 2, 6, '#2b2b2b') + C(dx - 18, yy - 7, 1.6, '#ffe9a8') + R(dx + 17, yy - 6, 2, 6, '#2b2b2b') + C(dx + 18, yy - 7, 1.6, '#ffe9a8');
-  s += treeDraw(h.colors.tree % 2 ? 30 : 372, 206, h.colors.tree, curb);
+  s += treeDraw(c.tree % 2 ? 30 : 372, 206, c.tree, curb);
   if (lay.chimney) s += R(...lay.chimney, '#9c5b48', ST(1)) + R(lay.chimney[0] - 2, lay.chimney[1] - 3, lay.chimney[2] + 4, 4, '#7d4636', ST(0.8));
   s += sidingDraw(bx, by, bw, bh, c.siding, curb, h.id + 3);
   if (lay.garage) {
@@ -290,7 +296,7 @@ export function roofBox(h) {
 }
 
 function flag(x, y, text) {
-  return `<g class="flag">${R(x - 7, y - 7, 14, 14, '#c0392b', 'rx="3" stroke="#fff" stroke-width="1.5"')}<text x="${x}" y="${y + 3.5}" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">!</text><title>${text}</title></g>`;
+  return `<g class="flag">${R(x - 7, y - 7, 14, 14, '#c0392b', 'rx="3" stroke="#fff" stroke-width="1.5"')}<text x="${x}" y="${y + 3.5}" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="800">!</text><title>${esc(text)}</title></g>`;
 }
 
 // ================= Inside =================
@@ -692,7 +698,7 @@ function roomArt(kind, w, hgt, lv, r, furnish, floor) {
 export function cutaway(h, lv, opts = {}) {
   const lay = rooms(h), r = rnd(h.id * 31 + 7);
   // Tappable, it's a group of buttons (one per area) rather than a picture, so a screen reader reaches them.
-  let s = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${opts.label || 'Inside the house, with the front wall taken off'}">`;
+  let s = `<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" class="art" role="${opts.tappable ? 'group' : 'img'}" aria-label="${esc(opts.label || 'Inside the house, with the front wall taken off')}">`;
   s += R(0, 0, 400, 300, '#dfe9ec');
   s += R(0, lay.ground, 400, 92, '#8b6a4a');
   for (let i = 0; i < 70; i++) s += C(r() * 400, lay.ground + 4 + r() * 88, 0.6 + r() * 1.2, '#a5835f');
@@ -702,7 +708,7 @@ export function cutaway(h, lv, opts = {}) {
   void base;
   const [bx, by, bw, bh] = lay.base;
   s += R(bx - 6, lay.floors[0][1] - 2, bw + 12, lay.ground - lay.floors[0][1] + 2, '#f1ece2', ST(1.2));
-  s += atticDraw(lay.roof, lv.roof, h.colors.roof);
+  s += atticDraw(lay.roof, lv.roof, huesOf(h).roof);
   for (const [x, y, w, hgt, kind] of lay.floors) {
     s += `<svg x="${x}" y="${y}" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" overflow="hidden">${roomArt(kind, w, hgt, lv, r, opts.furnish)}</svg>`;
     s += R(x, y, w, hgt, 'none', ST(1.2));
@@ -751,7 +757,7 @@ export function cutaway(h, lv, opts = {}) {
   if (opts.tappable) {
     for (const g of regions) {
       const sel = opts.selected === g.area ? ' sel' : '';
-      s += `<g class="hot${sel}" data-act="area" data-area="${g.area}" tabindex="0" role="button" aria-label="${g.label}"><title>${g.label}</title>`;
+      s += `<g class="hot${sel}" data-act="area" data-area="${esc(g.area)}" tabindex="0" role="button" aria-label="${esc(g.label)}"><title>${esc(g.label)}</title>`;
       s += g.area === 'roof' ? P(padRoof(lay.roof, 10), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
       s += '</g>';
     }
@@ -787,13 +793,13 @@ export function detail(h, lv, area, opts = {}) {
     // are sized for the cutaway's rooms, and at the sheet's full width they were doll-sized beside a full-size tub. On
     // the Floors sheet the floor takes the lower third. The flags go over it in the sheet's own units.
     const room = roomArt(kind, w / 2, hgt / 2, lv, r, opts.furnish, area === 'floors' ? 0.34 : undefined);
-    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || ROOM_LABEL[kind]}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${w / 2} ${hgt / 2}">${room}</svg>${flags(opts.issues, at)}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${esc(opts.label || ROOM_LABEL[kind])}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${w / 2} ${hgt / 2}">${room}</svg>${flags(opts.issues, at)}</svg>`;
   }
   const w = 400, hgt = 200;
   // Like a room, the basement is drawn smaller and scaled up (by 1.5), so its fittings (a thermostat, an outlet, a
   // service tag) are big enough to tell one level from the next. Everything else sits at the same fractions.
   const k = 1.5;
-  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${opts.label || AREAS[area]?.name || area}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${f(w / k)} ${f(hgt / k)}">${basement(w / k, hgt / k, lv, r)}</svg>`;
+  let s = `<svg viewBox="0 0 ${w} ${hgt}" xmlns="http://www.w3.org/2000/svg" class="art" role="img" aria-label="${esc(opts.label || AREAS[area]?.name || area)}"><svg width="${w}" height="${hgt}" viewBox="0 0 ${f(w / k)} ${f(hgt / k)}">${basement(w / k, hgt / k, lv, r)}</svg>`;
   // A system's problem goes on its spotlight, at its top left and down from there, never as high as the slider's tags
   // where they reach. That keeps it on the 'Now' side of the slider, which starts through the middle of the equipment
   // (SPLIT). The foundation's, with the slider down the middle, at the left below the tags.
