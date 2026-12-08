@@ -2,29 +2,31 @@
 
 **Play it: [as-is.junkdrawer.works](https://as-is.junkdrawer.works/)**
 
-**A house-flipping game where some flips lose money.** You start with $110,000 and a hard-money lender in a made-up town with four neighborhoods. Buy a house, decide what to fix and how far to take it, and live with what the walls were hiding, the crew you hired and the buyer's inspector. Every flip ends with a ledger of where the money went. Get to $1,000,000, or go broke trying.
+**A house-flipping game where some flips lose money.** You start with cash ($150,000 in Easier, $110,000 in As-Is and Hard) and a hard-money lender in a made-up town with four neighborhoods. Buy a house, decide what to fix and how far to take it, and live with what the walls were hiding, the crew you hired and the buyer's inspector. Every flip ends with a ledger of where the money went. Get to $1,000,000, or go broke trying.
 
 <p align="center">
-  <img src="docs/phone-town.png" alt="The listings screen: the market, then houses for sale with a drawing of each, a line on what to do first and a key to the tags" width="200">
+  <img src="docs/phone-town.png" alt="The listings screen in an Easier run: the guided first flip's first step, the market, then houses for sale with a drawing of each, what each takes to close, and a key to the tags" width="200">
   &nbsp;
   <img src="docs/phone-plan.png" alt="Planning a kitchen: a before-and-after slider between the dated oak kitchen and an updated white one, with four tiers, their costs and the level each reaches" width="200">
   &nbsp;
-  <img src="docs/phone-job.png" alt="The job site: the house drawn with its front wall off, rooms hatched where the crew is working, outlined where work is waiting and checked where it's done, then the week, money spent and crew, and the week clock pinned at the bottom" width="200">
+  <img src="docs/phone-job.png" alt="The job site: the cash and what's owed side by side in the top bar, the hard-money loan and what's left of the lender's money for the work under it, then the house drawn with its front wall off, rooms hatched where the crew is working, outlined where work is waiting and checked where it's done, then the week, money spent and crew, and the week clock pinned at the bottom" width="200">
   &nbsp;
-  <img src="docs/phone-ledger.png" alt="The ledger after a sale: a Flipped stamp over a profit of $152,095, a before-and-after slider of the house with its Sold sign, and the costs line by line" width="200">
+  <img src="docs/phone-ledger.png" alt="The ledger after a sale: a Flipped stamp over a profit of $50,928, a before-and-after slider of the house with its Sold sign, and the costs line by line" width="200">
 </p>
 
 ## How it plays
 
+- **Choose how hard.** Easier (sellers come down more, walls hide less, buyers ask for less, and most starter houses are in Maple Heights), As-Is, or Hard (the game as it first was). Easier walks you through your first flip one step at a time, a line at the top of each screen; the others offer to.
 - **Every house is drawn from its condition.** Each area (kitchen, baths, floors, paint, curb appeal, roof, heating, electrical, plumbing, foundation) has a level from gutted to high-end, and the drawings show it. Pick a tier and a slider shows the area now and after.
 - **The neighborhood sets the ceiling.** Buyers in each one expect a finish level. Fall short and they pay much less; go past it and they barely pay more. Recent sales are there to read.
 - **Sellers price houses, not you.** Most listings don't pencil out. Each one says what it takes to close and what it's like, in the seller's agent's words. A hot listing takes one blind offer, until a month goes by without its bidding war; a stale one takes a lowball. Waiting a month is free, and afterward the new houses and the price cuts are marked. A plan says what you'd make, and what to set aside for what the walls are hiding.
 - **The market has seasons.** Booms, steady stretches, cooling and the odd bust, each lasting a year to three and announced with a headline. A boom brings hot listings and bidding wars; a cooling market brings motivated sellers and price cuts while prices slip. Work costs follow prices.
-- **Financing and inspections are choices.** Cash or hard money (85% of the price and 1.5 points, at a rate about 4.5 percentage points over mortgage rates, 11% to start, plus most of the work if the after-repair value supports it, with three months of payments in reserve). Waive the inspection to win the house, or pay to find out what's hiding.
+- **Financing and inspections are choices.** Cash or hard money (85% of the price and 1.5 points, at a rate about 4.5 percentage points over mortgage rates, 11% to start, plus most of the work if the after-repair value supports it, with three months of payments in reserve). The lender starts small: houses up to $225,000 ($250,000 in Easier) until you've sold two at a profit, up to $425,000 until four, then anything. Waive the inspection to win the house, or pay to find out what's hiding.
 - **The job runs week by week.** Crews differ in price, speed and how often they cut corners or walk off. Permits take weeks. Demo finds knob-and-tube wiring, rotted subfloors and mold. Every week costs interest, taxes, insurance and utilities, and running out of cash means a private lender at 15% or a sale to an investor at a discount.
 - **Selling is its own fight.** Offers come from cash, conventional and FHA buyers. Their inspectors find what you skipped, appraisals come in low, FHA lenders require repairs.
 - **Or keep it as a rental.** Once a tenant can live in it, rent a house out and it runs on its own, rent in and repairs out each week, while you flip the next one. Each rental has a line on the listings and in your record saying what it rents for and clears a month. Once the year's lease is up you can sell it the usual way.
 - **The ledger.** Each flip ends with every dollar in and out, what each part of the work cost against what it added to the price, and a few lines on what went right or wrong.
+- **Money at a glance, and milestones.** The top bar says your cash and everything you owe side by side, and who it's owed to (the hard-money loan as drawn, a private loan, the rentals' mortgages, and while the work runs, what's left of the lender's money for it); on a phone only that line stays pinned. Milestones on the way to $1M (the first flip that made money, each neighborhood, each step of the lender's ladder, $250,000 and $500,000) are said once and kept in your record, and after $1M the goal moves to $2.5M, then $5M.
 - No account and no server. The run is saved in your browser. It works offline and installs to a phone's home screen.
 
 ## Running it
@@ -34,7 +36,7 @@ It's a static site: plain HTML, CSS and JavaScript, with no build step.
 ```sh
 npx serve .                   # or any static file server, then open the printed address
 npm test                      # the engine's tests, then a whole flip in Chromium through the real page (needs Playwright)
-node test/balance.mjs [runs]  # loss rate and profit per sale for the casual and careful bots
+node test/balance.mjs [runs]  # loss rate, profit per sale and runs gone broke for the casual, careful and newcomer bots, in each mode
 node tools/screenshots.mjs    # redraws docs/*.png and og.png
 node tools/make-icons.mjs     # redraws the PNG icons from icon.svg
 npm run build                 # optional: dist/as-is.html, the whole game in one file (needs esbuild: npm install)
@@ -46,14 +48,14 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 ### Files
 
-- `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews and the hidden problems.
+- `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews, the hidden problems, and the numbers each mode changes.
 - `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
 - `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, rentals and the ledger), and opens a saved run, keeping one it can't read.
 - `js/rng.js`: the seeded random numbers. The run's generator is saved with it, so the same choices from the same save always play out the same way.
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.
 - `js/edge-guard.js`: keeps a drag on the slider near the screen's edge from turning into Android's Back.
-- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs, `balance.mjs` runs the bots for the balance check, `e2e.mjs` plays a flip in the real page, and `fixtures/` holds runs saved by earlier versions that must still load and finish.
+- `test/`: `sim.test.mjs` checks the engine, `bot.mjs` plays whole runs (a casual player, a careful one, a newcomer who does what the screens lead to, and two that overreach), `balance.mjs` runs the bots for the balance check in each mode, `e2e.mjs` plays a flip in the real page, and `fixtures/` holds runs saved by earlier versions that must still load and finish.
 - `scripts/build.mjs`: `npm run build` bundles the game into `dist/as-is.html`, one self-contained file, and `dist/artifact.html`, the same page without its `<html>` wrapper for hosts that supply their own. `dist/` isn't committed.
 - `fonts/`: Bricolage Grotesque and Public Sans (SIL Open Font License), served from here so nothing loads from elsewhere.
 - `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.

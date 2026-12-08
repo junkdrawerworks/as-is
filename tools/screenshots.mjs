@@ -43,7 +43,8 @@ const settle = page => page.evaluate(() => Promise.race([
 const setup = (page, until) => page.evaluate(async ({ seed, until }) => {
   const A = window.__asis, S = A.S;
   const M = await import('./js/model.js');
-  const G = S.newGame(seed);
+  // An Easier run, the one a new player is pointed to, with its guided first flip.
+  const G = S.newGame(seed, { mode: 'easy' });
   A.G = G;
   // The listing whose numbers look best, the way a careful player would pick. The town is shown as a new player sees
   // it, before any plan; the plan goes on that listing after.
