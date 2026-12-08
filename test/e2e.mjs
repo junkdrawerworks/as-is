@@ -829,6 +829,46 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// Save the before and after: a ledger's button makes a 1200 px picture of the house as bought and as sold, with the
+// stamp and the profit under them, shows it, and offers it to the share sheet (where it takes files) or as a download.
+{
+  const { c, p, errors } = await fresh({}, () => {
+    window.__shared = [];
+    navigator.canShare = d => !!d?.files?.length;
+    navigator.share = d => { window.__shared.push(d.files.map(f => [f.name, f.type, f.size])); return Promise.resolve(); };
+  });
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  assert.equal(await sellIt(p), 'closed');
+  const address = await p.evaluate(() => window.__asis.G.deal.summary.address);
+  await p.locator('[data-act="save-pic"]').scrollIntoViewIfNeeded();
+  await p.tap('[data-act="save-pic"]');
+  await until(() => p.$eval('.save-pic img', i => i.complete && i.naturalWidth > 0).catch(() => false), 10000, 'the picture didn\'t show');
+  const pic = await p.$eval('.save-pic img', i => [i.naturalWidth, i.naturalHeight, i.alt]);
+  assert.equal(pic[0], 1200, 'the picture isn\'t 1200 px wide');
+  assert.ok(pic[1] > 600 && pic[1] < 900, `the picture is ${pic[1]} px tall`);
+  assert.ok(pic[2].startsWith(`${address}, when you bought it and when you sold it: `), 'the picture says nothing to a screen reader');
+  const link = await p.$eval('.save-pic a[download]', a => [a.getAttribute('download'), a.href.startsWith('blob:')]);
+  assert.ok(/^as-is-[a-z0-9-]+\.png$/.test(link[0]) && link[1], `the download isn't the picture: ${link}`);
+  await p.tap('[data-act="share-pic"]');
+  const shared = await p.evaluate(() => window.__shared);
+  assert.equal(shared.length, 1, 'Share it didn\'t open the share sheet');
+  assert.deepEqual(shared[0].map(([n, t]) => [n, t]), [[link[0], 'image/png']]);
+  assert.ok(shared[0][0][2] > 20000, 'the picture shared is nearly empty');
+  // Its pixels: the house on both sides, light behind it.
+  const px = await p.evaluate(async () => {
+    const img = document.querySelector('.save-pic img'), cv = document.createElement('canvas');
+    cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const x = cv.getContext('2d'); x.drawImage(img, 0, 0);
+    const at = (a, b) => [...x.getImageData(a, b, 1, 1).data].slice(0, 3);
+    return { corner: at(4, 4), left: at(300, 200), right: at(900, 200) };
+  });
+  assert.deepEqual(px.corner, [243, 238, 228], 'the picture\'s background isn\'t the page\'s light one');
+  assert.notDeepEqual(px.left, px.corner, 'nothing drawn on the left');
+  assert.notDeepEqual(px.right, px.corner, 'nothing drawn on the right');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // The seller's counter stays open: closing the offer sheet, or a reload, brings it back with Take it and Walk away,
 // and the listing says it.
 {
@@ -1273,6 +1313,8 @@ else {
   await p.tap('.card');
   assert.ok((await p.$$('svg.art g.hot')).length >= 9, 'the one-file copy didn\'t open a listing');
   assert.ok(await p.evaluate(() => document.documentElement.hasAttribute('data-single')), 'the one-file copy doesn\'t know it\'s the one-file copy');
+  // Its host may block downloads: a ledger has no Save the before and after.
+  assert.equal(await p.evaluate(() => window.__asis.ui.single), true, 'the one-file copy would offer to save a picture');
   assert.equal(await p.evaluate(async () => !!window.__swAsked || (await navigator.serviceWorker?.getRegistrations().catch(() => []))?.length > 0), false, 'the one-file copy registered a service worker');
   assert.deepEqual(errors, [], 'errors in the one-file copy');
   assert.deepEqual(elsewhere, [], 'the one-file copy loaded something from elsewhere');

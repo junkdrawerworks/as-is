@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import * as V from './views.js';
 import { guardEdges } from './edge-guard.js';
-import { AREA_IDS, MODES } from './data.js';
+import { AREA_IDS, MODES, HOODS } from './data.js';
 
 const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable', RECORDS = 'as-is.records';
 // The screens that aren't about the run being played: no top bar, no guided line, no sheet over them.
@@ -45,7 +45,7 @@ const shared = (() => {
 // The link to a town: at this address, or the game's own from the one-file copy (shown inside another site).
 const townLink = (town, mode) => `${!document.documentElement.hasAttribute('data-single') && /^https?:$/.test(location.protocol) ? location.origin + location.pathname : SITE}?town=${town}&mode=${mode}`;
 const ui = {
-  shared,
+  shared, single: document.documentElement.hasAttribute('data-single'),
   screen: G && !G.over && !shared ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
   hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {}, unreadable,
   noStore: !keeps && !window.claude?.hot ? NO_STORE : '',
@@ -424,6 +424,18 @@ const actions = {
     openCopy(next, save);
   },
   'carry-open': () => { if (ui.carry?.next) openCopy(ui.carry.next, ui.carry.save); },
+  // The ledger's before and after as a picture, then offered to the share sheet or as a download.
+  'save-pic': async el => {
+    const sum = ledgerOpen();
+    if (!sum || ui.picking) return;
+    ui.picking = true; render();
+    try { setPic(await picture(sum), el.dataset.key); } catch (err) { console.error(err); toast('The picture didn\'t draw. Try again.'); } finally { ui.picking = false; render(); }
+  },
+  'share-pic': async () => {
+    const p = ui.pic;
+    if (!p) return;
+    try { await navigator.share({ files: [p.file], title: p.title }); } catch (e) { if (e?.name !== 'AbortError') toast('The share sheet didn\'t open: Download it instead.'); }
+  },
   // Shared through the phone's share sheet, else copied; failing both, the link is shown to copy by hand.
   'share-town': async el => {
     const url = townLink(+el.dataset.town, el.dataset.mode);
@@ -611,6 +623,78 @@ async function copy(textP) {
     }
   } catch { /* writeText, then */ }
   try { await navigator.clipboard.writeText(await textP); return true; } catch { return false; }
+}
+
+// ---------- The before and after, as a picture ----------
+// The ledger on screen: a past run's, this run's, or the one just closed.
+function ledgerOpen() {
+  if (ui.screen === 'past-ledger') return getRecords().find(e => e.seed === ui.past)?.flips[ui.flip] || null;
+  if (ui.screen === 'ledger') return G?.flips[ui.flip] || null;
+  return G?.deal?.phase === 'closed' ? G.deal.summary : null;
+}
+// Its picture: 1200 px wide, the house as bought and as sold side by side (outside or in, as the ledger shows it), the
+// stamp, the profit, the address, the neighborhood and the weeks under them, and the game's name and address at the foot.
+// Light, whatever the page's theme, since it's going elsewhere. Resolves to a PNG blob and its size.
+const HOOD_NAME = id => HOODS[id]?.name || '';
+const PIC = { bg: '#f3eee4', card: '#fffdf8', ink: '#23211e', muted: '#6d675d', line: '#ded5c5', up: '#2c7a4b', thin: '#9a5b12', down: '#b23b2b', even: '#6d675d' };
+// A drawing as an image to paint, at the size given (from a blob: the same site's, so the picture can still be saved).
+const svgImage = async (svg, w, h) => {
+  const img = new Image(), url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${w}" height="${h}" `)], { type: 'image/svg+xml' }));
+  try { img.src = url; await img.decode(); } finally { URL.revokeObjectURL(url); }
+  return img;
+};
+async function picture(sum) {
+  const art = V.beforeAfter(sum, V.ledgerTab(ui, sum)), verdict = S.verdictOf(sum), tone = PIC[S.VERDICT_TONE[verdict] || 'even'];
+  const W = 1200, pad = 44, gap = 24, pw = (W - 2 * pad - gap) / 2, ph = Math.round(pw * art.aspect), top = pad;
+  const H = top + ph + 400;
+  await Promise.all(['800 40px Bricolage', '700 40px Bricolage', '400 20px "Public Sans"', '600 20px "Public Sans"'].map(f => document.fonts.load(f).catch(() => null)));
+  const [before, after] = await Promise.all([svgImage(art.before, pw * 2, ph * 2), svgImage(art.after, pw * 2, ph * 2)]);
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  const display = '"Bricolage", "Avenir Next", "Segoe UI", system-ui, sans-serif', body = '"Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
+  const round = (x, y, w, h, r) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); };
+  c.fillStyle = PIC.bg; c.fillRect(0, 0, W, H);
+  [[before, 'Bought'], [after, 'Sold']].forEach(([img, tag], i) => {
+    const x = pad + i * (pw + gap);
+    c.save(); round(x, top, pw, ph, 18); c.clip(); c.drawImage(img, x, top, pw, ph); c.restore();
+    c.font = `700 22px ${body}`;
+    const tw = c.measureText(tag).width + 28;
+    c.fillStyle = 'rgba(35, 33, 30, .82)'; round(x + 14, top + 14, tw, 38, 10); c.fill();
+    c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(tag, x + 28, top + 34);
+  });
+  // The stamp, tilted as the ledger's is.
+  const cx = W / 2, y0 = top + ph + 30;
+  c.save();
+  c.translate(cx, y0 + 34); c.rotate(-4 * Math.PI / 180);
+  c.font = `800 34px ${display}`; if ('letterSpacing' in c) c.letterSpacing = '5px';
+  const word = verdict.toUpperCase(), sw = c.measureText(word).width + 44;
+  c.strokeStyle = tone; c.lineWidth = 5; round(-sw / 2, -30, sw, 60, 10); c.stroke();
+  c.fillStyle = tone; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(word, 0, 2);
+  c.restore();
+  if ('letterSpacing' in c) c.letterSpacing = '0px';
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  c.fillStyle = tone; c.font = `800 96px ${display}`;
+  c.fillText(`${sum.profit >= 0 ? '' : '−'}${S.money(Math.abs(sum.profit))}`, cx, y0 + 168);
+  c.fillStyle = PIC.ink; c.font = `700 40px ${display}`;
+  c.fillText(sum.address, cx, y0 + 222);
+  c.fillStyle = PIC.muted; c.font = `400 26px ${body}`;
+  c.fillText(`${HOOD_NAME(sum.hood)} · ${V.plural(sum.weeks, 'week')} from closing to closing`, cx, y0 + 262);
+  c.strokeStyle = PIC.line; c.lineWidth = 2; c.beginPath(); c.moveTo(pad, H - 58); c.lineTo(W - pad, H - 58); c.stroke();
+  c.fillStyle = PIC.muted; c.font = `600 22px ${body}`;
+  c.fillText('As-Is · as-is.junkdrawer.works', cx, H - 24);
+  const blob = await new Promise((ok, no) => cv.toBlob(b => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
+  return { blob, w: W, h: H };
+}
+// The picture, kept for the ledger it was made for (the last one's address let go), and whether the share sheet takes
+// files here.
+function setPic({ blob, w, h }, key) {
+  const sum = ledgerOpen();
+  if (!sum) return;
+  if (ui.pic) URL.revokeObjectURL(ui.pic.url);
+  const name = `as-is-${sum.address.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  ui.pic = { key, url: URL.createObjectURL(blob), w, h, name, file, title: `${sum.address}: ${S.verdictOf(sum)}`, share: !!navigator.canShare?.({ files: [file] }) };
 }
 
 // Milestones reached, in a toast: 'Milestone: your first flip that made money.'

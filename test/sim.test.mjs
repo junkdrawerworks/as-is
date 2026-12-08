@@ -2540,6 +2540,22 @@ test('the record charts net worth, sums up each neighborhood, and ranks each fli
   assert.ok(/class="worth-line"/.test(V.record(S.loadSave(JSON.stringify(old)))[0][1]));
 });
 
+// A ledger offers to save its before and after as a picture, except in the one-file copy (whose host may block
+// downloads); once made, the picture shows with Download it, and Share it where the share sheet takes files.
+test('a ledger offers to save its before and after, and shows the picture once made', () => {
+  const G = playRun(41, { style: 'sensible', maxWeeks: 150, mode: 'standard' }), sum = G.flips[0];
+  const html = ui => V.ledger(G, ui, sum, false).map(p => p[1]).join('');
+  assert.ok(html({}).includes(`<button class="btn wide" data-act="save-pic" data-key="${sum.id}:${sum.closedWeek}">Save the before and after</button>`));
+  assert.ok(!html({ single: true }).includes('save-pic'), 'the one-file copy offers a picture');
+  const pic = { key: `${sum.id}:${sum.closedWeek}`, url: 'blob:x', w: 1200, h: 786, name: 'as-is-x.png', share: true };
+  assert.ok(html({ pic }).includes('<img src="blob:x"') && html({ pic }).includes('data-act="share-pic"') && html({ pic }).includes('download="as-is-x.png"'));
+  assert.ok(!html({ pic: { ...pic, share: false } }).includes('share-pic'), 'Share it where the share sheet can\'t take it');
+  assert.ok(V.ledger(G, { pic }, G.flips[1], false).map(p => p[1]).join('').includes('data-act="save-pic"'), 'another ledger shows this one\'s picture');
+  // The picture's drawings are the ledger's: outside when the outside changed, else inside.
+  const art = V.beforeAfter(sum, V.ledgerTab({}, sum));
+  assert.ok(art.before.startsWith('<svg') && art.after.startsWith('<svg') && [250 / 400, 300 / 400].includes(art.aspect));
+});
+
 // A run copies to another device as a code: gzipped where the browser can, plain where it can't, either read back as the
 // save it was, whatever spaces and line breaks a message app adds; a save pasted as stored reads too, and anything else
 // (a cut-off code, other text) reads as nothing.

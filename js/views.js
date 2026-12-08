@@ -1155,12 +1155,21 @@ export function decision(G, ui) {
 }
 
 // ---------- The ledger ----------
+// A ledger's picture: the house as you bought it against as you sold it, outside or in (ledgerTab), each drawing on its
+// own (for the slider, and for the picture Save the before and after makes). aspect: its height over its width.
+const ledgerKey = sum => `${sum.id}:${sum.closedWeek}`;
+export const ledgerTab = (ui, sum) => (ui.ledgerTab?.key === ledgerKey(sum) ? ui.ledgerTab.tab : ['curb', 'roof'].some(a => sum.levels[a] !== sum.startLevels[a]) ? 'outside' : 'inside');
+export function beforeAfter(sum, tab) {
+  const h = sum.house;
+  return tab === 'outside'
+    ? { before: exterior(h, sum.startLevels, { label: 'When you bought it' }), after: exterior(h, sum.levels, { label: 'When you sold it', phase: sum.how === 'wholesale' ? '' : 'sold' }), aspect: 250 / 400 }
+    : { before: cutaway(h, sum.startLevels, { furnish: 'old', label: 'Inside, when you bought it' }), after: cutaway(h, sum.levels, { furnish: sum.staged ? 'staged' : 'empty', label: 'Inside, when you sold it' }), aspect: 300 / 400 };
+}
 // In thousands, with one decimal under $10K: $0.4K, $9.8K, $22K.
 const thousands = n => { const a = Math.abs(n); return a < 50 ? '$0' : a < 9950 ? `$${(a / 1000).toFixed(1)}K` : `$${Math.round(a / 1000)}K`; };
 // past: a flip of a past run (G is that run's kept record): it leads back to that run's record.
 export function ledger(G, ui, sum, fresh, past = false) {
   if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
-  const h = sum.house;
   const out = [];
   // The stamp and the profit's colour: green for a flip, amber for a thin one (under 5% of the sale), red for a flop.
   const verdict = S.verdictOf(sum), tone = S.VERDICT_TONE[verdict];
@@ -1176,12 +1185,8 @@ export function ledger(G, ui, sum, fresh, past = false) {
   // The house as you bought it against as you sold it, outside or in: on the inside when nothing outside changed (curb
   // appeal, the roof). Sold furnished if it was staged, otherwise empty; an investor's sale has no sign. The choice is
   // this ledger's own, kept while it's open.
-  const key = `${sum.id}:${sum.closedWeek}`;
-  const tab = ui.ledgerTab?.key === key ? ui.ledgerTab.tab : ['curb', 'roof'].some(a => sum.levels[a] !== sum.startLevels[a]) ? 'outside' : 'inside';
-  const pic = tab === 'outside'
-    ? slider(exterior(h, sum.startLevels, { label: 'When you bought it' }), exterior(h, sum.levels, { label: 'When you sold it', phase: sum.how === 'wholesale' ? '' : 'sold' }), 'Bought', 'Sold', 42)
-    : slider(cutaway(h, sum.startLevels, { furnish: 'old', label: 'Inside, when you bought it' }), cutaway(h, sum.levels, { furnish: sum.staged ? 'staged' : 'empty', label: 'Inside, when you sold it' }), 'Bought', 'Sold', 42);
-  out.push(['art', `<div class="art-wrap">${views(ui, '', tab, `data-act="ledger-tab" data-key="${esc(key)}"`)}${pic}</div>`]);
+  const key = ledgerKey(sum), tab = ledgerTab(ui, sum), art = beforeAfter(sum, tab);
+  out.push(['art', `<div class="art-wrap">${views(ui, '', tab, `data-act="ledger-tab" data-key="${esc(key)}"`)}${slider(art.before, art.after, 'Bought', 'Sold', 42)}</div>`]);
   const order = AREA_IDS.map(a => AREAS[a].name);
   const lines = sum.lines.map(l => {
     // Renovation by area in the order used everywhere else (Inside, Outside, Systems), older ledgers included.
@@ -1208,6 +1213,15 @@ export function ledger(G, ui, sum, fresh, past = false) {
   if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
   // Every note the flip wrote, in order, folded away (flips closed before the notes were kept have none).
   if (sum.log?.length) out.push(['weeks', `<div class="page"><details class="more-notes" data-details="ledger-log"${ui.open?.['ledger-log'] ? ' open' : ''}><summary>Week by week</summary><ul class="log">${sum.log.map(noteLi).join('')}</ul></details></div>`]);
+  // Save the before and after: a picture of the two drawings with the stamp and the profit, offered to the share sheet
+  // or as a download once it's made (ui.pic, for this ledger). Not in the one-file copy (ui.single), whose host may
+  // block downloads.
+  if (!ui.single) {
+    const pic = ui.pic?.key === key ? ui.pic : null;
+    out.push(['save', `<div class="page save-pic">${pic ? `<figure><img src="${pic.url}" alt="${esc(`${sum.address}, when you bought it and when you sold it: ${verdict}, ${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}`)}" width="${pic.w}" height="${pic.h}"></figure>
+      <div class="actions">${pic.share ? '<button class="btn" data-act="share-pic">Share it</button>' : ''}<a class="btn${pic.share ? '' : ' primary'}" href="${pic.url}" download="${esc(pic.name)}">Download it</a></div>`
+      : `<button class="btn wide" data-act="save-pic" data-key="${esc(key)}"${ui.picking ? ' disabled' : ''}>Save the before and after</button>`}</div>`]);
+  }
   out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : past ? `<button class="btn wide" data-act="past" data-seed="${G.seed}">All the run's flips</button>` : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
   return out;
 }

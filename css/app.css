@@ -547,6 +547,11 @@ body:has(main .stepper input:focus) main > section[data-k="clock"] { position: s
 .by-hood thead th { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
 .by-hood tbody tr { border-top: 1px solid var(--line); }
 .by-hood td { font-weight: 650; }
+/* The before and after as a picture, once made: shown, then shared or downloaded. */
+.save-pic figure { margin: 0 0 10px; }
+.save-pic img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: var(--shadow); }
+.save-pic a.btn { text-decoration: none; color: inherit; }
+.save-pic a.btn.primary { color: var(--accent-ink); }
 /* Where a flip ranks among the run's, under its stamp. */
 .rank { margin: 6px 0 0; text-align: center; font-size: .85rem; font-weight: 650; color: var(--muted); }
 .sum-up { list-style: none; padding: 10px 14px; margin: 10px 0 0; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); font-size: .88rem; }
