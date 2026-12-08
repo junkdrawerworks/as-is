@@ -30,6 +30,9 @@ const FORCES = {
   plumbing: [null, 'plumbing repairs', 'replacing the plumbing'],
   foundation: [null, 'foundation repairs', 'waterproofing and bracing the foundation'],
 };
+// Under a problem on the buyer's inspection or the FHA lender's list, the work its price includes: 'includes a rewire
+// with a new panel'. (Items asked in a save from before it was kept say nothing.)
+const includes = i => (i.forced && i.iid && FORCES[i.forced] ? `<br><span class="small muted">includes ${FORCES[i.forced][ISSUES[i.iid].needs]}</span>` : '');
 // What rushed work looks like, by area (the ones a crew can rush: the finishes and the roof).
 const SLOPPY = {
   kitchen: 'Crooked tile, gaps in the trim, paint on the hardware.',
@@ -840,7 +843,7 @@ export function decision(G, ui) {
       break;
     }
     case 'buyerInspection': head = 'The buyer\'s inspection';
-      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`
+      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}${includes(i)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`
         // Offered half and turned down: the sheet comes back without that choice, and says why.
         + (p.halfTried ? `<p class="warn">They turned down ${$(round(p.amount / 2, 100))}. They want the full ${$(p.amount)}.</p>` : '');
       {
@@ -850,7 +853,7 @@ export function decision(G, ui) {
       }
       break;
     case 'fha': head = 'Repairs the FHA lender requires';
-      body = `<p>The FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
+      body = `<p>The FHA appraiser flagged items that have to be fixed before the loan can close:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}${includes(i)}</span><b>${$(i.fix)}</b></li>`).join('')}</ul>`;
       opts = opt('walk', 'Don\'t do them', 'the deal dies') + opt('fix', `Do the repairs: ${$(p.cost)}`, `pushes closing two weeks · ${gain(S.flipNetAt(G, d.contract.price, p.cost, Math.max(0, d.contract.close - G.week) + 2))} on this flip`, true); break;
     case 'appraisal': head = 'The appraisal came in low';
       body = `<p>The appraiser says <b>${$(p.appraised)}</b>. You're under contract at ${$(p.price)}. The lender won't lend on the gap.</p>`;

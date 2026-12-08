@@ -2136,6 +2136,7 @@ test('a disclosed problem\'s credit and an FHA-required repair cost the real fix
     let p = card(G);
     assert.equal(p?.kind, 'buyerInspection', `seed ${seed}: no buyer's inspection card`);
     assert.equal(p.items.find(i => i.iid === 'knob').amount, M.round(1.1 * real, 100), `seed ${seed}: the credit should be 1.1 times the real fix`);
+    assert.match(V.sheetHTML(V.decision(G, {})), /Knob-and-tube wiring \(disclosed\)<br><span class="small muted">includes a rewire with a new panel<\/span>/, 'the card doesn\'t say the credit includes the rewire');
     // Already rewired: only the problem's own cost is left to bill.
     G = fhaContract(seed, { electric: 4 }); G.deal.issues = { knob: { state: 'known', decided: true } };
     assert.equal(S.realFix(G.deal, 'knob'), M.issueCost(G.deal.house, 'knob'));
@@ -2153,6 +2154,7 @@ test('a disclosed problem\'s credit and an FHA-required repair cost the real fix
     d.issues = { knob: { state: 'known', decided: true } };
     p = toFhaCard(G);
     assert.deepEqual(p?.items.map(i => [i.iid, i.fix]), [['knob', real]], `seed ${seed}: the FHA repair should be the real fix`);
+    assert.match(V.sheetHTML(V.decision(G, {})), /includes a rewire with a new panel/, 'the FHA card doesn\'t say the repair includes the rewire');
     S.resolve(G, 'fix');
     assert.equal(d.levels.electric, 4, 'the repair should leave the house rewired');
     assert.equal(d.issues.knob.state, 'fixed');

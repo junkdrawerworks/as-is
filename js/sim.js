@@ -839,6 +839,9 @@ function contractWeek(G, d, rng) {
       else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid, why: 'patched' }; }
       if (!item) continue;
       item.fix = cost;
+      // The part of the house whose work the price includes, for the card to say so (knob-and-tube: the rewire).
+      const forced = forcedArea(d, iid);
+      if (forced) item.forced = forced;
       probs.push([k.type === 'fha' && is.safety ? must : items, item]);
     }
     // A failing system whose replacement a problem's fix on the same list already counts (knob-and-tube's rewire)
