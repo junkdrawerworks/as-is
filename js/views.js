@@ -265,7 +265,10 @@ export function town(G, ui) {
   const first = !G.flips.length && !d && !S.rentalsOf(G).length && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
   // Under the first card with a tag (or the first card), what 'to close' counts and what the tags mean.
   const tags = ['hot', 'new', 'cutnow', 'cut', 'stale'].filter(t => list.some(l => tagOf(G, l) === t));
-  const legend = `<p class="small muted tag-legend">${[CLOSE_KEY, ...tags.map(t => TAGS[t])].join(' ')}</p>`;
+  // Once a house has sold, the key is folded under one line: by then it's known.
+  const key = [CLOSE_KEY, ...tags.map(t => TAGS[t])].join(' ');
+  const legend = !G.flips.length ? `<p class="small muted tag-legend">${key}</p>`
+    : `<details class="small muted tag-legend" data-details="key"${ui.open?.key ? ' open' : ''}><summary>What the tags and 'to close' mean</summary><p>${key}</p></details>`;
   const firstTagged = list.find(l => tagOf(G, l)) || list[0];
   // What it takes to close on each house, from the offer sheet's own numbers. With no house on the go, one whose
   // starting offer you can't close on with the lender's reserve left over is out of reach for now, and so is every one

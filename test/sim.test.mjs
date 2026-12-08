@@ -3881,3 +3881,14 @@ test('milestones on the way to $1M, and targets after it', () => {
   assert.deepEqual(S.finishDeal(F), []);
   assert.deepEqual(F.marks.map(m => m.id), past.map(m => m.id));
 });
+
+// The key under the first card (what 'to close' counts and what the tags mean) is there in full until a house has
+// sold; after that it's folded under one line, and still says it all when opened.
+test('the key under the cards folds away once a house has sold', () => {
+  const G = S.newGame(20261206, { mode: 'standard' });
+  const town = (ui = {}) => V.town(G, { screen: 'town', open: {}, ...ui }).map(p => p[1]).join('');
+  assert.match(town(), /<p class="small muted tag-legend">To close: the cash it takes/);
+  G.flips.push({ profit: 1000, sold: 1, lines: [] });
+  assert.match(town(), /<details class="small muted tag-legend" data-details="key"><summary>What the tags and 'to close' mean<\/summary><p>To close: the cash it takes/);
+  assert.ok(town({ open: { key: true } }).includes('data-details="key" open>'));
+});

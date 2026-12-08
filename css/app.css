@@ -219,6 +219,8 @@ g.hot:focus { outline: none; }
 .wait .lender-line { margin: 0 0 12px; }
 .sheet .lender-line { margin: 2px 0 8px; }
 .cards .tag-legend { margin: -4px 4px 0; }
+.cards details.tag-legend summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.cards details.tag-legend p { margin: 0 0 4px; }
 .hot-note { margin: 8px 0 0; color: var(--down); font-weight: 600; }
 /* The last offer you made on a listing, on its page and the offer sheet. */
 .offered { margin: -4px 0 12px; }
