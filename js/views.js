@@ -230,15 +230,17 @@ function marketMore(G, ui) {
 }
 
 // Prices (against where they started, as the card says) and mortgage rates, a month apart over the last two years: two
-// small charts on one time line, each with its own scale and its latest value at the end of its line.
+// small charts on one time line, each with its own scale and its latest value at the end of its line. A panel's height
+// stands for at least a set change (floor: 10 points of prices, a point of rates), so a wobble of a few hundredths of a
+// point draws as one instead of filling the panel like a jump.
 function marketChart(G) {
   const m = G.market, pts = m.history.filter(p => p.w >= G.week - 104);
   if (pts.length < 2) return '';
   const W = 340, x0 = pts[0].w, x1 = Math.max(x0 + 1, pts[pts.length - 1].w);
   const x = w => 6 + (W - 70) * (w - x0) / (x1 - x0);
-  const panel = (top, label, vals, fmt) => {
-    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1, mid = (hi + lo) / 2;
-    const y = v => top + 34 - (hi === lo ? 17 + (v - mid) : 30 * (v - lo) / span + 2);
+  const panel = (top, label, vals, fmt, floor) => {
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, floor), base = (hi + lo - span) / 2;
+    const y = v => top + 34 - (30 * (v - base) / span + 2);
     const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(pts[i].w).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
     const ex = x(pts[pts.length - 1].w), ey = y(vals[vals.length - 1]);
     return `<text x="6" y="${top - 4}">${label}</text>
@@ -248,9 +250,9 @@ function marketChart(G) {
   };
   const pct = i => { const v = (i - 1) * 100; return Math.abs(v) < 0.05 ? '0.0%' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`; };
   const first = pts[0], last = pts[pts.length - 1];
-  return `<svg class="chart mkt" viewBox="0 0 ${W} 132" role="img" aria-label="Over the last two years, prices went from ${pct(first.i)} to ${pct(last.i)} since you started, and mortgage rates from ${first.r.toFixed(2)}% to ${last.r.toFixed(2)}%">
-    ${panel(18, 'Prices, since you started', pts.map(p => p.i), pct)}
-    ${panel(76, 'Mortgage rates', pts.map(p => p.r), r => `${r.toFixed(2)}%`)}
+  return `<svg class="chart mkt" viewBox="0 0 ${W} 132" role="img" aria-label="From ${when(first.w)} to ${when(last.w)}, prices went from ${pct(first.i)} to ${pct(last.i)} since you started, and mortgage rates from ${first.r.toFixed(2)}% to ${last.r.toFixed(2)}%">
+    ${panel(18, 'Prices, since you started', pts.map(p => p.i), pct, 0.1)}
+    ${panel(76, 'Mortgage rates', pts.map(p => p.r), r => `${r.toFixed(2)}%`, 1)}
     <text x="6" y="128">${when(first.w)}</text><text x="${(W - 64).toFixed(1)}" y="128" text-anchor="end">${when(last.w)}</text>
   </svg>`;
 }

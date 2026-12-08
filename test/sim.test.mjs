@@ -2589,6 +2589,32 @@ test('the market card folds out where the market has been', () => {
   assert.ok(town(G).includes('<details class="market-more" data-details="market"><summary>'));
 });
 
+// Each market chart has its own scale, but its height stands for at least 10 points of prices or a point of rates: a
+// wobble of a few hundredths of a point drew as tall as a jump. A real move still fills its chart.
+test('the market charts draw a small move small and a big one big', () => {
+  const G = S.newGame(3);
+  const draw = (rs, is) => {
+    G.week = 4 * (rs.length - 1);
+    G.market.history = rs.map((r, k) => ({ w: 4 * k, r, i: is[k] }));
+    const svg = V.town(G, { open: { market: true } }).map(p => p[1]).join('').match(/<svg class="chart mkt"[\s\S]*?<\/svg>/)[0];
+    const [prices, rates] = [...svg.matchAll(/<path d="([^"]+)" class="mkt-line"/g)].map(m => {
+      const ys = m[1].trim().split(/[ML]/).filter(Boolean).map(p => +p.trim().split(' ')[1]);
+      return Math.max(...ys) - Math.min(...ys);
+    });
+    return { prices, rates, svg };
+  };
+  // Rates 6.40% to 6.47% and prices up 0.4%, as in a run's first months: a few pixels, not the chart's height.
+  const small = draw([6.4, 6.41, 6.38, 6.47], [1, 1.002, 1.006, 1.004]);
+  assert.ok(small.rates < 3, `a 0.09-point wobble in rates drew ${small.rates.toFixed(1)} tall`);
+  assert.ok(small.prices < 2, `a 0.6-point wobble in prices drew ${small.prices.toFixed(1)} tall`);
+  assert.ok(small.svg.includes(`aria-label="From ${V.when(0)} to ${V.when(12)}, prices went from 0.0% to +0.4% since you started`), 'the summary says two years for three months');
+  // A jump of a point and a half, and prices up 20%: each fills its chart.
+  const big = draw([6.2, 6.3, 7.7, 7.6], [1, 1.05, 1.12, 1.2]);
+  assert.ok(big.rates > 29 && big.prices > 29, JSON.stringify({ rates: big.rates, prices: big.prices }));
+  // Flat, it's a level line halfway up.
+  assert.equal(draw([6.4, 6.4, 6.4], [1, 1, 1]).rates, 0);
+});
+
 // A save from before seasons were kept is in the one its trend says, and picks it up at its next month without a
 // headline for a turn that didn't happen.
 test('a save from before market seasons picks one up quietly', () => {
