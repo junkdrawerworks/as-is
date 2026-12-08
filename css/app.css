@@ -172,6 +172,10 @@ g.hot:focus { outline: none; }
 .meta { font-size: .8rem; color: var(--muted); }
 .meta i { font-style: normal; color: var(--ink); }
 .meta.draft { color: var(--info); font-weight: 600; }
+/* Out of reach for now: the picture and the price dim a little; the words stay readable and the card still opens. */
+.meta.close b { color: var(--ink); font-weight: 600; }
+.card.far .thumb { opacity: .65; filter: saturate(.5); }
+.card.far .price { color: var(--muted); }
 .tag { display: inline-block; font: 700 .68rem var(--body); text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; vertical-align: middle; }
 /* Text on a coloured badge: white in light mode, near-black on the lighter dark-mode colours (white measured 2.3:1). */
 .tag.hot { background: var(--down); color: var(--on-color); }

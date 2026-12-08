@@ -162,6 +162,13 @@ export function cheapestBuy(G, l) {
   return offerTerms(G, l, Math.ceil(reserve / (1 + SELLER_EDGE) / 100) * 100, 'hard', 'none');
 }
 export const withinReach = (G, l) => cheapestBuy(G, l).ok;
+// The offer the offer sheet starts at: 94% of asking, or 3% over on a hot listing, whose sellers take the best of several
+// sealed offers, always above asking (to the $500).
+export const startingOffer = l => Math.round(l.asking * (l.kind === 'hot' ? 1.03 : 0.94) / 500) * 500;
+// What it takes to close on a listing, as its card says it: the offer sheet's own terms at its starting offer, with hard
+// money and the inspection waived. need is the cash it takes at closing, and reserve what the lender wants left over
+// after it; ok, whether you have both.
+export const closeTerms = (G, l) => offerTerms(G, l, startingOffer(l), 'hard', 'none');
 
 export function makeOffer(G, listingId, amount, financing, inspection) {
   return withRng(G, rng => {

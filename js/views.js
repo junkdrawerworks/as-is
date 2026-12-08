@@ -199,13 +199,23 @@ export function town(G, ui) {
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
   const first = !G.flips.length && !d && !S.rentalsOf(G).length && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
+  // Under the first card with a tag (or the first card), what 'to close' counts and what the tags mean.
   const tags = ['hot', 'new', 'cutnow', 'cut', 'stale'].filter(t => list.some(l => tagOf(G, l) === t));
-  const legend = `<p class="small muted tag-legend">${tags.map(t => TAGS[t]).join(' ')}</p>`;
-  const firstTagged = list.find(l => tagOf(G, l));
+  const legend = `<p class="small muted tag-legend">${[CLOSE_KEY, ...tags.map(t => TAGS[t])].join(' ')}</p>`;
+  const firstTagged = list.find(l => tagOf(G, l)) || list[0];
+  // What it takes to close on each house, from the offer sheet's own numbers. With no house on the go, one whose
+  // starting offer you can't close on with the lender's reserve left over is out of reach for now, and so is every one
+  // when no seller would take a price you could finance (the run-ending rule's own check: see sim.js monthly), which the
+  // line under Wait a month then says too. With a house on the go the cash is in it, so nothing is marked.
+  const none = !d && !list.some(l => S.withinReach(G, l));
+  const far = l => !d && (none || !S.closeTerms(G, l).ok);
+  const later = S.rentalsOf(G).length ? 'Listings turn over every month, and your rentals run while you wait.' : null;
   out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
     ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
-    <div class="cards">${list.map(l => card(G, l) + (l === firstTagged ? legend : '')).join('')}</div>
-    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : S.rentalsOf(G).length ? 'Nothing worth buying? Listings turn over every month, and your rentals run while you wait.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
+    <div class="cards">${list.map(l => card(G, l, far(l)) + (l === firstTagged ? legend : '')).join('')}</div>
+    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.'
+      : none ? `Nothing here you can close on with ${$(G.cash)}. ${later || 'Listings turn over every month.'}`
+        : later ? `Nothing worth buying? ${later}` : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
     ${G.passed.length ? `<details class="passed" data-details="passed"${ui.open?.passed ? ' open' : ''}><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
   out.push(['hoods', `<h2 class="h">Neighborhoods</h2><div class="hoods">${HOOD_IDS.map(id => {
     const hd = HOODS[id], open = ui.hood === id;
@@ -278,10 +288,19 @@ const tagHTML = (G, l) => {
 };
 const HOT = 'Several buyers, one sealed round. Asking rarely wins.';
 const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-function card(G, l) {
+// What a house takes to close, on its card in one short line ('About $24,500 to close', or 'Out of reach: $24,500 to
+// close'), so it reads against the cash in the top bar: the cash at closing at the offer sheet's starting offer with
+// hard money and the inspection waived, and the reserve the lender wants left after it. The key says so once.
+const CLOSE_KEY = 'To close: the cash it takes with hard money, the lender\'s reserve included.';
+// far: out of reach for now (town says when); the card dims a little and says so, and still opens.
+function card(G, l, far = false) {
   const h = l.house, hd = HOODS[h.hood];
   const tag = tagHTML(G, l);
-  return `<button class="card" data-act="listing" data-id="${l.id}">
+  // To the $500, never under what it takes when it's out of reach, nor over your cash when it isn't (with no house on
+  // the go), so the number agrees with the words beside the cash in the top bar.
+  const t = S.closeTerms(G, l), raw = t.need + t.reserve;
+  const need = $(far ? Math.ceil(raw / 500) * 500 : G.deal ? round(raw, 500) : Math.min(round(raw, 500), Math.floor(G.cash / 500) * 500));
+  return `<button class="card${far ? ' far' : ''}" data-act="listing" data-id="${l.id}">
     <div class="thumb">${exterior(h, h.levels, { label: h.address, fill: true })}</div>
     <div class="card-body">
       <div class="price">${$(l.asking)} ${tag}</div>
@@ -289,6 +308,7 @@ function card(G, l) {
       <div class="meta">${facts(h)}</div>
       <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.offered ? offeredLine(l) : l.remark)}</i></div>
       ${planned(l) ? planLine(G, l) : ''}
+      <div class="meta close">${far ? `<b>Out of reach:</b> ${need} to close` : `About ${need} to close`}</div>
     </div>
   </button>`;
 }

@@ -1819,6 +1819,53 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
 });
 
+// You found out what you could afford only by opening each house and stepping into the offer sheet. Each card says
+// what it takes to close, from the offer sheet's own numbers at its starting offer with hard money and the inspection
+// waived, the lender's reserve included so it reads against your cash; one you can't close on is out of reach for now,
+// dims a little and still opens. When nothing is within reach (the run-ending rule's check), every card says so and the
+// line under Wait a month does too. With a house on the go nothing is marked.
+test('each listing says what it takes to close, and which are out of reach', () => {
+  const cards = G => V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').split('<button class="card').slice(1);
+  const of = (G, c) => G.listings.find(l => l.id === +c.match(/data-id="(\d+)"/)[1]);
+  let mixed = 0;
+  for (let seed = 1; seed <= 60 && mixed < 3; seed++) {
+    const G = S.newGame(seed);
+    const needs = G.listings.map(l => { const t = S.closeTerms(G, l); return t.need + t.reserve; }).sort((a, b) => a - b);
+    G.cash = Math.round((needs[1] + needs[2]) / 2);
+    if (!G.listings.some(l => S.withinReach(G, l))) continue;
+    const t0 = S.offerTerms(G, G.listings[0], Math.round(G.listings[0].asking * (G.listings[0].kind === 'hot' ? 1.03 : 0.94) / 500) * 500, 'hard', 'none');
+    assert.deepEqual(S.closeTerms(G, G.listings[0]), t0, 'not the offer sheet\'s own terms at its starting offer');
+    let near = 0, far = 0;
+    for (const c of cards(G)) {
+      const l = of(G, c), t = S.closeTerms(G, l), raw = t.need + t.reserve, line = c.match(/<div class="meta close">(.*?)<\/div>/)[1];
+      if (t.ok) {
+        near++;
+        assert.ok(c.startsWith('" data-act') && line === `About ${S.money(Math.min(Math.round(raw / 500) * 500, Math.floor(G.cash / 500) * 500))} to close`, line);
+        assert.ok(raw <= G.cash);
+      } else {
+        far++;
+        assert.ok(c.startsWith(' far"') && line === `<b>Out of reach:</b> ${S.money(Math.ceil(raw / 500) * 500)} to close`, line);
+        assert.ok(Math.ceil(raw / 500) * 500 > G.cash);
+      }
+    }
+    assert.ok(near && far, `seed ${seed}: ${near} in reach, ${far} out`);
+    const town = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('');
+    assert.ok(town.includes('To close: the cash it takes with hard money, the lender\'s reserve included.'), 'nothing says what to close counts');
+    assert.ok(!town.includes('Nothing here you can close on'));
+    // Nothing within reach: every card, and the line under Wait a month.
+    G.cash = needs[0] - 2000;
+    if (G.listings.some(l => S.withinReach(G, l))) continue;
+    assert.ok(cards(G).every(c => c.startsWith(' far"')), 'a card isn\'t out of reach with nothing in reach');
+    const wait = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').match(/<div class="wait">[\s\S]*?<p>(.*?)<\/p>/)[1];
+    assert.equal(wait, `Nothing here you can close on with ${S.money(G.cash)}. Listings turn over every month.`);
+    // With a house on the go the cash is in it: nothing is marked out of reach.
+    G.deal = { house: G.listings[0].house, listingId: -1, phase: 'reno', log: [], tasks: [], levels: {}, plan: {}, issues: {}, ledger: {} };
+    assert.ok(cards(G).every(c => c.startsWith('" data-act')) && !V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').includes('Nothing here you can close on'));
+    mixed++;
+  }
+  assert.equal(mixed, 3);
+});
+
 // After a month turns, what changed is marked: a house new to the list gets a New tag, and a price cut that month says
 // how much ('Cut $6,000'); an older cut keeps the plain Reduced tag, and the key under the first tagged card explains
 // them. A run's first month has nothing new. A listing cut in a save from before the cut was kept says Reduced.

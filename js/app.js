@@ -378,7 +378,7 @@ const actions = {
       return;
     }
     // A hot listing's sellers take the best of several sealed offers, always above asking: the offer starts 3% over.
-    ui.offer = { amount: Math.round(l.asking * (l.kind === 'hot' ? 1.03 : 0.94) / 500) * 500, financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking };
+    ui.offer = { amount: S.startingOffer(l), financing: 'hard', inspection: 'general', result: null, address: l.house.address, asking: l.asking };
     render();
   },
   amt: el => { ui.offer.amount = Math.max(1000, ui.offer.amount + num(el.dataset.d)); render(); },
