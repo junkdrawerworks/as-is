@@ -4316,6 +4316,8 @@ test('each house style looks like itself, and the garages a listing names are dr
   const shell = svg => +svg.match(/<rect x="[\d.]+" y="(?:64|98)" width="([\d.]+)" height="[\d.]+" fill="#f1ece2"/)[1];
   const car = svg => /<path d="M400 178 L382 178/.test(svg), posts = svg => (svg.match(/<rect x="(343\.5|387\.5)" y="[\d.]+" width="5"/g) || []).length;
   assert.ok(car(cut('ranch', 'maple')) && !posts(cut('ranch', 'maple')), 'a ranch has no garage beside it');
+  // The garage's wall runs back to the house's (the house's own wall, drawn over it, ends at 334), with no sky between.
+  assert.match(cut('ranch', 'maple'), /<polygon points="334,120 400,130 400,208 334,208" fill="#d6d0c2"/, 'sky shows between the house and its garage');
   assert.ok(!car(cut('ranch', 'maple', ['Carport, no garage'])) && posts(cut('ranch', 'maple', ['Carport, no garage'])) === 2, 'a ranch with a carport has a garage beside it');
   assert.ok(!car(cut('ranch', 'ridgeline')) && shell(cut('ranch', 'ridgeline')) > shell(cut('ranch', 'maple')) + 40, 'a Ridgeline ranch isn\'t wider');
   assert.match(cut('bungalow', 'railside'), /<polygon points="8,174 18,174 16,128 10,128" fill="#f4efe4"/, 'a bungalow has no porch');
