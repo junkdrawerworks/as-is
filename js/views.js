@@ -102,7 +102,7 @@ export function coachStep(G, ui, offer = null) {
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
   if (!planned(l)) return [3, 'Plan it: each room\'s Expected tile.'];
-  const h = l.house, line = round(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)).max70, 1000);
+  const h = l.house, line = ruleLine(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)));
   // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
   // comes out over its asking price isn't offered more than it asks.
   const over = l.kind !== 'hot' && line >= l.asking;
@@ -556,7 +556,7 @@ function projBox(p, price, label) {
   </div>
   <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', a thin margin' : ''}</span></div></div>
   ${asideLine(p.profit, p.aside)}
-  <p class="small muted">${RULE70} For this plan that's <b>${$(round(p.max70, 1000))}</b>. Delays and a soft market aren't in these numbers.</p>`;
+  <p class="small muted">${RULE70} For this plan that's <b>${$(ruleLine(p))}</b>. Delays and a soft market aren't in these numbers.</p>`;
 }
 
 // Under 'You'd make', what to set aside for surprises and what's left after a typical one (sim.js setAside: the game's
@@ -749,9 +749,12 @@ function arvDelta(G, t, a) {
 // What the plan makes at a price, said plainly: green only within the 70% rule, amber ('Thin') between that and
 // breaking even, red for a loss. The rule is the game's own: 70% of what it will sell for fixed up, less the work.
 export const RULE70 = 'The 70% rule: pay no more than 70% of what it will sell for, less the work.';
-export const outlook = (p, price) => (p.profit < 0 ? 'loss' : price <= p.max70 ? 'good' : 'thin');
+// The rule's number as the screens say it, down to the $1,000 (the coach, the plan and the verdict all use this one),
+// and judged by the same number: an offer at the number shown is within the rule, and a dollar over it isn't.
+export const ruleLine = p => Math.floor(p.max70 / 1000) * 1000;
+export const outlook = (p, price) => (p.profit < 0 ? 'loss' : price <= ruleLine(p) ? 'good' : 'thin');
 function verdict(p, price) {
-  const make = $(round(Math.abs(p.profit), 1000)), rule = $(round(p.max70, 1000));
+  const make = $(round(Math.abs(p.profit), 1000)), rule = $(ruleLine(p));
   const text = {
     good: `At ${$(price)} your plan would make about <b>${make}</b> if nothing goes wrong, and you're within the 70% rule (${rule}), which leaves room for surprises.`,
     thin: `<b>Thin.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong. The 70% rule (${rule}) leaves room for surprises, a slow sale and a buyer's credits.`,

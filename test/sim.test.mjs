@@ -1483,8 +1483,10 @@ test('the offer sheet is green only within the 70% rule, thin past it, and says 
     const { G, l, even, max70 } = planned(seed);
     if (!(even - max70 > 6000) || max70 < 20000) continue;
     const sheetAt = amount => V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount, financing: 'hard', inspection: 'general', result: null } }));
-    const at70 = Math.floor(max70 / 500) * 500, thin = Math.round((max70 + even) / 2 / 500) * 500, loss = Math.round((even + 10000) / 500) * 500;
+    const at70 = Math.floor(max70 / 1000) * 1000, thin = Math.round((max70 + even) / 2 / 500) * 500, loss = Math.round((even + 10000) / 500) * 500;
     assert.match(sheetAt(at70), /data-verdict="good"/, `seed ${seed}: an offer at the 70% line isn't green`);
+    // The line is the number the sheet says, down to the $1,000: past it, by as little as $500, it isn't green.
+    assert.match(sheetAt(at70 + 500), /data-verdict="thin"/, `seed ${seed}: an offer past the 70% line said on screen is still green`);
     assert.match(sheetAt(thin), /data-verdict="thin"[^>]*><b>Thin\.<\/b>/, `seed ${seed}: an offer between the 70% line and break-even isn't thin`);
     const lose = sheetAt(loss);
     assert.match(lose, /data-verdict="loss"[^>]*>At \$[\d,]+ your plan would lose about <b>\$[\d,]+<\/b>/, `seed ${seed}: a losing offer doesn't say lose`);
@@ -4041,7 +4043,7 @@ test('the guided first flip says what to do next until the first sale', () => {
   const at = { screen: 'listing', listing: l.id, tab: 'inside', open: {} };
   assert.match(html(E, at), /<b>3 of 7<\/b> Plan it: each room's Expected tile\./);
   l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1 }, contractor: 'gc' };
-  const line = M.round(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)).max70, 1000);
+  const line = V.ruleLine(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)));
   assert.ok(line < l.asking, 'setup: the 70% rule over asking');
   assert.ok(html(E, at).includes(`<b>4 of 7</b> Offer ${S.money(line)} or less: the 70% rule.`));
   assert.ok(html(E, { ...at, screen: 'plan' }).includes('4 of 7'));
@@ -4396,4 +4398,33 @@ test('every cutaway tap area holds a 44 px square on a phone, over what it opens
       if (s.rect) assert.ok(svg.includes(`<svg x="${s.rect[0]}" y="${s.rect[1]}" width="${s.rect[2]}" height="${s.rect[3]}" viewBox`), `${style} in ${hood}: the ${g.label}'s tap area isn't over a room`);
     }
   }
+});
+
+// The 70% rule's number is said one way everywhere, down to the $1,000 (the coach, the plan's 'For this plan that's' and
+// the offer sheet's verdict), and judged by the number said: an offer at the coach's number reads green, within the
+// rule, and a hundred over it doesn't. (It was shown to the nearest $1,000 and judged unrounded, so an offer at the
+// coach's own $92,000 against a rule of $91,699 read amber 'Thin' on the sheet the coach had just sent you to.)
+test('an offer at the 70% rule\'s number on screen reads green, on the same number the coach and the plan say', async () => {
+  const { newcomerPlan } = await import('./bot.mjs');
+  let n = 0;
+  for (let s = 1; s <= 25; s++) for (const mode of ['easy', 'standard']) {
+    const G = S.newGame(s * 7919, { mode });
+    for (const l of G.listings) {
+      l.draft = { plan: newcomerPlan(l.house), contractor: 'gc' };
+      const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
+      if (line < 20000 || p.profit < 0) continue;
+      assert.equal(line % 1000, 0);
+      assert.ok(line <= p.max70 && p.max70 - line < 1000, `${line} isn't the rule ${p.max70} down to the $1,000`);
+      const ui = { screen: 'listing', listing: l.id, tab: 'inside', open: {} };
+      const sheet = amount => V.sheetHTML(V.offerSheet(G, { ...ui, offer: { amount, financing: S.payWith(G, amount), inspection: 'general', result: null } }));
+      const at = sheet(line);
+      assert.match(at, /data-verdict="good"/, `${l.house.address}: an offer at the shown ${S.money(line)} isn't green`);
+      assert.ok(at.includes(`within the 70% rule (${S.money(line)})`), 'the verdict says another number');
+      assert.match(sheet(line + 100), /data-verdict="(thin|loss)"/, 'an offer over the number shown still reads within the rule');
+      const plan = V.plan(G, { ...ui, screen: 'plan' }).map(x => x[1]).join('');
+      assert.ok(plan.includes(`For this plan that's <b>${S.money(line)}</b>`), 'the plan says another number');
+      n++;
+    }
+  }
+  assert.ok(n > 150, `only ${n} listings checked`);
 });
