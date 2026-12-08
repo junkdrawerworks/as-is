@@ -1223,6 +1223,43 @@ test('a hot listing that lasts a month turns into an ordinary one', async () => 
   assert.ok(found >= 5, `only ${found} hot listings lasted a month`);
 });
 
+// Street addresses repeated for different houses about 15 times in a twelve-year run. The run keeps every address
+// it has dealt, and no house for sale gets one already used, or a recent sale's in the comps. A save from before
+// starts from the houses it knows, and a street that runs out of numbers goes on to higher ones.
+test('no address is used twice in a run', () => {
+  for (let s = 1; s <= 6; s++) {
+    const byAddress = new Map();
+    const G = playRun(s * 7919, { style: 'casual', maxWeeks: 624, keepGoing: true, stop: g => {
+      for (const l of g.listings) {
+        const was = byAddress.get(l.house.address);
+        assert.ok(was == null || was === l.id, `seed ${s}, week ${g.week}: ${l.house.address} dealt to two houses`);
+        byAddress.set(l.house.address, l.id);
+        for (const c of g.comps[l.house.hood]) assert.notEqual(c.address, l.house.address, `seed ${s}, week ${g.week}: a comp has ${l.house.address}'s address`);
+      }
+      return false;
+    } });
+    assert.ok(byAddress.size > 150, `seed ${s}: only ${byAddress.size} houses dealt`);
+    assert.equal(new Set(G.addresses).size, G.addresses.length, 'the run kept an address twice');
+    for (const a of byAddress.keys()) assert.ok(G.addresses.includes(a), `${a} wasn't kept`);
+  }
+  // A save from before the addresses were kept starts from the houses it knows: for sale, yours, your rentals, your
+  // flips and the ones that got away, and the month's new houses get none of them.
+  const G = S.newGame(9);
+  delete G.addresses;
+  G.flips = [{ address: '12 Depot St', hood: 'railside', profit: 1000 }];
+  G.passed = [{ w: 0, address: '40 Maple Dr', text: '' }];
+  const was = G.listings.map(l => l.house.address);
+  S.waitMonth(G);
+  for (const a of ['12 Depot St', '40 Maple Dr', ...was]) assert.ok(G.addresses.includes(a), `${a} isn't kept`);
+  for (const l of G.listings.filter(x => x.week === G.week)) assert.ok(!['12 Depot St', '40 Maple Dr', ...was].includes(l.house.address), `${l.house.address} dealt again`);
+  // A street that has run out of its usual numbers goes on to higher ones.
+  const busy = [];
+  for (const st of HOODS.railside.streets) for (let n = 2; n <= 98; n++) busy.push(`${n} ${st}`);
+  const full = new Set(busy);
+  const h = M.makeHouse(new M.Rng(5), 'railside', 1, null, a => full.has(a));
+  assert.ok(!full.has(h.address) && /^\d+ /.test(h.address) && +h.address.split(' ')[0] > 98, h.address);
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
@@ -1945,13 +1982,14 @@ test('a rental runs on its own while you flip the next house, and each ledger sa
     if (!G || !S.rentTerms(G).ok) continue;
     const d = G.deal;
     S.rentOut(G);
-    const ownAt = S.ownCash(G, d);
+    const ownAt = S.ownCash(G, d), rentAt = d.ledger.rent, costsAt = d.ledger.rentCosts;
     // Flip the next house with the bot while the rental runs.
     playRun(0, { game: G, stop: g => g.flips.length >= 1 && !g.deal, maxWeeks: G.week + 200 });
     if (!G.flips.length || G.deal || !G.rentals.length) continue;
     const f = G.flips[0], rentMoved = d.own - ownAt;
     assert.ok(adds(f), `the flip's ledger adds to ${total(f.lines)}, its profit says ${f.profit}`);
-    assert.ok(Math.abs(rentMoved) > 100 && !f.lines.some(l => /^Rent/.test(l.label)), 'the rental moved no money, or the flip counted it');
+    // Rent came in meanwhile, and what the rental moved is its rent less its costs (which can come to about nothing).
+    assert.ok(d.ledger.rent > rentAt && Math.abs(rentMoved - (d.ledger.rent - rentAt - (d.ledger.rentCosts - costsAt))) < 2 && !f.lines.some(l => /^Rent/.test(l.label)), 'the rental moved no money, or the flip counted it');
     const { lines } = { lines: S.ledgerLines(d) }, owedOn = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
     assert.ok(Math.abs(d.own - (total(lines) + owedOn)) <= lines.length + 2, 'the rental\'s money isn\'t its ledger');
     // The record: one line for the rental, and a sum-up that comes to the cash.

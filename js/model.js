@@ -303,7 +303,16 @@ export const demand = m => Math.exp(-0.28 * (m.rate - 6.4));
 // ---- Houses and listings ----
 const half = (rng, lo, hi) => lo + 0.5 * rng.int(0, Math.round((hi - lo) * 2));
 
-export function makeHouse(rng, hoodId, id, market = null) {
+// A street address in the neighborhood. extra moves the house numbers past the usual ones, for a street that has run
+// out of them.
+function addressFor(rng, hoodId, extra = 0) {
+  const ridge = hoodId === 'ridgeline', n = rng.int(2, 98) + extra;
+  return `${n * (ridge ? 7 : 1) + (ridge ? 100 : 0)} ${rng.pick(HOODS[hoodId].streets)}`;
+}
+
+// taken: says which addresses aren't free (sim.js keeps the run's); the house's is drawn again until it's free, with
+// numbers past the usual ones after 60 tries, so a long career's crowded streets still end.
+export function makeHouse(rng, hoodId, id, market = null, taken = null) {
   const hood = HOODS[hoodId];
   const style = rng.pick(hood.styles);
   const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
@@ -324,7 +333,7 @@ export function makeHouse(rng, hoodId, id, market = null) {
   const h = {
     id, hood: hoodId, style, stories, sqft, year, kind,
     beds: r(hood.beds[0], hood.beds[1]), baths: half(rng, hood.baths[0], hood.baths[1]),
-    address: `${r(2, 98) * (hoodId === 'ridgeline' ? 7 : 1) + (hoodId === 'ridgeline' ? 100 : 0)} ${rng.pick(hood.streets)}`,
+    address: addressFor(rng, hoodId),
     levels: L, features: feats, factor: clamp(rng.normal(1, 0.03), 0.92, 1.08),
     colors: {
       siding: rng.pick(COLORS.siding), trim: rng.pick(COLORS.trim), roof: rng.pick(COLORS.roof),
@@ -332,6 +341,7 @@ export function makeHouse(rng, hoodId, id, market = null) {
     },
     issues: [],
   };
+  if (taken) for (let i = 0; taken(h.address); i++) h.address = addressFor(rng, hoodId, i < 60 ? 0 : 100 * Math.ceil((i - 59) / 40));
   if (market) h.costIdx = costIndex(market);
   // What's behind the walls. Rougher houses hide more.
   const mult = { cosmetic: 0.6, tired: 0.85, distressed: 1.2, partial: 0.75, estate: 0.9 }[kind];
@@ -378,9 +388,9 @@ export function pickRemark(rng, kind, h, board = []) {
   return remarkText(rng.pick(list).t, h);
 }
 
-// board: the listings already for sale, which its remark doesn't repeat.
-export function makeListing(rng, hoodId, market, week, id, board = []) {
-  const house = makeHouse(rng, hoodId, id, market);
+// board: the listings already for sale, which its remark doesn't repeat. taken: addresses its house can't have.
+export function makeListing(rng, hoodId, market, week, id, board = [], taken = null) {
+  const house = makeHouse(rng, hoodId, id, market, taken);
   // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
   const mix = seasonOf(market).mix;
   const kind = rng.weighted({ motivated: 2.2 * mix.motivated, normal: 5, hot: 2 * mix.hot });
@@ -397,13 +407,15 @@ export function makeListing(rng, hoodId, market, week, id, board = []) {
 }
 
 // Recent sales in a neighborhood, for the comps list: a spread of conditions, priced by the same model.
-export function makeComps(rng, market) {
-  const comps = {};
+// taken: addresses a comp can't have (a house for sale, or one the run has dealt); no two comps share one either.
+export function makeComps(rng, market, taken = null) {
+  const comps = {}, seen = new Set();
   for (const hid of HOOD_IDS) {
     const hood = HOODS[hid];
     const list = [];
     for (const lvl of rng.shuffle([1.4, 2, 3, 3.6, 4, 4.6, 5]).slice(0, 4)) {
-      const h = makeHouse(rng, hid, 0, market);
+      const h = makeHouse(rng, hid, 0, market, a => seen.has(a) || !!taken?.(a));
+      seen.add(h.address);
       const L = {};
       for (const a of FINISHES) L[a] = clamp(Math.round(lvl + rng.normal(0, 0.35)), 0, 5);
       for (const a of SYSTEMS) L[a] = lvl < 2.5 ? rng.int(1, 3) : rng.int(3, 4);

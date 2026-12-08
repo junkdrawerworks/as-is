@@ -741,7 +741,8 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.match(await p.$eval('.wait p', e => e.textContent), /your rentals run while you wait\.$/, 'the wait line says waiting costs nothing, with rentals running');
   assert.ok(!await p.$('[data-act="sell-rental"]'), 'Sell it before the lease is up');
   assert.ok(!await p.$('nav.tabs [data-to="deal"]'), 'a Your house tab with no house on the go');
-  await p.evaluate(() => { const A = window.__asis; for (let i = 0; i < 20 && !A.S.leaseUp(A.G.rentals[0]); i++) A.S.waitMonth(A.G); A.commit(); });
+  // (With cash enough that the rental doesn't come back to be sold for want of it while the year goes by.)
+  await p.evaluate(() => { const A = window.__asis; A.G.cash = Math.max(A.G.cash, 100000); for (let i = 0; i < 20 && !A.S.leaseUp(A.G.rentals[0]); i++) A.S.waitMonth(A.G); A.commit(); });
   await p.tap('[data-act="sell-rental"]');
   assert.equal(await p.$eval('[data-act="sell-rental"]', e => e.textContent), 'Yes: sell it', 'Sell it did not ask first');
   await p.tap('[data-act="sell-rental"]');

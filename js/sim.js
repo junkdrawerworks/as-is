@@ -42,9 +42,26 @@ export function newGame(seed = (Math.random() * 2 ** 32) >>> 0) {
   return G;
 }
 
+// Every address the run has dealt to a house for sale (G.addresses), so no address is dealt twice: a house that got
+// away, sold or became yours keeps its street number. A save from before it was kept starts from the houses it knows:
+// for sale, yours, your rentals, your flips and the ones that got away.
+function dealt(G) {
+  if (!Array.isArray(G.addresses)) {
+    const known = [...G.listings.map(l => l.house?.address), G.deal?.house?.address, ...rentalsOf(G).map(r => r.house?.address), ...G.flips.map(f => f.address), ...G.passed.map(p => p.address)];
+    G.addresses = [...new Set(known.filter(a => typeof a === 'string'))];
+  }
+  return G.addresses;
+}
+// An address a new house can't have: one the run has dealt, or a recent sale's in the comps.
+const takenBy = G => {
+  const used = new Set(dealt(G));
+  for (const list of Object.values(G.comps || {})) for (const c of list) used.add(c.address);
+  return used;
+};
+
 // Keep five to seven houses on the market, with something affordable while the bankroll is small.
 function refill(G, rng, first = false) {
-  const want = first ? 6 : rng.int(5, 7);
+  const want = first ? 6 : rng.int(5, 7), used = takenBy(G);
   const cheap = ['railside', 'maple'];
   while (G.listings.length < want) {
     let hood;
@@ -52,7 +69,10 @@ function refill(G, rng, first = false) {
     if (first && G.listings.length < 4) hood = HOOD_IDS[G.listings.length];
     else if (G.cash < 220000 && cheapCount < 3) hood = rng.pick(cheap);
     else hood = rng.weighted({ railside: 3, maple: 3, brookfield: 2.2, ridgeline: 1.2 });
-    G.listings.push(makeListing(rng, hood, G.market, G.week, G.nextId++, G.listings));
+    const l = makeListing(rng, hood, G.market, G.week, G.nextId++, G.listings, a => used.has(a));
+    G.listings.push(l);
+    used.add(l.house.address);
+    dealt(G).push(l.house.address);
   }
 }
 
@@ -64,7 +84,9 @@ function monthly(G, rng) {
     // rates is bad news, a drop good, and a turn in the market as good or bad as where it's going.
     if (G.deal) note(G.deal, G.week, G.market.news, shock ? (shock > 0 ? 'bad' : 'good') : seasonOf(G.market).tone);
   }
-  G.comps = makeComps(rng, G.market);
+  // The comps' recent sales are other houses: none has the address of one the run has dealt.
+  const dealtNow = new Set(dealt(G));
+  G.comps = makeComps(rng, G.market, a => dealtNow.has(a));
   for (const l of G.listings.slice()) {
     if (G.deal && G.deal.listingId === l.id) continue;
     // A seller's counter is an answer for now, not an option to hold: it lapses when the month turns.
