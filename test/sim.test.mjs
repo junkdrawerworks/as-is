@@ -1105,6 +1105,35 @@ test('each tier tile shows the level it reaches, and the one that meets the neig
   assert.ok(!V.sheetHTML(V.areaSheet(G, { area: 'hvac', screen: 'listing', listing: l.id })).includes(' meets"'));
 });
 
+// Dale's crew did permitted rewires, furnaces and kitchens at 15% off and out-earned the licensed contractor. He subs
+// that work out to licensed trades now, at their prices: only work that needs no permit is 15% off. The plan, the job's
+// tasks, the tiles and the work a problem forces all charge it, his card says so, and Northgate's prices don't move.
+test('the budget crew pays licensed rates for work that needs a permit', () => {
+  const G = S.newGame(5);
+  const l = G.listings[0], h = l.house;
+  Object.assign(h.levels, { kitchen: 1, electric: 1, floors: 1, paint: 1 });
+  const lv = h.levels;
+  const plan = { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 2, electric: 2, floors: 1, paint: 1 };
+  assert.ok(M.needsPermit('kitchen', 2) && M.needsPermit('electric', 2) && !M.needsPermit('floors', 1) && !M.needsPermit('paint', 1));
+  const std = a => M.tierCost(h, a, plan[a], lv[a]);
+  const dale = { kitchen: M.round(std('kitchen'), 100), electric: M.round(std('electric'), 100), floors: M.round(std('floors') * 0.85, 100), paint: M.round(std('paint') * 0.85, 100) };
+  assert.equal(M.planCost(h, lv, plan, 'budget'), Object.values(dale).reduce((s, v) => s + v, 0));
+  assert.deepEqual(Object.fromEntries(M.makeTasks(h, lv, plan, 'budget', 0).map(t => [t.area, t.cost])), dale);
+  assert.equal(M.planCost(h, lv, plan, 'gc'), ['kitchen', 'electric', 'floors', 'paint'].reduce((s, a) => s + M.round(std(a), 100), 0), 'Northgate\'s prices moved');
+  // The tiles say the same: the kitchen's Update at the licensed price, its Refresh 15% off.
+  l.draft = { plan, contractor: 'budget' };
+  const sheet = V.sheetHTML(V.areaSheet(G, { area: 'kitchen', screen: 'listing', listing: l.id }));
+  const tile = n => sheet.match(new RegExp(`data-t="${n}"[\\s\\S]*?</button>`))[0];
+  assert.ok(tile(2).includes(`<span>${S.money(dale.kitchen)}</span>`), 'the Update tile isn\'t at the licensed price');
+  assert.ok(tile(1).includes(`<span>${S.money(M.round(M.tierCost(h, 'kitchen', 1, 1) * 0.85, 100))}</span>`), 'the Refresh tile isn\'t 15% off');
+  const html = V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
+  assert.match(html, /<b>Dale & Son Handyman<\/b><span>Budget crew<\/span><p>[^<]*Subs out permitted work at licensed rates\.<\/p>/);
+  // Knob-and-tube on a job planned as a wiring repair (no permit) forces the rewire (permitted): licensed for that.
+  const d = { house: h, levels: lv, startLevels: lv, plan: { ...plan, electric: 1 }, contractor: 'budget' };
+  const at = (t, f) => M.tierCost(h, 'electric', t, 1) * f;
+  assert.equal(S.estimateFix(d, 'knob'), M.issueCost(h, 'knob') + M.round(at(2, 1) - at(1, 0.85), 100));
+});
+
 // A house just bought (inspection waived), with the plan a sharp investor would run, before the work starts.
 function justBought(seed) {
   const G = S.newGame(seed);

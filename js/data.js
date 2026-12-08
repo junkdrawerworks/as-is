@@ -185,8 +185,9 @@ export const LANES = {
 export const CONTRACTORS = {
   budget: {
     name: 'Dale & Son Handyman', short: 'Budget crew',
-    blurb: 'Lowest bid by a mile and can start Monday. Reviews mention "eventually."',
-    cost: 0.85, speed: 1.25, outside: 0.8, start: 1,
+    blurb: 'Lowest bid by a mile and can start Monday. Reviews mention "eventually." Subs out permitted work at licensed rates.',
+    // permitCost: work that needs a permit is subbed out to licensed trades, at their prices.
+    cost: 0.85, permitCost: 1.0, speed: 1.25, outside: 0.8, start: 1,
     risk: { noshow: 0.1, sloppy: 0.3, walkoff: 0.02, inspect: 0.32 },
   },
   gc: {

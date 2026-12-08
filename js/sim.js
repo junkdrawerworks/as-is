@@ -9,7 +9,7 @@ import {
 import {
   clamp, round, value, bestPlan, levelsAfter, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
   makeListing, makeComps, newMarket, stepMarket, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
-  needsPermit, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
+  needsPermit, crewRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
 
 const withRng = (G, fn) => { const rng = new Rng(G.rng); try { return fn(rng); } finally { G.rng = rng.s; } };
@@ -502,7 +502,8 @@ export function estimateFix(d, iid) {
 function withForcedWork(d, iid, have, crew) {
   const is = ISSUES[iid], h = d.house;
   let c = issueCost(h, iid);
-  if (is.needs && have < is.needs) c += round((tierCost(h, is.area, is.needs, d.startLevels[is.area]) - tierCost(h, is.area, have, d.startLevels[is.area])) * CONTRACTORS[crew].cost, 100);
+  const at = tier => tierCost(h, is.area, tier, d.startLevels[is.area]) * crewRate(crew, is.area, tier);
+  if (is.needs && have < is.needs) c += round(at(is.needs) - at(have), 100);
   return c;
 }
 
@@ -667,9 +668,10 @@ export function resolve(G, choice) {
   });
 }
 
-// A new crew after a walk-off charges for what's left of a task at its own prices against the old crew's, and 10% more
-// for taking over someone else's job. newCrewExtra is the whole job's, for the decision's buttons.
-const crewUp = (d, t, to) => round((t.cost - t.spent) * ((CONTRACTORS[to].cost / CONTRACTORS[d.workers].cost) * 1.1 - 1), 10);
+// A new crew after a walk-off charges for what's left of a task at its own prices against the old crew's (licensed rates
+// for permitted work either way, when a crew subs it out), and 10% more for taking over someone else's job.
+// newCrewExtra is the whole job's, for the decision's buttons.
+const crewUp = (d, t, to) => round((t.cost - t.spent) * ((crewRate(to, t.area, t.tier) / crewRate(d.workers, t.area, t.tier)) * 1.1 - 1), 10);
 export const newCrewExtra = (d, to) => d.tasks.reduce((s, t) => s + (t.complete ? 0 : crewUp(d, t, to)), 0);
 
 // ---------- Selling ----------

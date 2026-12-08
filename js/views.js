@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierUseful, levelsAfter, planCost, round, value, needsPermit, estimateWeeks, HM, COMMISSION, SELL_CLOSING } from './model.js';
+import { tierCost, tierUseful, levelsAfter, planCost, round, value, needsPermit, estimateWeeks, crewRate, HM, COMMISSION, SELL_CLOSING } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -385,7 +385,7 @@ function dealProj(G, d, p) {
 function planRow(t, a) {
   const lv = t.levels[a], tier = t.plan[a] || 0;
   const target = tier ? TIER_TARGET[tier] : lv;
-  const cost = tier ? round(tierCost(t.house, a, tier, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
+  const cost = tier ? round(tierCost(t.house, a, tier, lv) * crewRate(t.contractor, a, tier), 100) : 0;
   const known = t.deal ? issueList(t.deal, a) : [];
   return `<button class="row" data-act="area" data-area="${a}">
     <span class="row-name">${AREAS[a].name}${known.length ? ' <i class="flag-dot" title="Known issue">!</i>' : ''}</span>
@@ -426,7 +426,7 @@ export function areaSheet(G, ui) {
   const without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor) : 0;
   const tiers = t ? [0, 1, 2, 3].map(n => {
     const ok = tierUseful(levels, a, n);
-    const cost = n ? round(tierCost(h, a, n, lv) * CONTRACTORS[t.contractor].cost, 100) : 0;
+    const cost = n ? round(tierCost(h, a, n, lv) * crewRate(t.contractor, a, n), 100) : 0;
     const more = n && ok ? estimateWeeks(h, levels, { ...t.plan, [a]: n }, t.contractor) - without : 0;
     return `<button class="tier${tier === n ? ' on' : ''}${meets === n ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
       ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${more > 0 ? `+${more} wk` : 'no extra time'}${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>

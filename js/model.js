@@ -46,6 +46,12 @@ export function tierWeeks(h, area, tier) {
 
 export const needsPermit = (area, tier) => tier > 0 && tier >= (COST[area].permit || 9);
 export const laneOf = area => Object.keys(LANES).find(l => LANES[l].includes(area));
+// What a crew charges for a tier, against the standard price: a crew that subs out permitted work pays that trade's
+// licensed rates for it.
+export const crewRate = (contractor, area, tier) => {
+  const c = CONTRACTORS[contractor];
+  return c.permitCost != null && needsPermit(area, tier) ? c.permitCost : c.cost;
+};
 
 // A tier is worth offering only if it takes the area somewhere better than it is.
 export const tierUseful = (levels, area, tier) => tier === 0 || TIER_TARGET[tier] > levels[area];
@@ -57,9 +63,8 @@ export function levelsAfter(levels, plan) {
 }
 
 export function planCost(h, levels, plan, contractor = 'gc') {
-  const f = CONTRACTORS[contractor].cost;
   let total = 0;
-  for (const a of AREA_IDS) if (plan[a] && tierUseful(levels, a, plan[a])) total += round(tierCost(h, a, plan[a], levels[a]) * f, 100);
+  for (const a of AREA_IDS) if (plan[a] && tierUseful(levels, a, plan[a])) total += round(tierCost(h, a, plan[a], levels[a]) * crewRate(contractor, a, plan[a]), 100);
   return total;
 }
 
@@ -180,10 +185,9 @@ export function workWeek(tasks, week, capIn, capOut) {
 }
 
 export function makeTasks(h, levels, plan, contractor, permitAt) {
-  const f = CONTRACTORS[contractor].cost;
   return AREA_IDS.filter(a => plan[a] && tierUseful(levels, a, plan[a])).map(a => ({
     area: a, tier: plan[a], total: tierWeeks(h, a, plan[a]), done: 0,
-    cost: round(tierCost(h, a, plan[a], levels[a]) * f, 100), spent: 0,
+    cost: round(tierCost(h, a, plan[a], levels[a]) * crewRate(contractor, a, plan[a]), 100), spent: 0,
     permit: needsPermit(a, plan[a]), permitWeek: needsPermit(a, plan[a]) ? permitAt : 0, complete: false,
   }));
 }
