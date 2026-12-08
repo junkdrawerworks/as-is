@@ -845,8 +845,9 @@ function contractWeek(G, d, rng) {
       probs.push([k.type === 'fha' && is.safety ? must : items, item]);
     }
     // A failing system whose replacement a problem's fix on the same list already counts (knob-and-tube's rewire)
-    // isn't asked twice.
-    const covered = ([list, i]) => probs.some(([l, p]) => l === list && forcedArea(d, p.iid) === i.area);
+    // isn't asked twice, and a buyer doesn't ask a credit for one their FHA lender will have replaced (a cracked heat
+    // exchanger's new furnace).
+    const covered = ([list, i]) => probs.some(([l, p]) => (l === list || l === must) && forcedArea(d, p.iid) === i.area);
     for (const [list, item] of [...sys.filter(x => !covered(x)), ...probs]) list.push(item);
     // Paint on a house built before 1978 may have lead in it: the FHA appraiser checks it, and peeling paint has to be
     // scraped and repainted (or covered) before the loan closes (24 CFR 200.810). It costs part of that area's Refresh,

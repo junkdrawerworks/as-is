@@ -2161,6 +2161,16 @@ test('a disclosed problem\'s credit and an FHA-required repair cost the real fix
     assert.equal(d.ledger.surprises.find(x => x.kind === 'fha').amount, real);
     const s = sell(G);
     assert.ok(s && adds(s) && itemsAdd(s), `seed ${seed}: the ledger doesn't add up`);
+    // A failing furnace with a cracked heat exchanger, sold to an FHA buyer: the lender requires the new furnace, so
+    // the buyer's inspector doesn't also ask a credit for the furnace.
+    G = fhaContract(seed, { hvac: 1 }); d = G.deal; h = d.house;
+    d.issues = { hx: { state: 'known', decided: true } };
+    p = card(G);
+    assert.ok(!p?.items?.some(i => i.area === 'hvac'), `seed ${seed}: a credit asked for the furnace the FHA lender will have replaced`);
+    p = toFhaCard(G);
+    assert.deepEqual(p?.items.map(i => [i.iid, i.fix]), [['hx', M.issueCost(h, 'hx') + M.tierCost(h, 'hvac', 2, 1)]], `seed ${seed}: the FHA repair should be the new furnace`);
+    S.resolve(G, 'fix');
+    assert.equal(d.levels.hvac, 4);
   }
 });
 
