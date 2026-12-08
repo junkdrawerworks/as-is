@@ -2459,6 +2459,28 @@ test('the market\'s mood agrees with a rate jump or drop that month', () => {
   assert.ok(jumps > 300 && big > 50 && drops > 300, `${jumps} jumps (${big} big), ${drops} drops`);
 });
 
+// Prices used to stop dead at 2.5 times where they started, which most 30-year careers reached around year 26: from
+// then on they sat frozen about a quarter of the months. They now level off near 1.9 times and keep moving, and the
+// first ten years play as they did (median 1.39 at year 10).
+test('in a long career prices level off and keep moving instead of freezing at a cap', () => {
+  let frozen = 0, months = 0;
+  const y10 = [], y30 = [];
+  for (let s = 0; s < 400; s++) {
+    const m = M.newMarket(), rng = new M.Rng(9000 + s * 7);
+    for (let mo = 1; mo <= 30 * 13; mo++) {
+      const was = m.index;
+      M.stepMarket(m, rng, mo * 4);
+      if (mo > 25 * 13) { months++; if (m.index === was) frozen++; }
+      if (mo === 130) y10.push(m.index);
+    }
+    y30.push(m.index);
+  }
+  const med = a => a.sort((x, y) => x - y)[a.length >> 1];
+  assert.ok(frozen / months < 0.01, `${(100 * frozen / months).toFixed(1)}% of months in years 25-30 didn't move`);
+  assert.ok(med(y10) > 1.3 && med(y10) < 1.45, `median at year 10: ${med(y10).toFixed(2)}`);
+  assert.ok(med(y30) > 1.6 && med(y30) < 2.1, `median at year 30: ${med(y30).toFixed(2)}`);
+});
+
 // A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop.
 test('a market headline goes in the notes of the house you own', () => {
   let seen = 0;

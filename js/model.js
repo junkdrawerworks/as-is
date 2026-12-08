@@ -242,6 +242,10 @@ export function newMarket() {
 // Once a month: prices drift with a trend that wanders, and rates move. A rate jump cools demand and dents the trend.
 // Returns the month's shock: 1 for a jump in rates, -1 for a drop, 0 for neither.
 const MOODS = ['Cooling', 'Flat', 'Steady', 'Hot'];
+// The trend is pulled toward about 3.4% a year. Once prices pass 1.4 times where they started, the pull eases off, to
+// nothing at 1.9 times and below it past that, so prices level off near 1.9 times and keep moving up and down. (A hard
+// stop at 2.5 times froze them for months at a time in long careers while the card said Steady or Hot.)
+export const ceilingPull = index => (index > 1.4 ? 0.0028 * Math.log(index / 1.4) / Math.log(1.9 / 1.4) : 0);
 export function stepMarket(m, rng, week) {
   let news = '';
   const was = m.rate;
@@ -250,7 +254,7 @@ export function stepMarket(m, rng, week) {
   if (shock > 0) { dr += rng.float(0.45, 0.8); news = 'Mortgage rates jumped. Buyers are pulling back.'; }
   if (shock < 0) { dr -= rng.float(0.4, 0.7); news = 'Rates dropped. Buyers are back out looking.'; }
   m.rate = clamp(m.rate + dr, 4.2, 9.5);
-  m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.08 * (0.0028 - m.trend) - dr * 0.004, -0.012, 0.012);
+  m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.08 * (0.0028 - ceilingPull(m.index) - m.trend) - dr * 0.004, -0.012, 0.012);
   m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 2.5);
   // The mood follows the slow trend, and agrees with the month's headline: a jump in rates makes it at most Flat (Cooling
   // for a jump of 0.6 points or more), a drop at least Steady. It's only shown: nothing in the rules reads it.
