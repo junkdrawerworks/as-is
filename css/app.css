@@ -144,6 +144,7 @@ g.hot:focus { outline: none; }
 .market small { line-height: 1.25; min-height: 2.5em; }
 .market span { font-size: .72rem; color: var(--muted); line-height: 1.2; }
 .news { margin: 10px 16px 0; padding: 10px 12px; border-left: 4px solid var(--tape); background: var(--card); border-radius: 6px; font-size: .9rem; }
+.news.dry { border-left-color: var(--down); }
 .owned { display: block; width: calc(100% - 32px); margin: 14px 16px 0; text-align: left; border: 0; border-radius: 12px; padding: 12px 14px; background: var(--info); color: var(--on-color); cursor: pointer; font-size: .92rem; }
 .owned span { display: block; font-weight: 700; margin-top: 2px; }
 .hoods { display: grid; gap: 8px; margin: 0 16px; }

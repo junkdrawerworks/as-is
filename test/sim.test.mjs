@@ -1783,6 +1783,58 @@ test('past runs keep one row per run: the whole career after a win, a house in h
   assert.equal(many[20].seed, 7, 'the fastest win fell off');
 });
 
+// A bankroll prices have left behind can only wait, so the run also ends after twelve months in a row, with no house, in
+// which nothing for sale was within reach: no listing could be bought with hard money at a price its seller would take
+// (the cheapest way in: the inspection waived). The town says so from the third month; owning a house, or a month with
+// something in reach, starts the count again. The end card and past runs say what happened.
+test('a year with nothing for sale within reach ends the run', () => {
+  const G = S.newGame(7);
+  // The cheapest buy really is the least the seller takes, and the check is the offer sheet's.
+  const l = G.listings.find(x => x.kind !== 'hot');
+  const t = S.cheapestBuy(G, l);
+  assert.equal(S.makeOffer(JSON.parse(JSON.stringify(G)), l.id, t.amount, 'hard', 'none').status, 'accepted');
+  assert.notEqual(S.makeOffer(JSON.parse(JSON.stringify(G)), l.id, t.amount - 500, 'hard', 'none').status, 'accepted');
+  assert.ok(S.withinReach(G, l));
+  // Prices three times where they started, and $15,000: nothing a seller would take can be financed.
+  G.cash = 15000; G.market.index = 3;
+  for (const x of G.listings) x.reserve = 1e7;
+  const town = () => V.town(G, { open: {} }).map(p => p[1]).join('');
+  let again = false;
+  for (let mo = 1; mo <= 12; mo++) {
+    S.waitMonth(G);
+    assert.ok(!G.listings.some(x => S.withinReach(G, x)), `month ${mo}: a house in reach`);
+    if (mo === 5 && !again) {
+      // A month in reach (here, cash for a month) starts the count again.
+      assert.equal(G.dry, 5);
+      G.cash = 2e6; S.waitMonth(G); assert.equal(G.dry, 0); G.cash = 15000;
+      for (const x of G.listings) x.reserve = 1e7;
+      mo = 0; again = true;
+      continue;
+    }
+    assert.equal(G.dry, mo);
+    assert.equal(!!G.over, mo === 12, `month ${mo}`);
+    assert.equal(town().includes('Nothing for sale has been within your reach'), mo >= 3 && mo < 12, `month ${mo}: the warning`);
+    if (mo === 4) assert.ok(town().includes('within your reach for 4 months: no seller would take a price you could finance. After 12 months of that, the run is over.'));
+  }
+  assert.deepEqual(G.over, { week: G.week, reason: 'priced-out' });
+  const card = V.sheetHTML(V.endCard(G));
+  assert.ok(card.includes('<h3>Nothing in Ashby Falls you can finance</h3>'), card);
+  assert.ok(card.includes('For a year, nothing for sale was within your reach: with $15,000 you couldn\'t close on any house, with hard money, at a price its seller would take.'));
+  const runs = S.recordRun([], G, 'priced-out');
+  assert.ok(V.title(null, {}, runs)[0][1].includes('<b>Priced out</b> · 0 flips'));
+  assert.ok(V.title(null, {}, [])[0][1].includes('or go a year with nothing for sale you can finance, and you\'re out.'));
+  // With a house, the months don't count.
+  const H = playRun(11 * 7919, { stop: g => g.deal?.phase === 'reno' });
+  H.dry = 7;
+  const turn = Math.floor(H.week / 4) * 4 + 4;
+  for (let i = 0; i < 40 && H.week < turn; i++) {
+    if (H.deal.pending) S.resolve(H, { issue: 'fix', sloppy: 'keep', walkoff: 'gc', crisis: 'borrow' }[H.deal.pending.kind] || 'ok');
+    else S.tick(H);
+  }
+  assert.ok(H.week >= turn && H.deal);
+  assert.equal(H.dry, 0);
+});
+
 // Start over keeps one line in past runs and deletes the ledgers, and says so; the end card says the ledgers last only
 // until a new run.
 test('Start over and the end card say what happens to the ledgers', () => {

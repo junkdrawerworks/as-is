@@ -87,7 +87,16 @@ function monthly(G, rng) {
   refill(G, rng);
   G.news = G.news.slice(0, 12);
   G.passed = G.passed.slice(0, 30);
+  // With no house, a month in which nothing for sale is within reach counts toward the end of the run (G.dry, the months
+  // in a row; a save from before it was kept starts at none). A year of it and the run is over: prices have left the
+  // bankroll behind, and waiting can't bring them back. Owning or buying a house starts the count again.
+  if (G.deal) G.dry = 0;
+  else {
+    G.dry = G.listings.some(l => withinReach(G, l)) ? 0 : (G.dry || 0) + 1;
+    if (G.dry >= DRY_MONTHS && !G.over) G.over = { week: G.week, reason: 'priced-out' };
+  }
 }
+export const DRY_MONTHS = 12;
 
 export const dateOf = week => new Date(Date.UTC(2027, 2, 1) + week * 7 * 864e5);
 const monthOf = week => dateOf(week).getUTCMonth();
@@ -113,6 +122,15 @@ export function offerTerms(G, listing, amount, financing, inspection) {
   const reserve = loan ? round(13 * sumObj(weeklyHolding(h, amount, loan, hmRate(G.market))), 1000) : 0;
   return { amount, loan, points, closing, fee, cashAtClosing, need, reserve, ok: need + reserve <= G.cash, left: G.cash - need };
 }
+
+// The least a listing can be bought for, the cheapest way in: hard money, the inspection waived (which a seller counts
+// as worth 1.5% of the price), at the lowest price its seller would take. Returns that offer's terms; ok says whether
+// your cash covers it.
+export function cheapestBuy(G, l) {
+  const reserve = l.kind === 'hot' ? l.reserve : l.reserve * (1 + 0.012 * (l.lowballs || 0));
+  return offerTerms(G, l, Math.ceil(reserve / (1 + SELLER_EDGE) / 100) * 100, 'hard', 'none');
+}
+export const withinReach = (G, l) => cheapestBuy(G, l).ok;
 
 export function makeOffer(G, listingId, amount, financing, inspection) {
   return withRng(G, rng => {

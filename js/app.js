@@ -196,7 +196,7 @@ function unsaved() {
   toast(NO_STORE);
 }
 // Going broke is recorded here, in one place, however it came about (a sale, walking away after an inspection).
-function commit() { const saved = save(); if (G?.over) recordRun('broke'); render(); return saved; }
+function commit() { const saved = save(); if (G?.over) recordRun(G.over.reason === 'priced-out' ? 'priced-out' : 'broke'); render(); return saved; }
 
 const MOVED = 'This run moved on in another tab. Here\'s where it stands.';
 function caughtUp(text) {

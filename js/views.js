@@ -79,7 +79,7 @@ export function title(G, ui, runs) {
     <h1>As-Is</h1>
     <p class="tagline">Buy it, fix it, sell it, and see what's left.</p>
     ${slider(exterior(demo, lv(1), { label: 'A rundown bungalow' }), exterior(demo, lv(4), { label: 'The same bungalow, fixed up', phase: 'listed' }), 'Before', 'After', 38)}
-    <p class="lede">You have ${$(START_CASH)} and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell and you're out.</p>
+    <p class="lede">You have ${$(START_CASH)} and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell, or go a year with nothing for sale you can finance, and you're out.</p>
     ${ui.unreadable && !G ? `<p class="small muted notice">Your saved run couldn't be opened.${ui.unreadable.kept ? ' It\'s kept in this browser in case a later version can read it.' : ''}</p>` : ''}
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
@@ -100,12 +100,12 @@ function runLine(r, live = false) {
   const short = n => $(n, { short: true }), yrs = w => (w / 52).toFixed(1), e = r.end;
   if (live && r.result === 'won') return `<b>Made ${short(GOAL)}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · still going`;
   const housed = e && Number.isFinite(e.worth) && e.worth !== e.cash;
-  const ended = e?.result === 'broke' ? 'then went broke' : housed ? `worth ${short(e.worth)}` : `ended with ${short(e ? e.cash : r.cash)}`;
+  const ended = e?.result === 'broke' ? 'then went broke' : e?.result === 'priced-out' ? 'then got priced out' : housed ? `worth ${short(e.worth)}` : `ended with ${short(e ? e.cash : r.cash)}`;
   if (r.result === 'won') {
     return e && (e.flips > r.flips || e.weeks > r.weeks) ? `<b>Made ${short(GOAL)}</b> in ${yrs(r.weeks)} yrs, kept going: ${plural(e.flips, 'flip')}, ${ended}`
       : `<b>Made ${short(GOAL)}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ended with ${short(r.cash)}`;
   }
-  return `<b>${r.result === 'quit' ? 'Started over' : 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ${r.result === 'quit' && housed ? `worth ${short(e.worth)}` : `ended with ${short(r.cash)}`}`;
+  return `<b>${{ quit: 'Started over', 'priced-out': 'Priced out' }[r.result] || 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ${r.result === 'quit' && housed ? `worth ${short(e.worth)}` : `ended with ${short(r.cash)}`}`;
 }
 
 // What staging costs the house in front of you (your own, else an example at each end of the town's sizes).
@@ -192,6 +192,8 @@ export function town(G, ui) {
     })()}</div>
   </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}
   ${marketMore(G, ui)}`]);
+  // Months in a row with nothing for sale within reach, from the third: a year of them ends the run.
+  if (!d && G.dry >= 3 && !G.over) out.push(['dry', `<p class="news dry">Nothing for sale has been within your reach for ${G.dry} months: no seller would take a price you could finance. After ${S.DRY_MONTHS} months of that, the run is over.</p>`]);
   if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
@@ -1020,9 +1022,12 @@ function chart(G) {
 }
 
 export function endCard(G) {
-  if (G.over) return sheet('end:over', 'Out of the business', [
-    ['head', '<div class="sheet-head"><h3>Out of the business</h3></div>'],
-    ['body', `<p>${G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
+  // Priced out: a year with nothing for sale within reach (sim.js DRY_MONTHS).
+  const priced = G.over?.reason === 'priced-out', head = priced ? `Nothing in ${TOWN} you can finance` : 'Out of the business';
+  if (G.over) return sheet('end:over', head, [
+    ['head', `<div class="sheet-head"><h3>${head}</h3></div>`],
+    ['body', `<p>${priced ? `For a year, nothing for sale was within your reach: with ${$(G.cash)} you couldn't close on any house, with hard money, at a price its seller would take.`
+      : G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
     ${G.flips.length ? '<p class="small muted">The ledgers are in your record until you start a new run.</p>' : ''}`],
     ['opts', '<div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div>'],
   ], 'decide');
