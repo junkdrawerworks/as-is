@@ -21,6 +21,8 @@ export const INSPECTIONS = {
   full: { name: 'Full inspection + sewer scope', fee: 1100, blurb: 'Adds a camera down the sewer line and a structural look.' },
 };
 export const STAGING = { upfront: 2200, weekly: 70 };
+// What an FHA lender's scrape-and-repaint of peeling paint costs, as a share of that area's Refresh.
+export const PEELING = 0.6;
 
 // ---------- A new run ----------
 export function newGame(seed = (Math.random() * 2 ** 32) >>> 0) {
@@ -805,6 +807,15 @@ function contractWeek(G, d, rng) {
     // isn't asked twice.
     const covered = ([list, i]) => probs.some(([l, p]) => l === list && forcedArea(d, p.iid) === i.area);
     for (const [list, item] of [...sys.filter(x => !covered(x)), ...probs]) list.push(item);
+    // Paint on a house built before 1978 may have lead in it: the FHA appraiser checks it, and peeling paint has to be
+    // scraped and repainted (or covered) before the loan closes (24 CFR 200.810). It costs part of that area's Refresh,
+    // and leaves it clean.
+    if (k.type === 'fha' && h.year < 1978) {
+      for (const a of ['paint', 'curb']) {
+        const lv = d.levels[a];
+        if (lv <= 1) must.push({ label: `Peeling paint ${a === 'paint' ? 'inside' : 'outside'} (built before 1978): scrape and repaint`, area: a, why: 'paint', fix: round(PEELING * tierCost(h, a, 1, lv), 100) });
+      }
+    }
     if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100, why: 'small' });
     // What the FHA appraiser will require is settled now, and asked at the appraisal (fhaItems, kept on the contract).
     if (must.length) k.fhaItems = must;
@@ -1276,8 +1287,10 @@ function cashLesson(d) {
   return parts.length ? { v: 9e8, text: parts.join(' ') } : null;
 }
 
-// What an FHA lender's required repairs were for, in words: 'the failing roof', 'the knob-and-tube wiring'.
+// What an FHA lender's required repairs were for, in words: 'the failing roof', 'the knob-and-tube wiring', 'the
+// peeling paint'.
 const fhaName = x => {
+  if (/^Required by the buyer's FHA lender: peeling paint/.test(x.label)) return 'the peeling paint';
   const what = x.label.replace(/^Required by the buyer's FHA lender: /, '').replace(/ \((disclosed|patched)\)$/, '');
   const sys = what.match(/^(.*): (\w+)$/), area = sys && SYSTEMS.find(a => AREAS[a].name.toLowerCase() === sys[1]);
   return sys ? `the ${sys[2]} ${area ? SYS_NOUN[area] : sys[1]}` : `the ${what}`;
@@ -1431,7 +1444,7 @@ function summarize(G, d) {
   }
   // Repairs the buyer's FHA lender required before it would close.
   const fha = of(['fha']), fhaAmt = amt(fha);
-  if (fhaAmt > 2000) say('fha', fhaAmt, `The buyer's FHA lender wouldn't close until you fixed ${listify(fha.map(fhaName))}: ${money(fhaAmt)}.`);
+  if (fhaAmt > 2000) say('fha', fhaAmt, `The buyer's FHA lender wouldn't close until you fixed ${listify([...new Set(fha.map(fhaName))])}: ${money(fhaAmt)}.`);
   const credits = creditsLesson(d);
   if (credits) say('credits', credits.v, credits.text);
   // Time.

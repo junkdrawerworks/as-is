@@ -1905,8 +1905,9 @@ test('a flip saved before the ledger kept its reasons still closes to a ledger t
   assert.ok(n >= 3 && old >= 2, `only ${n} old flips closed, ${old} with the older credits wording`);
 });
 
-// A house of your own, finished with nothing to do, under contract to an FHA-loan buyer: its systems serviced except
-// as set, no problems hidden in it, and the contract as listedWeek would make it.
+// A house of your own, finished with nothing to do, under contract to an FHA-loan buyer: its systems serviced and its
+// paint and curb appeal no worse than dated except as set, no problems hidden in it, and the contract as listedWeek
+// would make it.
 function fhaContract(seed, set = {}) {
   const G = S.newGame(seed);
   const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => x.kind !== 'hot');
@@ -1916,7 +1917,7 @@ function fhaContract(seed, set = {}) {
   const d = G.deal;
   S.startWork(G);
   d.issues = {};
-  Object.assign(d.levels, { roof: 3, hvac: 3, electric: 3, plumbing: 3, foundation: 3 }, set);
+  Object.assign(d.levels, { roof: 3, hvac: 3, electric: 3, plumbing: 3, foundation: 3, paint: Math.max(2, d.levels.paint), curb: Math.max(2, d.levels.curb) }, set);
   S.listHouse(G, S.agentRange(G, d).mid, false);
   d.phase = 'contract';
   d.contract = { type: 'fha', price: d.sale.price, concession: 0, start: G.week, close: G.week + 6, inspected: false, appraised: false };
@@ -2043,6 +2044,33 @@ test('the FHA repair card comes with the appraisal, and one waiting in an older 
   const s = sell(G, { fha: 'fix' });
   assert.ok(s && adds(s) && itemsAdd(s), 'the older save did not close to a ledger that adds up');
   assert.equal(G.deal.log.filter(x => /^Made the repairs the FHA appraiser required/.test(x.text)).length, 1, 'the older save got the card twice');
+});
+
+// HUD has the FHA appraiser look for defective paint on any house built before 1978 and requires it treated, scraped
+// and repainted or covered, before the loan closes (24 CFR 200.810). Peeling paint inside or out (paint or curb appeal
+// rough or worse) is on the lender's list, at part of the Refresh, and leaves that part of the house clean.
+test('an FHA buyer\'s lender requires peeling paint scraped and repainted on a house built before 1978', () => {
+  for (const seed of [3, 5, 8]) {
+    let G = fhaContract(seed, { paint: 1, curb: 0 }), d = G.deal, h = d.house;
+    h.year = 1952;
+    const fix = a => M.round(S.PEELING * M.tierCost(h, a, 1, d.levels[a]), 100);
+    const want = [['paint', fix('paint')], ['curb', fix('curb')]];
+    const p = toFhaCard(G);
+    assert.deepEqual(p?.items.map(i => [i.area, i.fix]), want, `seed ${seed}: the lender should require the peeling paint fixed`);
+    assert.deepEqual(p.items.map(i => i.label), ['Peeling paint inside (built before 1978): scrape and repaint', 'Peeling paint outside (built before 1978): scrape and repaint']);
+    assert.ok(want.every(([a, f]) => f < M.tierCost(h, a, 1, d.levels[a])), 'a scrape and repaint should cost less than the Refresh');
+    S.resolve(G, 'fix');
+    assert.deepEqual([d.levels.paint, d.levels.curb], [3, 3], 'the repairs should leave the paint and curb appeal clean');
+    const s = sell(G);
+    assert.ok(s && adds(s) && itemsAdd(s), `seed ${seed}: the ledger doesn't add up`);
+    const fha = s.lessons.find(t => /^The buyer's FHA lender/.test(t));
+    assert.match(fha || s.lessons.join(' | '), /^The buyer's FHA lender wouldn't close until you fixed the peeling paint: \$[\d,]+\.$/);
+    // Built in 1985, or sold to a conventional buyer: no paint on the list.
+    G = fhaContract(seed, { paint: 1, curb: 1 }); G.deal.house.year = 1985;
+    assert.ok(!toFhaCard(G)?.items.some(i => /Peeling paint/.test(i.label)), `seed ${seed}: peeling paint required on a 1985 house`);
+    G = fhaContract(seed, { paint: 1, curb: 1 }); G.deal.house.year = 1952; G.deal.contract.type = 'conventional';
+    for (let i = 0; i < 6 && G.deal.phase === 'contract'; i++) { const q = G.deal.pending; assert.ok(q?.kind !== 'fha', 'a conventional buyer\'s lender required repairs'); if (q) S.resolve(G, { buyerInspection: 'credit', appraisal: 'match' }[q.kind] || 'ok'); else S.tick(G); }
+  }
 });
 
 // Appraisals came in low on one financed sale in four or five, against 9.2% of purchase appraisals in FHFA's data
