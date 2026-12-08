@@ -430,7 +430,7 @@ export function plan(G, ui) {
       const start = S.crewStart(G, id), wk = estimateWeeks(h, levels, pl, id, start);
       return `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
       <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
-      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
+      <em>${crewPrice(h, levels, pl, id)} · starts in ${plural(start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
       ${crewMemo(G, id)}
     </button>`;
     }).join('')}</div>
@@ -447,6 +447,23 @@ export function plan(G, ui) {
       `<button class="btn ghost" data-act="asis">Sell it as-is</button><button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
   }
   return out;
+}
+
+// What a crew charges against standard prices, on its card. A crew that subs out permitted work at licensed rates
+// (Dale) is cheaper only on the rest, so with a plan it says what that comes to on this plan, from what the plan costs
+// with it and with the licensed contractor ('about 6% cheaper on this plan'); with nothing planned, which work it's
+// cheaper on.
+function crewPrice(h, levels, plan, id) {
+  const c = CONTRACTORS[id];
+  if (c.permitCost != null && c.permitCost !== c.cost) {
+    const std = planCost(h, levels, plan, 'gc');
+    if (!std) return `${Math.round(Math.abs(1 - c.cost) * 100)}% ${c.cost < 1 ? 'cheaper' : 'more'} on work without a permit`;
+    const own = planCost(h, levels, plan, id);
+    if (own === std) return 'Standard prices on this plan: all of it needs a permit';
+    const k = Math.max(1, Math.round(Math.abs(1 - own / std) * 100));
+    return `About ${k}% ${own < std ? 'cheaper' : 'more'} on this plan`;
+  }
+  return c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices';
 }
 
 // What a crew remembers of you, in a line on its card once there's something to remember: 'Two jobs together. After

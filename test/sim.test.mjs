@@ -1344,6 +1344,18 @@ test('the budget crew pays licensed rates for work that needs a permit', () => {
   assert.ok(tile(1).includes(`<span>${S.money(M.round(M.tierCost(h, 'kitchen', 1, 1) * 0.85, 100))}</span>`), 'the Refresh tile isn\'t 15% off');
   const html = V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
   assert.match(html, /<b>Dale & Son Handyman<\/b><span>Budget crew<\/span><p>[^<]*Subs out permitted work at licensed rates\.<\/p>/);
+  // His card's price line says what he saves on this plan, not 15%: a plan heavy with permitted work is only a few
+  // percent cheaper with him. With nothing planned it says which work is 15% off, and with only permitted work, none.
+  const k = Math.round((1 - M.planCost(h, lv, plan, 'budget') / M.planCost(h, lv, plan, 'gc')) * 100);
+  assert.ok(k > 0 && k < 10, `the plan is ${k}% cheaper with Dale`);
+  const dalePrice = ui => V.plan(G, ui).map(p => p[1]).join('').match(/data-c="budget"[\s\S]*?<em>([^<]*)<\/em>/)[1];
+  const ui = { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' };
+  assert.match(dalePrice(ui), new RegExp(`^About ${k}% cheaper on this plan · starts in 1 week`));
+  l.draft.plan = { ...plan, kitchen: 0, floors: 0, paint: 0 };
+  assert.match(dalePrice(ui), /^Standard prices on this plan: all of it needs a permit · /);
+  l.draft.plan = Object.fromEntries(AREA_IDS.map(a => [a, 0]));
+  assert.match(dalePrice(ui), /^15% cheaper on work without a permit · starts in 1 week$/);
+  l.draft.plan = plan;
   // Knob-and-tube on a job planned as a wiring repair (no permit) forces the rewire (permitted): licensed for that.
   const d = { house: h, levels: lv, startLevels: lv, plan: { ...plan, electric: 1 }, contractor: 'budget' };
   const at = (t, f) => M.tierCost(h, 'electric', t, 1) * f;
