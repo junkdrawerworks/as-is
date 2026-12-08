@@ -1373,6 +1373,61 @@ test('a seller never counters below the offer it was sent', () => {
   assert.ok(checked > 1000, `only ${checked} offers`);
 });
 
+// After a hard-money offer under the lender's limit, the seller's counter is the limit when the seller would take it;
+// otherwise the counter says it's over what the lender will lend, and taking it pays cash.
+test('a seller doesn\'t counter a hard-money offer over the lender\'s limit without saying it\'s cash only', () => {
+  const setup = reserve => {
+    const G = S.newGame(5, { mode: 'standard' });
+    G.cash = 400000;
+    const l = G.listings.find(x => x.kind !== 'hot');
+    Object.assign(l, { asking: 240000, reserve, lowballs: 0 });
+    return { G, l };
+  };
+  // The seller would take $225,000: the counter is the limit, and it's taken with hard money.
+  let { G, l } = setup(224500);
+  assert.equal(S.lenderLimit(G).cap, 225000);
+  let r = S.makeOffer(G, l.id, 224000, 'hard', 'general');
+  assert.deepEqual([r.status, r.amount, r.text], ['countered', 225000, 'The seller countered at $225,000.']);
+  assert.equal(S.takeCounter(G, l.id).status, 'accepted');
+  assert.deepEqual([G.deal.price, G.deal.financing], [225000, 'hard']);
+  // The seller wants more than the limit: the counter says so, and taking it pays cash.
+  ({ G, l } = setup(228000));
+  r = S.makeOffer(G, l.id, 224000, 'hard', 'general');
+  assert.deepEqual([r.status, r.amount, r.text], ['countered', 232000, 'Countered at $232,000: over your lender\'s $225,000 limit, so cash only.']);
+  const ui = { listing: l.id, offer: { amount: 232000, financing: 'hard', inspection: 'general', result: r } };
+  let sheet = V.sheetHTML(V.offerSheet(G, ui));
+  assert.ok(sheet.includes('Take it at $232,000 in cash') && !/data-act="take-counter" disabled/.test(sheet), 'the counter\'s button doesn\'t say cash');
+  assert.ok(V.listing(G, { listing: l.id, tab: 'outside' }).map(p => p[1]).join('').includes('The seller countered at $232,000: over your lender\'s $225,000 limit, so cash only.'), 'the listing doesn\'t say the counter is cash only');
+  // Short of the cash, the button is off and says what cash takes.
+  const short = JSON.parse(JSON.stringify(G));
+  short.cash = 150000;
+  sheet = V.sheetHTML(V.offerSheet(short, { ...ui, listing: l.id }));
+  assert.ok(/data-act="take-counter" disabled/.test(sheet) && /Paying cash takes \$[\d,]+ at closing, and you have \$150,000\./.test(sheet), 'short of cash, the counter can still be taken');
+  assert.equal(S.takeCounter(G, l.id).status, 'accepted');
+  assert.deepEqual([G.deal.price, G.deal.financing], [232000, 'cash']);
+  // Across many first offers on As-Is and Hard, at the offer sheet's chips with hard money: no counter over the limit
+  // that doesn't say cash only.
+  let counters = 0;
+  for (const mode of ['standard', 'hard']) {
+    for (let s = 0; s < 150; s++) {
+      const g = S.newGame(90000 + s, { mode });
+      g.cash = 400000;
+      for (const x of g.listings.filter(y => y.kind !== 'hot')) {
+        for (const k of [0.85, 0.9, 0.95]) {
+          const amt = Math.round(x.asking * k / 500) * 500;
+          if (!S.offerTerms(g, x, amt, 'hard', 'general').ok) continue;
+          const t = JSON.parse(JSON.stringify(g)), res = S.makeOffer(t, x.id, amt, 'hard', 'general');
+          if (res.status !== 'countered') continue;
+          counters++;
+          const c = t.listings.find(y => y.id === x.id).counter;
+          assert.ok(S.lends(t, res.amount) ? c.financing === 'hard' : c.financing === 'cash' && /so cash only\.$/.test(res.text), `seed ${90000 + s}: countered ${res.amount} over the limit with ${c.financing}`);
+        }
+      }
+    }
+  }
+  assert.ok(counters > 50, `only ${counters} counters`);
+});
+
 // A seller's counter is an answer to give now, not an option to hold: it stands while the month lasts (the listing
 // says so), and lapses when the month turns, whether you waited it out or were busy with another house.
 test('a seller\'s counter lapses when the month turns', () => {

@@ -385,7 +385,7 @@ const actions = {
     // close or a reload. (One over a price the seller has since cut is past: the sheet starts fresh.)
     const c = l.counter;
     if (c && c.amount <= l.asking) {
-      ui.offer = { amount: c.amount, financing: c.financing, inspection: c.inspection, result: { status: 'countered', amount: c.amount, text: `The seller countered at ${S.money(c.amount)}.` }, address: l.house.address, asking: l.asking };
+      ui.offer = { amount: c.amount, financing: c.financing, inspection: c.inspection, result: { status: 'countered', amount: c.amount, text: S.counterText(c) }, address: l.house.address, asking: l.asking };
       render();
       return;
     }

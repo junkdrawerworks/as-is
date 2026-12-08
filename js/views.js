@@ -399,8 +399,8 @@ function offeredLine(l, short = false) {
   if (!o) return '';
   const n = l.lowballs || 1;
   const what = o.status === 'countered'
-    ? (short ? `Countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? '; you walked away.' : ', since lapsed.'}`
-      : `The seller countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`)
+    ? (short ? `Countered at ${$(o.counter)}${l.counter ? (l.counter.over ? ', cash only.' : '.') : o.walked ? '; you walked away.' : ', since lapsed.'}`
+      : `The seller countered at ${$(o.counter)}${l.counter ? (l.counter.over ? `: over your lender's ${$(l.counter.over)} limit, so cash only.` : '.') : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`)
     : `Turned down${n > 1 ? ` ${NTH[n] || `for the ${n}th time`}` : ''}.`;
   return `You offered ${$(o.amount)}${short ? '' : ` (${o.pct}% of asking) in ${when(o.week)}`}. ${what}`;
 }
@@ -482,7 +482,7 @@ export function listing(G, ui) {
     <p class="small">${hd.blurb} Buyers here expect <b>${expectText(h.hood)}</b>.</p>
     ${comps(G, h.hood)}
     <h3 class="h">The numbers</h3>${numbers}
-    ${l.counter && l.counter.amount <= l.asking && !l.offered ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>.</p>` : ''}
+    ${l.counter && l.counter.amount <= l.asking && !l.offered ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>${l.counter.over ? `: over your lender's ${$(l.counter.over)} limit, so cash only` : ''}.</p>` : ''}
   </div>`]);
   out.push(['act', actBar(G.deal ? ONE_HOUSE : draft ? planWords(G, l) : 'Plan the work to see what you\'d make.',
     `<button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
@@ -754,8 +754,10 @@ export function offerSheet(G, ui) {
     step && ['coach', step],
   ];
   if (r?.status === 'countered') {
-    parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>
-      <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter">Take it at ${$(r.amount)}</button></div>`]);
+    // A counter over the lender's limit is for cash: what that takes, when it's more than you have.
+    const c = l.counter, cash = c?.over && S.offerTerms(G, l, c.amount, 'cash', c.inspection), noCash = cash && !cash.ok;
+    parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">${noCash ? `Paying cash takes ${$(cash.need)} at closing, and you have ${$(G.cash)}.` : 'Their number, take it or leave it.'}</p></div>
+      <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter"${noCash ? ' disabled' : ''}>Take it at ${$(r.amount)}${c?.over ? ' in cash' : ''}</button></div>`]);
   } else if (r && ['rejected', 'lost', 'error'].includes(r.status)) {
     parts.push(['result', `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`]);
   } else {

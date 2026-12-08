@@ -229,13 +229,19 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
     const reserve = l.reserve * (1 + 0.012 * l.lowballs);
     if (eff >= reserve) return accept(G, l, amount, financing, inspection, rng);
     if (eff >= reserve * 0.93) {
-      const counter = Math.min(l.asking, Math.ceil(Math.max(reserve / (eff / amount), (amount + l.asking) / 2) / 1000) * 1000);
+      let counter = Math.min(l.asking, Math.ceil(Math.max(reserve / (eff / amount), (amount + l.asking) / 2) / 1000) * 1000);
+      // A hard-money offer isn't countered over the lender's limit when the seller would take the limit: the counter
+      // is the limit. When the seller wouldn't, the counter stands, for cash only, and says so (taken with hard money,
+      // it only met the lender's limit).
+      const cap = financing === 'hard' && !lends(G, counter) ? lenderLimit(G).cap : 0;
+      if (cap && cap * (eff / amount) >= reserve) counter = cap;
       // A counter at or under what was offered is no counter (the asking price caps it, and the reserve can have crept
       // over the asking): the seller takes the offer.
       if (counter <= amount) return accept(G, l, amount, financing, inspection, rng);
-      l.counter = { amount: counter, financing, inspection };
+      const over = cap && counter > cap ? cap : 0;
+      l.counter = { amount: counter, financing: over ? 'cash' : financing, inspection, ...(over ? { over } : {}) };
       l.offered = offered(G, l, amount, 'countered', counter);
-      return { status: 'countered', amount: counter, text: `The seller countered at ${money(counter)}.` };
+      return { status: 'countered', amount: counter, cash: !!over, text: counterText(l.counter) };
     }
     l.lowballs++;
     const again = l.offered?.status === 'rejected' && l.offered.amount === amount;
@@ -248,6 +254,9 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
 // was kept has none) for its card, its page and the offer sheet: the amount, the week, its share of the asking price
 // then, and turned down or countered (with the counter). walked: you walked away from the counter.
 const offered = (G, l, amount, status, counter) => ({ amount, week: G.week, pct: Math.round(100 * amount / l.asking), status, ...(counter ? { counter } : {}) });
+// What a standing counter says: 'The seller countered at $218,000.', or over the lender's limit after a hard-money
+// offer (over: the limit), 'Countered at $232,000: over your lender's $225,000 limit, so cash only.'
+export const counterText = c => (c.over ? `Countered at ${money(c.amount)}: over your lender's ${money(c.over)} limit, so cash only.` : `The seller countered at ${money(c.amount)}.`);
 export function walkCounter(G, listingId) {
   const l = G.listings.find(x => x.id === listingId);
   if (!l) return;
