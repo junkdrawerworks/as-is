@@ -829,6 +829,35 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// A code and a link are text from somewhere else. A code whose run would add to the page (markup in a house's address)
+// or can't be drawn is refused, saying so, and leaves the run here as it was; a link's mode is one of the game's own by
+// name, so one that names a word every object answers to offers the town in As-Is.
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  const mine = await stored(p, 'as-is.v1');
+  await p.tap('[data-act="title"]');
+  const marked = JSON.parse(mine), broken = JSON.parse(mine);
+  marked.seed = 5; marked.listings[0].house.address += '"><img src=x onerror="window.__pwn=1">';
+  broken.seed = 6; broken.listings = [{}];
+  for (const save of [marked, broken]) {
+    await p.tap('[data-act="open-run"]');
+    await p.fill('[data-input="code"]', await p.evaluate(t => window.__asis.S.runCode(t), JSON.stringify(save)));
+    await p.tap('[data-act="carry-read"]');
+    await until(() => p.isVisible('.carry .warn >> text=That\'s a run this version can\'t open'), 5000, 'a code that adds to the page, or can\'t be drawn, wasn\'t refused');
+    await p.tap('[data-act="carry-cancel"]');
+  }
+  assert.equal(await p.evaluate(() => window.__pwn), undefined, 'a code ran on the page');
+  assert.equal(await stored(p, 'as-is.v1'), mine, 'a refused code changed the run here');
+  assert.deepEqual(await runsIn(p), [], 'a refused code ended the run here');
+  await p.goto(`${base}?town=${SEED}&mode=constructor`);
+  assert.ok(await p.isVisible('.shared >> text=A town someone shared, in As-Is:'), 'a link naming a mode the game hasn\'t got offered it');
+  await p.tap('.shared [data-act="replay"]');
+  assert.deepEqual(await p.evaluate(() => [window.__asis.G.mode, window.__asis.G.cash, window.__asis.G.town]), ['standard', 110000, SEED], 'a link naming a mode the game hasn\'t got started a run in it');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Save the before and after: a ledger's button makes a 1200 px picture of the house as bought and as sold, with the
 // stamp and the profit under them, shows it, and offers it to the share sheet (where it takes files) or as a download.
 {

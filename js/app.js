@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import * as V from './views.js';
 import { guardEdges } from './edge-guard.js';
-import { AREA_IDS, MODES, HOODS } from './data.js';
+import { AREA_IDS, MODE_IDS, HOODS } from './data.js';
 
 const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable', RECORDS = 'as-is.records';
 // The screens that aren't about the run being played: no top bar, no guided line, no sheet over them.
@@ -39,7 +39,7 @@ const shared = (() => {
     const q = new URLSearchParams(location.search), t = q.get('town');
     if (!/^\d{1,10}$/.test(t || '') || !S.isTown(+t)) return null;
     try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address stays */ }
-    return { town: +t, mode: MODES[q.get('mode')] ? q.get('mode') : 'standard' };
+    return { town: +t, mode: MODE_IDS.includes(q.get('mode')) ? q.get('mode') : 'standard' };
   } catch { return null; }
 })();
 // The link to a town: at this address, or the game's own from the one-file copy (shown inside another site).
@@ -416,10 +416,10 @@ const actions = {
   // The code read and checked; a run that can be played opens, or with a run in progress, is asked about first.
   'carry-read': async () => {
     const text = main.querySelector('[data-input="code"]')?.value ?? ui.carry?.text ?? '';
-    const save = await S.readCode(text), next = save && S.loadSave(save);
+    const save = await S.readCode(text), next = save && S.loadCopy(save);
     if (!ui.carry) return;
     ui.carry.text = text;
-    if (!next) { ui.carry.error = save ? 'That\'s a run this version can\'t open: from a newer version, or damaged.' : 'That isn\'t a whole code. Copy it again on the other device, and paste all of it.'; render(); return; }
+    if (!next || !drawable(next)) { ui.carry.error = save ? 'That\'s a run this version can\'t open: from a newer version, or damaged.' : 'That isn\'t a whole code. Copy it again on the other device, and paste all of it.'; render(); return; }
     if (V.hasRun(G) || G?.seed === next.seed) { Object.assign(ui.carry, { next, save, error: null }); render(); return; }
     openCopy(next, save);
   },
@@ -607,11 +607,22 @@ function openCopy(next, text) {
   if (caughtUp()) return;
   if (V.hasRun(G) && G.seed !== next.seed) recordRun('quit');
   stop();
-  G = S.reopened(getRuns(), S.loadSave(text), (Math.random() * 2 ** 32) >>> 0);
+  G = S.reopened(getRuns(), S.loadCopy(text), (Math.random() * 2 ** 32) >>> 0);
   Object.assign(ui, { carry: null, codeShown: null, shared: null, confirmNew: false, listing: null, area: null, offer: null, screen: G.over ? 'record' : G.deal ? 'deal' : 'town' });
   commit();
   toast(`Opened: ${V.runSummary(G)}.`);
   window.scrollTo(0, 0);
+}
+// A run from a code is drawn once, off the page, before it's offered: one that passes the checks but can't be drawn
+// (damaged, or made by hand) would otherwise take the place of the run here and open on a screen that can't be drawn.
+function drawable(R) {
+  const u = { ...ui, open: {}, carry: null, codeShown: null, shared: null, listing: null, area: null, offer: null, preview: null, pick: null, flip: null, screen: 'town' };
+  try {
+    V.header(R, u); V.town(R, u); V.record(R); V.title(R, u, getRuns(), getRecords());
+    if (R.deal) { V.deal(R, u); if (R.deal.pending) V.decision(R, u); }
+    if (R.over || R.won) V.endCard(R);
+    return true;
+  } catch { return false; }
 }
 // Text onto the clipboard (a promise of it: the clipboard is asked at once, while the tap still counts, and given the
 // text when it's ready). Returns whether it went.

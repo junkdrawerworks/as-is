@@ -126,7 +126,7 @@ const keptLine = G => `Past runs keeps it, with its record${G.flips.length ? ` a
 // Whether starting another run ends one worth keeping (a run with nothing done yet is just replaced).
 export const hasRun = G => !!G && !G.over && !!(G.flips.length || G.deal || S.rentalsOf(G).length);
 // The mode a past run's town is played again in: its own, or for a run from before modes, Hard (its numbers).
-const modeFor = r => (MODES[r.mode] ? r.mode : OLD_MODE);
+const modeFor = r => (MODE_IDS.includes(r.mode) ? r.mode : OLD_MODE);
 // Each line in Past runs opens that run: its kept record (records, sim.js archiveRun) where there is one, with a way to
 // play its town again; the run being played (a run that made $1M and kept going) opens its own record. A town someone
 // shared (ui.shared, from a link) is offered at the top.

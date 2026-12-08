@@ -2587,6 +2587,35 @@ test('a run copies as a code and reads back as the same save', async () => {
   assert.equal(S.reopened([{ seed: G.seed, result: 'won', end: { result: null } }], G, 77), G);
 });
 
+// A code is text from somewhere else: a run in one that would add to the page what the game didn't draw (markup in a
+// name or a text), or whose seed, mode or town the game wouldn't make, reads as no run. Every save the game writes reads
+// as itself, the saved runs from earlier versions too, and a save in this browser is checked as it always was. A new
+// run's mode is one of the game's own by name: 'constructor', which every object answers to, is no mode.
+test('a code that would add to the page, or names a mode the game hasn\'t got, reads as no run', () => {
+  const G = playRun(41, { style: 'sensible', maxWeeks: 200, mode: 'standard' }), text = JSON.stringify(G);
+  assert.ok(G.flips.length && G.listings.length);
+  assert.deepEqual(S.loadCopy(text), S.loadSave(text));
+  const dir = new URL('./fixtures/', import.meta.url);
+  for (const f of readdirSync(dir)) assert.ok(S.loadCopy(readFileSync(new URL(f, dir), 'utf8')), `the saved run ${f} doesn't read from a code`);
+  for (const [what, change] of [
+    ['markup in an address', x => { x.listings[0].house.address += '"><img src=x onerror="alert(1)">'; }],
+    ['a quote in a colour', x => { x.flips[0].house.colors.siding = '#fff" onload="alert(1)'; }],
+    ['markup in a name', x => { x.comps['<b>'] = []; }],
+    ['a seed that isn\'t a number', x => { x.seed = '1" autofocus onfocus="alert(1)'; }],
+    ['a mode the game hasn\'t got', x => { x.mode = 'constructor'; }],
+    ['a town that isn\'t one', x => { x.town = -1; }],
+  ]) {
+    const x = JSON.parse(text);
+    change(x);
+    assert.equal(S.loadCopy(JSON.stringify(x)), null, `a code with ${what} reads as a run`);
+    assert.ok(S.loadSave(JSON.stringify(x)), `a save in this browser with ${what} is checked differently now`);
+  }
+  for (const mode of ['constructor', '__proto__', 'toString']) {
+    const N = S.newGame(1, { mode });
+    assert.deepEqual([N.mode, N.cash, N.start], [undefined, S.newGame(1).cash, undefined], `a new run in mode ${mode}`);
+  }
+});
+
 // Play the same town again: a run started in another run's town has the same first houses for sale and the same recent
 // sales, in the same mode, and its towns drift apart only as the choices differ. It keeps a seed of its own, so Past runs
 // and the records keep the two apart, and its line and record keep the town, to play it again from there too.

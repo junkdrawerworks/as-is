@@ -4,7 +4,7 @@
 import { Rng } from './rng.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, CONTRACTORS, ISSUES, TIER_TARGET,
-  START_CASH, GOAL, BROKE_BELOW, LENDER, MODES, OLD_MODE, isSystem, levelName, tierName,
+  START_CASH, GOAL, BROKE_BELOW, LENDER, MODES, MODE_IDS, OLD_MODE, isSystem, levelName, tierName,
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice, hiddenOdds, HIDDEN,
@@ -38,7 +38,8 @@ export const PEELING = 0.6;
 export const isTown = t => Number.isInteger(t) && t >= 0 && t < 2 ** 32;
 export const townOf = x => (isTown(x.town) ? x.town : x.seed);
 export function newGame(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
-  const mode = MODES[opts.mode] ? opts.mode : null, cash = mode ? MODES[mode].cash : START_CASH;
+  // (By its own name only: a link can carry any word, and 'constructor' is a key of every object.)
+  const mode = MODE_IDS.includes(opts.mode) ? opts.mode : null, cash = mode ? MODES[mode].cash : START_CASH;
   const town = isTown(opts.town) ? opts.town : null;
   const G = {
     v: 1, seed, rng: town ?? seed, week: 0, cash, nextId: 1,
@@ -2006,6 +2007,19 @@ export async function readCode(code) {
     if (m[1] === 'z') bytes = await through(bytes, new DecompressionStream('gzip'));
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch { return null; }
+}
+// A run from a code is text from somewhere else, so it's checked more than a save this browser wrote: on top of
+// loadSave's checks, its seed, mode and town are ones this game makes, and nothing in it, a name or a text, holds <, >,
+// " or `, which the game never writes and which would let a code add to the page what the game didn't draw. Returns the
+// run, or null.
+const MARKUP = /[<>"`]/;
+const plain = x => (typeof x === 'string' ? !MARKUP.test(x) : Array.isArray(x) ? x.every(plain)
+  : isObj(x) ? Object.entries(x).every(([k, v]) => !MARKUP.test(k) && plain(v)) : true);
+export function loadCopy(text) {
+  const G = loadSave(text);
+  try {
+    return G && isTown(G.seed) && (G.mode == null || MODE_IDS.includes(G.mode)) && (G.town == null || isTown(G.town)) && plain(G) ? G : null;
+  } catch { return null; } // nested past what the walk can follow
 }
 
 // What the run owes right now, and to whom, for the top bar: on the house on the go, the hard-money loan as drawn so
