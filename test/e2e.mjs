@@ -137,9 +137,44 @@ await page.click('.seg [data-tab="outside"]');
 assert.ok((await page.$$('svg.art g.hot')).length >= 2, 'the outside should have the roof and the yard');
 await page.click('.seg [data-tab="inside"]');
 // Everything you tap is at least 44 px each way on a 390 px phone: the menu button, the tabs, Back, Outside/Inside,
-// the condition rows, and the cutaway's roof (a triangle that narrows to nothing at the eaves).
+// and the condition rows.
 const tooSmall = sels => page.evaluate(sels => sels.flatMap(sel => [...document.querySelectorAll(sel)].map(e => { const r = e.getBoundingClientRect(); return [sel, Math.round(r.width), Math.round(r.height)]; }).filter(([, w, h]) => w && (w < 44 || h < 44))), sels);
-assert.deepEqual(await tooSmall(['.brand', '.tabs button', '.back', '.seg button', '.cond-row', 'svg.art g.hot[data-area="roof"]']), [], 'controls under 44 px on a listing');
+assert.deepEqual(await tooSmall(['.brand', '.tabs button', '.back', '.seg button', '.cond-row']), [], 'controls under 44 px on a listing');
+// And every tap area in the drawing holds a 44 px square a thumb can hit, counting only what's on top where they meet,
+// outside and inside, for every house style: a bounding box can be big while what's in it is a sliver (a roof narrows
+// to nothing at the eaves, and a ranch's roof is low). Each style's drawing is put where the listing's is, at its
+// size on the page, and every point in it is asked what a tap there lands on.
+{
+  const kinds = [['ranch', 'maple'], ['ranch', 'maple', ['Carport, no garage']], ['ranch', 'ridgeline'], ['colonial', 'brookfield'], ['colonial', 'brookfield', ['Three-car garage']], ['colonial', 'ridgeline'], ['bungalow', 'railside'], ['bungalow', 'railside', ['Detached garage']], ['cape', 'railside']];
+  const thin = [];
+  for (const view of ['exterior', 'cutaway']) for (const [style, hood, fs = []] of kinds) {
+    const best = await page.evaluate(async ([view, style, hood, fs]) => {
+      const A = window.__asis, art = await import('./js/art.js');
+      const l = A.G.listings.find(x => x.id === A.ui.listing), h = { ...l.house, style, hood, stories: style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1, features: fs.map(x => [x, 0]) };
+      document.querySelector('main .art-wrap svg.art').outerHTML = art[view](h, Object.fromEntries(A.AREA_IDS.map(a => [a, 2])), { tappable: true });
+      const svg = document.querySelector('main .art-wrap svg.art');
+      svg.scrollIntoView({ block: 'center' });
+      const r = svg.getBoundingClientRect(), W = Math.floor(r.width), H = Math.floor(r.height), best = {};
+      let prev = new Array(W).fill(0), above = new Array(W).fill(null);
+      for (let y = 0; y < H; y++) {
+        const cur = new Array(W).fill(0), top = new Array(W);
+        for (let x = 0; x < W; x++) {
+          const g = document.elementFromPoint(r.left + x + 0.5, r.top + y + 0.5)?.closest('g.hot'), on = g && svg.contains(g) ? g.dataset.area : null;
+          top[x] = on;
+          cur[x] = !on ? 0 : x && on === top[x - 1] && on === above[x] && on === above[x - 1] ? 1 + Math.min(prev[x], cur[x - 1], prev[x - 1]) : 1;
+          if (on) best[on] = Math.max(best[on] || 0, cur[x]);
+        }
+        prev = cur; above = top;
+      }
+      return best;
+    }, [view, style, hood, fs]);
+    assert.ok(best.roof && (view === 'cutaway' || best.curb), `${view}, ${style}: a tap area is missing`);
+    for (const [area, side] of Object.entries(best)) if (side < 44) thin.push(`${view} ${style} in ${hood}${fs.length ? `, ${fs}` : ''}: ${area} ${side} px`);
+  }
+  assert.deepEqual(thin, [], 'tap areas in the drawing that hold less than a 44 px square on a phone');
+  // The listing's own drawing back.
+  await page.evaluate(() => { document.getElementById('main').dataset.keys = ''; window.__asis.render(); scrollTo(0, 0); });
+}
 
 // On the listing itself, tapping a room opens its sheet with the tiers to choose from.
 await page.click('svg.art g.hot[data-area="kitchen"]');

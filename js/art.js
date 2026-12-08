@@ -333,7 +333,9 @@ export function exterior(h, lv, opts = {}) {
     else if (typeof t === 'string' || t?.area === 'curb') s += flag(bx + 12 + onFront++ * 18, by + 12, name);
   }
   if (opts.tappable) {
-    s += `<g class="hot" data-act="area" data-area="roof" tabindex="0" role="button" aria-label="Roof"><title>Roof</title>${P(lay.roof, 'transparent')}</g>`;
+    // The roof's tap area grown along its slopes into the sky, as the cutaway's is (padRoof), so even a ranch's low roof
+    // holds a 44 px square on a 390 px phone.
+    s += `<g class="hot" data-act="area" data-area="roof" tabindex="0" role="button" aria-label="Roof"><title>Roof</title>${P(padRoof(lay.roof, OUTSIDE_ROOF_PAD), 'transparent', 'class="pad"')}${P(lay.roof, 'transparent')}</g>`;
     s += `<g class="hot" data-act="area" data-area="curb" tabindex="0" role="button" aria-label="Curb appeal"><title>Curb appeal</title>${R(bx, by, bw, bh, 'transparent')}${R(0, 198, 400, 34, 'transparent')}</g>`;
   }
   s += '</svg>';
@@ -743,6 +745,9 @@ function atticDraw(pts, lv, roofColor) {
 // phone (the cutaway is 338 px wide there, so 52 units) for every style; a cape's, with its half story taking the
 // middle of the attic, is grown into the sky until there's one beside the half story.
 const ROOF_PAD = 16, HALF_STORY_ROOF_PAD = 40;
+// The same outside: the drawing is as wide as the cutaway on a phone (52 units to 44 px), and a ranch's roof, the
+// lowest, rises 40 units over the front wall's top, so its tap area is grown further.
+const OUTSIDE_ROOF_PAD = 22;
 function padRoof([[x0, y0], [xa, ya], [x1]], d) {
   const len = Math.hypot(xa - x0, ya - y0), rise = y0 - ya;
   return [[x0 - d * len / rise, y0], [xa, ya - d * len / (xa - x0)], [x1 + d * len / rise, y0]];
