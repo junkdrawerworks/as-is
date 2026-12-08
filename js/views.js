@@ -199,9 +199,9 @@ export function town(G, ui) {
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
   const first = !G.flips.length && !d && !S.rentalsOf(G).length && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
-  const tags = ['hot', 'cut', 'stale'].filter(t => list.some(l => tagOf(l) === t));
+  const tags = ['hot', 'new', 'cutnow', 'cut', 'stale'].filter(t => list.some(l => tagOf(G, l) === t));
   const legend = `<p class="small muted tag-legend">${tags.map(t => TAGS[t]).join(' ')}</p>`;
-  const firstTagged = list.find(l => tagOf(l));
+  const firstTagged = list.find(l => tagOf(G, l));
   out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
     ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
     <div class="cards">${list.map(l => card(G, l) + (l === firstTagged ? legend : '')).join('')}</div>
@@ -260,14 +260,27 @@ function marketChart(G) {
 
 // A listing you've planned: at least one part of the house has a tier chosen.
 const planned = l => !!l.draft && AREA_IDS.some(a => l.draft.plan[a]);
-const tagOf = l => (l.kind === 'hot' ? 'hot' : l.reduced ? 'cut' : l.dom > 90 ? 'stale' : '');
-const TAG_NAME = { hot: 'Hot', cut: 'Reduced', stale: 'Stale' };
-const TAGS = { hot: 'Hot: several buyers, one sealed round.', cut: 'Reduced: the seller cut the price.', stale: 'Stale: 90+ days on the market.' };
+// A listing's tag, one at most. After a month turns, what changed is marked: a house new to the list this month, and a
+// price cut this month with its amount ('Cut $6,000 this month'); an older cut is plain Reduced. (Listings change only
+// when a month turns, every fourth week; a run's first month has nothing new.)
+const thisMonth = (G, w) => w != null && G.week >= 4 && w === G.week - (G.week % 4);
+const tagOf = (G, l) => (l.kind === 'hot' ? 'hot' : thisMonth(G, l.week) ? 'new' : l.cut && thisMonth(G, l.cut.week) ? 'cutnow' : l.reduced ? 'cut' : l.dom > 90 ? 'stale' : '');
+const TAG_NAME = { hot: 'Hot', new: 'New', cut: 'Reduced', stale: 'Stale' };
+const TAGS = {
+  hot: 'Hot: several buyers, one sealed round.', new: 'New: on the list since the month turned.', cutnow: 'Cut: the seller lowered the price this month.',
+  cut: 'Reduced: the seller cut the price in an earlier month.', stale: 'Stale: 90+ days on the market.',
+};
+// This month's cut says its amount ('Cut $6,000') and the key under the cards says it's this month, so the tag stays
+// beside the price on a phone ('Cut $6,000 this month' took a line of its own).
+const tagHTML = (G, l) => {
+  const t = tagOf(G, l);
+  return !t ? '' : `<span class="tag ${t === 'cutnow' ? 'cut' : t}">${t === 'cutnow' ? `Cut ${$(l.cut.amount)}` : TAG_NAME[t]}</span>`;
+};
 const HOT = 'Several buyers, one sealed round. Asking rarely wins.';
 const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function card(G, l) {
   const h = l.house, hd = HOODS[h.hood];
-  const tag = tagOf(l) ? `<span class="tag ${tagOf(l)}">${TAG_NAME[tagOf(l)]}</span>` : '';
+  const tag = tagHTML(G, l);
   return `<button class="card" data-act="listing" data-id="${l.id}">
     <div class="thumb">${exterior(h, h.levels, { label: h.address, fill: true })}</div>
     <div class="card-body">
@@ -358,7 +371,7 @@ export function listing(G, ui) {
     numbers = projBox(p, l.asking, 'at the asking price');
   }
   out.push(['facts', `<div class="page">
-    <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : ''}</div>
+    <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${tagHTML(G, l)}</div>
     ${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}
     <blockquote>${esc(l.remark)}</blockquote>
     ${l.offered ? `<p class="small offered">${offeredLine(l)}</p>` : ''}

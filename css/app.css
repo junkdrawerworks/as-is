@@ -177,6 +177,7 @@ g.hot:focus { outline: none; }
 .tag.hot { background: var(--down); color: var(--on-color); }
 .tag.cut { background: var(--up); color: var(--on-color); }
 .tag.stale { background: var(--soft); color: var(--muted); }
+.tag.new { background: var(--info); color: var(--on-color); }
 .first-run { margin: -2px 16px 12px; font-size: .95rem; }
 .cards .tag-legend { margin: -4px 4px 0; }
 .hot-note { margin: 8px 0 0; color: var(--down); font-weight: 600; }

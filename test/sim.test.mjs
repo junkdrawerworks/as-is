@@ -1819,6 +1819,46 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
 });
 
+// After a month turns, what changed is marked: a house new to the list gets a New tag, and a price cut that month says
+// how much ('Cut $6,000'); an older cut keeps the plain Reduced tag, and the key under the first tagged card explains
+// them. A run's first month has nothing new. A listing cut in a save from before the cut was kept says Reduced.
+test('after a month turns, new listings and this month\'s price cuts are marked', () => {
+  const tags = G => Object.fromEntries(V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').split('<button class="card"').slice(1).map(c => [+c.match(/data-id="(\d+)"/)[1], (c.match(/<span class="tag (\w+)">([^<]*)<\/span>/) || []).slice(1).join(':')]));
+  let checked = 0;
+  for (let seed = 1; seed <= 60 && checked < 3; seed++) {
+    const G = S.newGame(seed);
+    assert.ok(!Object.values(tags(G)).some(t => t.startsWith('new')), 'a new run\'s houses are marked new');
+    const was = new Map(G.listings.map(l => [l.id, l.asking]));
+    S.waitMonth(G);
+    const cut = G.listings.find(l => was.has(l.id) && l.asking < was.get(l.id) && l.kind !== 'hot');
+    const added = G.listings.filter(l => !was.has(l.id) && l.kind !== 'hot');
+    if (!cut || !added.length) continue;
+    const t = tags(G);
+    assert.deepEqual(cut.cut, { amount: was.get(cut.id) - cut.asking, week: G.week });
+    assert.equal(t[cut.id], `cut:Cut ${S.money(was.get(cut.id) - cut.asking)}`);
+    for (const l of added) assert.equal(t[l.id], 'new:New', `${l.house.address} isn't marked new`);
+    for (const l of G.listings.filter(x => was.has(x.id) && x !== cut && x.kind !== 'hot')) assert.ok(!t[l.id].startsWith('new') && !/^cut:Cut/.test(t[l.id]), `${l.house.address}: ${t[l.id]}`);
+    const town = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('');
+    assert.ok(town.includes('New: on the list since the month turned.') && town.includes('Cut: the seller lowered the price this month.'), 'the key doesn\'t explain New and Cut');
+    // The listing's own page carries the same tag.
+    assert.ok(V.listing(G, { listing: cut.id, tab: 'inside', open: {} }).map(p => p[1]).join('').includes(`<span class="tag cut">Cut ${S.money(cut.cut.amount)}</span>`));
+    // A month later, unless it's cut again, it's plain Reduced, and the new ones aren't new.
+    const H = JSON.parse(JSON.stringify(G));
+    for (let w = 0; w < 4; w++) S.tick(H);
+    const t2 = tags(H), c2 = H.listings.find(l => l.id === cut.id);
+    if (c2 && c2.cut.week !== H.week) assert.equal(t2[cut.id], 'cut:Reduced');
+    for (const l of added) if (t2[l.id] != null) assert.ok(!t2[l.id].startsWith('new'), `${l.house.address} still new a month later`);
+    // Mid-month it's still this month's.
+    S.tick(G);
+    assert.equal(tags(G)[cut.id], `cut:Cut ${S.money(cut.cut.amount)}`);
+    // A listing cut in an older save (no cut kept) is Reduced.
+    delete cut.cut;
+    assert.equal(tags(G)[cut.id], 'cut:Reduced');
+    checked++;
+  }
+  assert.equal(checked, 3);
+});
+
 // Every closing in a few careers of each style, with the deal as it closed (worked out once, for every test that reads it).
 let closed = null;
 function closings() {

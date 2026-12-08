@@ -107,10 +107,12 @@ function monthly(G, rng) {
       l.remark = pickRemark(rng, 'cooled', l.house, G.listings.filter(x => x !== l));
     }
     if (rng.chance(Math.min(0.9, (l.kind === 'motivated' ? 0.35 : 0.15) * seasonOf(G.market).cuts))) {
-      const cut = rng.float(0.03, 0.06);
+      const cut = rng.float(0.03, 0.06), was = l.asking;
       l.asking = Math.round(l.asking * (1 - cut) / 1000) * 1000 - 100;
       l.reserve *= 1 - cut * 0.8;
       l.reduced = true;
+      // The latest cut, by how much and when, so the listings can say what changed this month (older saves go without).
+      l.cut = { amount: was - l.asking, week: G.week };
     }
   }
   refill(G, rng);
