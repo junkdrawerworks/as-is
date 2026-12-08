@@ -214,6 +214,39 @@ export const CONTRACTORS = {
   },
 };
 
+// The market moves in stretches of one to three years (months: four-week months, 13 to a year), each announced with a
+// headline when it turns. trend: where the monthly price trend heads (0.008 is about 11% a year). mix: how much more
+// often a new listing is a motivated seller's or a hot one. cuts: how much more often sellers cut their price. bids: the
+// chance several buyers bid on a house of yours priced under what they'd pay. next: what can come after it. adj and line:
+// how the screens say it ('Market booming', and what it means under the market card). A run starts Steady for one to
+// two years.
+export const SEASONS = {
+  boom: {
+    name: 'Boom', adj: 'booming', trend: 0.008, months: [13, 39], mix: { motivated: 0.6, hot: 1.8 }, cuts: 0.6, bids: 0.8, tone: 'good',
+    next: { steady: 0.6, cooling: 0.4 },
+    news: 'The market is booming. Prices are climbing fast, and buyers are bidding against each other.',
+    line: 'prices climbing fast, more hot listings and bidding wars, fewer bargains',
+  },
+  steady: {
+    name: 'Steady', adj: 'steady', trend: 0.0035, months: [13, 39], first: [13, 26], mix: { motivated: 1, hot: 1 }, cuts: 1, bids: 0.6, tone: 'info',
+    next: { boom: 0.55, cooling: 0.45 },
+    news: 'The market has settled down. Prices are rising at an ordinary pace.',
+    line: 'prices rising at an ordinary pace',
+  },
+  cooling: {
+    name: 'Cooling', adj: 'cooling', trend: -0.003, months: [13, 39], mix: { motivated: 1.6, hot: 0.5 }, cuts: 1.5, bids: 0.45, tone: 'bad',
+    next: { steady: 0.55, boom: 0.25, bust: 0.2 },
+    news: 'The market is cooling. Prices are slipping, and more sellers are cutting.',
+    line: 'prices slipping, more motivated sellers and price cuts, fewer bidders',
+  },
+  bust: {
+    name: 'Bust', adj: 'in a bust', trend: -0.008, months: [13, 26], mix: { motivated: 2.2, hot: 0.25 }, cuts: 2, bids: 0.3, tone: 'bad',
+    next: { steady: 0.6, boom: 0.4 },
+    news: 'The market has gone bust. Prices are falling hard, and sellers who have to sell are taking what they can get.',
+    line: 'prices falling hard, desperate sellers, few bidders',
+  },
+};
+
 // Things you can't see from the listing. inspect: the chance a paid inspection finds it.
 // area: the work that uncovers it. needs: the area tier the fix requires (rewire, repipe…) beyond its extra cost.
 // safety: can't be patched, and FHA lenders won't close with it.

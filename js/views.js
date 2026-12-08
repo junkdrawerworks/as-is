@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierUseful, levelsAfter, planCraft, planCost, round, value, needsPermit, estimateWeeks, crewRate, HM, COMMISSION, SELL_CLOSING } from './model.js';
+import { tierCost, tierUseful, levelsAfter, planCraft, planCost, round, value, needsPermit, estimateWeeks, crewRate, seasonOf, hmRate, newMarket, HM, COMMISSION, SELL_CLOSING } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -17,6 +17,8 @@ const when = w => MONTH.format(S.dateOf(w));
 const day = w => DAY.format(S.dateOf(w));
 const fullDay = w => FULL.format(S.dateOf(w));
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+// A rate as a percentage, no more digits than it needs: '11%', '11.75%'.
+const pctRate = r => `${+(r * 100).toFixed(2)}%`;
 const chip = (a, lv) => `<span class="lv l${Math.max(0, Math.min(5, Math.round(lv)))}">${levelName(a, lv)}</span>`;
 const styleName = { ranch: 'Ranch', colonial: 'Colonial', bungalow: 'Bungalow', cape: 'Cape Cod' };
 // Each fact stays on one line ('1,380 sq ft', 'Cape Cod, 1947'); a line breaks only between them.
@@ -114,18 +116,20 @@ function stagingFor(G) {
 }
 
 export function help(G) {
+  const rate = pctRate(hmRate(G?.market || newMarket()));
   return [['help', `<div class="page prose">
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
-    <p><b>Offer.</b> Cash or hard money (85% of the price at 11% and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
+    <p><b>The market.</b> It moves in stretches of one to three years, each with a headline when it turns: steady, a boom (prices climb fast, more hot listings and bidding wars), cooling (prices slip, more motivated sellers and price cuts) and now and then a bust. Mortgage rates move buyers, and the hard-money rate moves with them.</p>
+    <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
     <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
     <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember you: three jobs with Northgate and they start a week sooner, Dale is sloppy less often once you've made him redo work, and after a $100,000 job Halvorsen fits you in two weeks sooner. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
     <h3 class="h">Words you'll see</h3>
     <dl class="words">
-      <dt>Hard money</dt><dd>A short loan from a lender who lends on the house, not on you. Here: ${Math.round(HM.ltv * 100)}% of the price at ${Math.round(HM.rate * 100)}% and ${+(HM.points * 100).toFixed(2)} points, plus most of the work if the house will be worth it, for one year. Each quarter past the year costs another point.</dd>
+      <dt>Hard money</dt><dd>A short loan from a lender who lends on the house, not on you. Here: ${Math.round(HM.ltv * 100)}% of the price at ${rate} and ${+(HM.points * 100).toFixed(2)} points, plus most of the work if the house will be worth it, for one year. Each quarter past the year costs another point. The rate runs about ${+(HM.spread * 100).toFixed(1)} percentage points over mortgage rates and moves with them; a loan keeps the rate it started at.</dd>
       <dt>Points</dt><dd>A lender's fee, paid up front. One point is 1% of the loan.</dd>
       <dt>The 70% rule</dt><dd>Pay no more than 70% of what it will sell for fixed up, less the work. The other 30% covers buying, holding and selling it, the surprises, and your profit.</dd>
       <dt>Comps</dt><dd>Recent sales of similar houses in the neighborhood. The agent prices from them, and so do buyers and appraisers.</dd>
@@ -178,8 +182,9 @@ export function town(G, ui) {
   const m = G.market;
   const d = G.deal;
   const out = [];
+  const sn = seasonOf(m);
   out.push(['market', `<div class="market">
-    <div><small>Market</small><b>${m.mood}</b></div>
+    <div><small>Market</small><b>${sn.name}</b>${m.season ? `<span>since ${when(m.season.since)}</span>` : ''}</div>
     <div><small>Mortgage rates</small><b>${m.rate.toFixed(2)}%</b></div>
     <div><small>Prices</small>${(() => {
       const pct = (m.index - 1) * 100, flat = Math.abs(pct) < 0.05;
@@ -541,7 +546,7 @@ export function offerSheet(G, ui) {
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
       ['financing', `<h4>Paying with</h4>
-      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at 11% + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', `No interest, and worth about ${+(S.SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. Ties up your money.`]].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at ${pctRate(hmRate(G.market))} + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', `No interest, and worth about ${+(S.SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. Ties up your money.`]].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
       ['inspection', `<h4>Inspection</h4>
       <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
@@ -656,12 +661,12 @@ function ready(G, d, ui) {
 }
 
 // The market in one line, against where rates stood when you bought it or listed it (the rate in force that week):
-// 'Market cooling · rates 7.04%, up 0.6 since you listed'.
+// 'Market cooling · rates 7.04%, up 0.6 since you listed', 'Market in a bust · ...'.
 function marketLine(G, since, what) {
   const m = G.market, then = m.history.filter(x => x.w <= since).pop() || m.history[0];
   const diff = then ? m.rate - then.r : 0;
   const move = Math.abs(diff) < 0.05 ? `unchanged since you ${what}` : `${diff > 0 ? 'up' : 'down'} ${Math.abs(diff).toFixed(1)} since you ${what}`;
-  return `<p class="small market-line">Market ${m.mood.toLowerCase()} · rates ${m.rate.toFixed(2)}%, ${move}</p>`;
+  return `<p class="small market-line">Market ${seasonOf(m).adj} · rates ${m.rate.toFixed(2)}%, ${move}</p>`;
 }
 
 // What renting would make or lose a month, in the game's own costs: 'Rent $4,575. Mortgage, tax, insurance and upkeep

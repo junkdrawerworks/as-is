@@ -8,8 +8,8 @@ import {
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
-  makeListing, makeComps, newMarket, stepMarket, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
-  needsPermit, crewRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
+  makeListing, makeComps, newMarket, stepMarket, seasonOf, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
+  needsPermit, crewRate, hmRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
 
 const withRng = (G, fn) => { const rng = new Rng(G.rng); try { return fn(rng); } finally { G.rng = rng.s; } };
@@ -60,8 +60,9 @@ function monthly(G, rng) {
   const shock = stepMarket(G.market, rng, G.week);
   if (G.market.news) {
     G.news.unshift({ w: G.week, text: G.market.news });
-    // A headline reaches the house you're on too, in its notes (the page also says it as the week turns).
-    if (G.deal) note(G.deal, G.week, G.market.news, shock > 0 ? 'bad' : 'good');
+    // A headline reaches the house you're on too, in its notes (the page also says it as the week turns): a jump in
+    // rates is bad news, a drop good, and a turn in the market as good or bad as where it's going.
+    if (G.deal) note(G.deal, G.week, G.market.news, shock ? (shock > 0 ? 'bad' : 'good') : seasonOf(G.market).tone);
   }
   G.comps = makeComps(rng, G.market);
   for (const l of G.listings.slice()) {
@@ -76,7 +77,7 @@ function monthly(G, rng) {
       if (l.draft && AREA_IDS.some(a => l.draft.plan[a])) G.passed.unshift({ w: G.week, address: l.house.address, text: `Sold to another buyer before you made an offer. It was asking ${money(l.asking)}.` });
       continue;
     }
-    if (l.kind !== 'hot' && rng.chance(l.kind === 'motivated' ? 0.35 : 0.15)) {
+    if (l.kind !== 'hot' && rng.chance(Math.min(0.9, (l.kind === 'motivated' ? 0.35 : 0.15) * seasonOf(G.market).cuts))) {
       const cut = rng.float(0.03, 0.06);
       l.asking = Math.round(l.asking * (1 - cut) / 1000) * 1000 - 100;
       l.reserve *= 1 - cut * 0.8;
@@ -108,8 +109,8 @@ export function offerTerms(G, listing, amount, financing, inspection) {
   }
   const cashAtClosing = amount - loan + closing + points;
   const need = cashAtClosing + fee;
-  // Hard-money lenders want to see about three months of payments left in the bank after closing.
-  const reserve = loan ? round(13 * sumObj(weeklyHolding(h, amount, loan)), 1000) : 0;
+  // Hard-money lenders want to see about three months of payments left in the bank after closing, at today's rate.
+  const reserve = loan ? round(13 * sumObj(weeklyHolding(h, amount, loan, hmRate(G.market))), 1000) : 0;
   return { amount, loan, points, closing, fee, cashAtClosing, need, reserve, ok: need + reserve <= G.cash, left: G.cash - need };
 }
 
@@ -228,7 +229,7 @@ function proceed(G, d, rng) {
   const h = d.house;
   const t = offerTerms(G, { house: h }, d.price, d.financing, 'none');
   if (d.financing === 'hard') {
-    d.loan = { purchase: t.loan, holdback: 0, reno: 0, priv: 0, rate: HM.rate, start: G.week, ext: 0 };
+    d.loan = { purchase: t.loan, holdback: 0, reno: 0, priv: 0, rate: hmRate(G.market), start: G.week, ext: 0 };
     pay(G, d, t.points, 'points');
   }
   pay(G, d, d.price - t.loan, 'purchase');
@@ -780,7 +781,8 @@ function listedWeek(G, d, rng) {
   if (type === 'fha' && d.ownedWeek != null && G.week < fhaFrom(d)) return;
   // Whoever made the offer came to see it.
   if (!shows) { s.showings++; s.lastShowings = 1; if (early) early.showings++; }
-  const multiple = ratio < 0.975 && rng.chance(0.6);
+  // Several buyers bid on a house priced under what they'd pay, more often in a boom and less in a cooling market.
+  const multiple = ratio < 0.975 && rng.chance(seasonOf(G.market).bids);
   let amt = P * rng.normal(0.975, 0.02);
   if (multiple) amt = Math.max(amt, s.price * rng.float(1.0, 1.04));
   amt = round(clamp(amt, s.price * 0.86, s.price * (multiple ? 1.06 : 1)), 500);
@@ -1642,7 +1644,7 @@ export function projections(G, house, levels, plan, contractor, price, financing
   const arv = value(house, levelsAfter(levels, plan), G.market, { hidden: false, craft: planCraft(levels, plan, contractor) });
   const loan = financing === 'hard' ? Math.min(HM.ltv * price, HM.arvCap * lenderArv(G, house, levels)) : 0;
   const reno = financing === 'hard' ? Math.min(cost, Math.max(0, HM.arvCap * arv - loan)) : 0;
-  const hold = weeklyHolding(house, price, loan + reno * 0.6);
+  const hold = weeklyHolding(house, price, loan + reno * 0.6, hmRate(G.market));
   const sellWeeks = Math.round(7 / HOODS[house.hood].heat);
   const holdWeeks = weeks + sellWeeks;
   // What it costs besides the price and the work, in the parts the plan screen shows: buying and the loan's points,

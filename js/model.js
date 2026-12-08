@@ -2,7 +2,7 @@
 import { Rng } from './rng.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, COST, LANES, CONTRACTORS, ISSUES, REMARKS, COLORS,
-  TIER_TARGET, CRAFT, isSystem,
+  TIER_TARGET, CRAFT, SEASONS, isSystem,
 } from './data.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -227,7 +227,10 @@ export function estimateWeeks(h, levels, plan, contractor = 'gc', start = CONTRA
 export const BUY_CLOSING = 0.02;
 export const COMMISSION = 0.05;
 export const SELL_CLOSING = 0.01;
-export const HM = { ltv: 0.85, arvCap: 0.7, rate: 0.11, points: 0.015, term: 52 };
+export const HM = { ltv: 0.85, arvCap: 0.7, rate: 0.11, points: 0.015, term: 52, spread: 0.045 };
+// The hard-money rate floats at the mortgage rate plus about 4.5 points, to the quarter point (11% at the start). A
+// loan keeps the rate it closed at.
+export const hmRate = market => Math.round((market.rate + 100 * HM.spread) * 4) / 400;
 
 export function weeklyHolding(h, price, loanDrawn = 0, rate = HM.rate) {
   const hood = HOODS[h.hood];
@@ -241,34 +244,42 @@ export function weeklyHolding(h, price, loanDrawn = 0, rate = HM.rate) {
 export const sumObj = o => Object.values(o).reduce((s, v) => s + v, 0);
 
 // ---- Market ----
+// season: the stretch the market is in (data.js SEASONS), the week it began and the week it ends (null until the first
+// month draws it).
 export function newMarket() {
-  return { index: 1, trend: 0.003, rate: 6.4, mood: 'Steady', news: '', history: [{ w: 0, i: 1, r: 6.4 }] };
+  return { index: 1, trend: 0.003, rate: 6.4, news: '', season: { kind: 'steady', since: 0, until: null }, history: [{ w: 0, i: 1, r: 6.4 }] };
 }
-// Once a month: prices drift with a trend that wanders, and rates move. A rate jump cools demand and dents the trend.
-// Returns the month's shock: 1 for a jump in rates, -1 for a drop, 0 for neither.
-const MOODS = ['Cooling', 'Flat', 'Steady', 'Hot'];
-// The trend is pulled toward about 3.4% a year. Once prices pass 1.4 times where they started, the pull eases off, to
-// nothing at 1.9 times and below it past that, so prices level off near 1.9 times and keep moving up and down. (A hard
-// stop at 2.5 times froze them for months at a time in long careers while the card said Steady or Hot. The stop is
-// at 4 times now, out of reach, since work costs follow prices: see costIndex.)
+// The season's kind. A save from before seasons were kept is in the one its trend says, until its next month starts it.
+const seasonKind = m => (SEASONS[m.season?.kind] ? m.season.kind : m.trend > 0.006 ? 'boom' : m.trend < -0.002 ? 'cooling' : 'steady');
+export const seasonOf = m => SEASONS[seasonKind(m)];
+// Once a month: rates move, and prices drift with a trend that wanders toward where the market's season takes it. A rate
+// jump cools demand and dents the trend. When a season runs out, the next one starts, with a headline (and the market
+// card names it: it used to show a mood read off the trend each month, which a season makes redundant). Returns the
+// month's shock: 1 for a jump in rates, -1 for a drop, 0 for neither.
+// Once prices pass 1.4 times where they started, the trend is pulled lower, by the season's average climb (0.28% a
+// month) at 1.9 times and more past that, so prices level off near 1.9 times and keep moving up and down. (A hard stop
+// at 2.5 times froze them for months at a time in long careers while the card said Steady or Hot. The stop is at 4
+// times now, out of reach, since work costs follow prices: see costIndex.)
 export const ceilingPull = index => (index > 1.4 ? 0.0028 * Math.log(index / 1.4) / Math.log(1.9 / 1.4) : 0);
 export function stepMarket(m, rng, week) {
   let news = '';
-  const was = m.rate;
   const shock = rng.chance(0.05) ? (rng.chance(0.55) ? 1 : -1) : 0;
   let dr = rng.normal(0, 0.07) + 0.08 * (6.6 - m.rate);
   if (shock > 0) { dr += rng.float(0.45, 0.8); news = 'Mortgage rates jumped. Buyers are pulling back.'; }
   if (shock < 0) { dr -= rng.float(0.4, 0.7); news = 'Rates dropped. Buyers are back out looking.'; }
   m.rate = clamp(m.rate + dr, 4.2, 9.5);
-  m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.08 * (0.0028 - ceilingPull(m.index) - m.trend) - dr * 0.004, -0.012, 0.012);
+  // A save from before seasons were kept picks up the one its trend says it's in, without a headline.
+  if (!SEASONS[m.season?.kind]) m.season = { kind: seasonKind(m), since: week, until: null };
+  let turn = '';
+  if (m.season.until == null) m.season.until = m.season.since + 4 * rng.int(...(seasonOf(m).first || seasonOf(m).months));
+  else if (week >= m.season.until) {
+    const kind = rng.weighted(seasonOf(m).next);
+    m.season = { kind, since: week, until: week + 4 * rng.int(...SEASONS[kind].months) };
+    turn = SEASONS[kind].news;
+  }
+  m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.12 * (seasonOf(m).trend - ceilingPull(m.index) - m.trend) - dr * 0.004, -0.012, 0.012);
   m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 4);
-  // The mood follows the slow trend, and agrees with the month's headline: a jump in rates makes it at most Flat (Cooling
-  // for a jump of 0.6 points or more), a drop at least Steady. It's only shown: nothing in the rules reads it.
-  let mood = m.trend > 0.006 ? 3 : m.trend > 0.0015 ? 2 : m.trend > -0.002 ? 1 : 0;
-  if (shock > 0) mood = m.rate - was >= 0.6 ? 0 : Math.min(mood, 1);
-  if (shock < 0) mood = Math.max(mood, 2);
-  m.mood = MOODS[mood];
-  m.news = news;
+  m.news = [turn, news].filter(Boolean).join(' ');
   m.history.push({ w: week, i: m.index, r: m.rate });
   if (m.history.length > 160) m.history.shift();
   return shock;
@@ -335,7 +346,9 @@ const nice = p => (p < 100000 ? round(p, 500) : round(p, 1000) - 100);
 
 export function makeListing(rng, hoodId, market, week, id) {
   const house = makeHouse(rng, hoodId, id, market);
-  const kind = rng.weighted({ motivated: 2.2, normal: 5, hot: 2 });
+  // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
+  const mix = seasonOf(market).mix;
+  const kind = rng.weighted({ motivated: 2.2 * mix.motivated, normal: 5, hot: 2 * mix.hot });
   const k = { motivated: rng.float(0.69, 0.76), normal: rng.float(0.74, 0.82), hot: rng.float(0.83, 0.9) }[kind];
   const plan = bestPlan(house, house.levels, market);
   const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });

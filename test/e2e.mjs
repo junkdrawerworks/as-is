@@ -396,7 +396,7 @@ await keepGoing();
 assert.equal(await page.evaluate(() => window.__asis.G.week), headline.week, 'Keep going ran past a market headline while the house was listed');
 assert.equal(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), headline.text, 'the headline wasn\'t said');
 assert.ok(await page.isVisible(`.log >> text=${headline.text}`), 'the headline isn\'t in the notes');
-assert.match(await page.$eval('.market-line', e => e.textContent), /^Market (hot|steady|flat|cooling) · rates \d+\.\d\d%, (unchanged|(up|down) \d\.\d) since you listed$/);
+assert.match(await page.$eval('.market-line', e => e.textContent), /^Market (booming|steady|cooling|in a bust) · rates \d+\.\d\d%, (unchanged|(up|down) \d\.\d) since you listed$/);
 // Keep going stops again thirteen weeks after the last offer (one turned down ten weeks ago, here), and every thirteen
 // weeks after twelve with none at all, so a listing priced over what buyers pay doesn't run on for years.
 const quiet = async (setup, want) => {
@@ -891,10 +891,11 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
     return h.top >= bar - 1 && h.bottom <= document.querySelector('main > section[data-k="clock"]').getBoundingClientRect().top && (h.top < bar + 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1);
   }), 3000, 'a tap on the week\'s news didn\'t go to the notes');
   await p.evaluate(() => scrollTo(0, 0));
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 24; i++) {
     const s = await p.evaluate(() => ({ phase: window.__asis.G.deal?.phase, pending: window.__asis.G.deal?.pending?.kind, fresh: window.__weeks.filter(w => w.fresh).length }));
     if (s.phase !== 'reno' || s.fresh >= 6) break;
-    if (s.pending) await p.evaluate(() => { const A = window.__asis; A.S.resolve(A.G, { sloppy: 'keep', walkoff: 'gc', crisis: 'borrow', issue: 'leave' }[A.G.deal.pending.kind] || 'ok'); A.commit(); });
+    // A decision is settled, and the next round looks again (another can be waiting, or the work can be done).
+    if (s.pending) { await p.evaluate(() => { const A = window.__asis; A.S.resolve(A.G, { sloppy: 'keep', walkoff: 'gc', crisis: 'borrow', issue: 'leave' }[A.G.deal.pending.kind] || 'ok'); A.commit(); }); continue; }
     await p.tap('[data-act="run"]');
     await until(() => p.evaluate(() => !window.__asis.ui.running), 20000, 'Keep going never stopped');
   }

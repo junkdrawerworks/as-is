@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
-import { AREA_IDS, AREAS, CONTRACTORS, FINISHES, HOODS, ISSUES } from '../js/data.js';
+import { AREA_IDS, AREAS, CONTRACTORS, FINISHES, HOODS, ISSUES, SEASONS } from '../js/data.js';
 import { playRun } from './bot.mjs';
 import * as V from '../js/views.js';
 
@@ -570,8 +570,9 @@ test('an offer never comes in a week with no showings', () => {
 });
 
 // What buyers will pay for a listing falls the longer it sits. It went to zero at week 255 and negative after, which
-// made a five-year-old listing look like a bargain: 30 showings and an offer over asking every week. (Prices are held
-// where they were: in a market that rises by half, a house left at its old price does become a bargain.)
+// made a five-year-old listing look like a bargain: 30 showings and an offer over asking every week. Now it levels off
+// at 80% of the house's worth, so a listing priced well over that still draws the odd low offer, and no more. (Prices
+// are held where they were: in a market that rises by half, a house left at its old price does become a bargain.)
 test('a listing left at its price for years never floods with offers', () => {
   const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
   const d = G.deal, s = d.sale, index = G.market.index;
@@ -579,16 +580,19 @@ test('a listing left at its price for years never floods with offers', () => {
   for (let i = 0; i < 400 && s.weeks < 300; i++) {
     G.cash = Math.max(G.cash, 1e6); // never short, so it stays listed
     G.market.index = index;
-    if (d.pending) { S.resolve(G, { offer: 'decline', final: 'decline', issue: 'leave' }[d.pending.kind] || 'ok'); continue; }
+    if (d.pending) {
+      if (d.pending.kind === 'offer' && s.weeks > 250) late.push(d.pending.amount);
+      S.resolve(G, { offer: 'decline', final: 'decline', issue: 'leave' }[d.pending.kind] || 'ok');
+      continue;
+    }
     assert.equal(d.phase, 'listed');
-    const n = s.offers;
     S.tick(G);
-    if (s.offers > n && s.weeks > 250) late.push(s.weeks);
+    if (s.weeks > 250) assert.ok(s.lastShowings < 8, `week ${s.weeks}: ${s.lastShowings} showings`);
     assert.ok(S.listedValue(G, d) > 0, `week ${s.weeks}: what buyers will pay is ${Math.round(S.listedValue(G, d))}`);
   }
   assert.equal(s.weeks, 300);
   assert.equal(s.price, 310000, 'the price moved');
-  assert.deepEqual(late, [], `offers in weeks ${late.join(', ')} on a listing that sat for years`);
+  assert.ok(late.length <= 3 && late.every(a => a < s.price), `offers of ${late.join(', ')} in its fifth year on the market`);
   assert.ok(S.listedValue(G, d) >= S.STALE_FLOOR * S.saleValue(G, d) - 1);
 });
 
@@ -1106,11 +1110,15 @@ test('How it works defines the words the game uses', () => {
 // December and January).
 test('the offer sheet and How it works say the loan runs a year, and what winter does', () => {
   const help = V.help()[0][1];
-  assert.ok(help.includes('85% of the price at 11% and 1.5 points for a year'), 'How it works leaves out the loan\'s term');
+  assert.ok(help.includes('85% of the price at 11% today and 1.5 points for a year'), 'How it works leaves out the loan\'s term');
   assert.ok(help.includes('Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.'), 'How it works leaves out winter');
   const { G, l } = planned(3);
   const html = V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount: l.asking, financing: 'hard', inspection: 'general', result: null } }));
   assert.match(html, /Lender covers \$[\d,]+ at 11% \+ 1\.5 points for a year \(each extra quarter costs a point\), and most of the work\./);
+  // The rate moves with mortgage rates, and both say today's.
+  G.market.rate = 7.13;
+  assert.match(V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount: l.asking, financing: 'hard', inspection: 'general', result: null } })), / at 11\.75% \+ 1\.5 points for a year/);
+  assert.ok(V.help(G)[0][1].includes('85% of the price at 11.75% today'));
 });
 
 // Paying cash for a big house can leave less in the bank than the plan's work, with nothing from a lender toward it:
@@ -1655,9 +1663,11 @@ test('the 70% rule is worked on the price after the seller\'s credit, and credit
 });
 
 test('the record\'s chart ends at today\'s cash, the sale just made included', () => {
-  const G = playRun(7919, { stop: g => g.flips.length >= 1 && !g.deal });
+  // A run whose first sale closed in a week the chart hadn't stored yet.
+  const runs = [1, 2, 3, 4, 5, 6].map(k => playRun(k * 7919, { stop: g => g.flips.length >= 1 && !g.deal }));
+  const G = runs.find(g => { const l = g.history[g.history.length - 1]; return l.w < g.week || l.c !== Math.round(g.cash); });
+  assert.ok(G, 'every run happens to have today stored already');
   const last = G.history[G.history.length - 1];
-  assert.ok(last.w < G.week || last.c !== Math.round(G.cash), 'this run happens to have today stored already');
   const svg = V.record(G)[0][1];
   const path = svg.match(/<path d="([^"]+)" class="cash-line"/)[1].trim().split(/[ML]/).filter(Boolean).map(p => p.trim().split(' ').map(Number));
   const dot = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)"/).slice(1).map(Number);
@@ -2436,27 +2446,89 @@ test('the rent options say what renting makes or loses a month, and the clock sa
   assert.ok(n >= 5, `only ${n} rentals`);
 });
 
-// The market card's mood agrees with the month's headline: never Hot or Steady the month rates jump, Cooling when they
-// jump 0.6 points or more, and at least Steady when they drop. The mood draws nothing from the dice.
-test('the market\'s mood agrees with a rate jump or drop that month', () => {
-  let jumps = 0, big = 0, drops = 0;
+// The market moves in seasons of one to three years (13 to 39 four-week months; a bust 13 to 26), each with its headline
+// the month it turns, and a run starts Steady. A rate jump or drop still has its own headline, after a turn's in the
+// same month. Over ten years most markets see a boom and a cooling stretch, and about one in four a bust.
+test('the market moves in seasons, each announced when it turns', () => {
+  const seen = { boom: 0, steady: 0, cooling: 0, bust: 0 };
+  let jumps = 0, drops = 0, turns = 0, busted = 0;
   for (let seed = 1; seed <= 300; seed++) {
     const m = M.newMarket(), rng = new M.Rng(seed);
-    for (let mo = 1; mo <= 120; mo++) {
-      const was = m.rate, shock = M.stepMarket(m, rng, mo * 4);
-      if (shock > 0) {
-        jumps++;
-        assert.ok(['Flat', 'Cooling'].includes(m.mood), `seed ${seed} month ${mo}: '${m.mood}' the month rates jumped`);
-        if (m.rate - was >= 0.6) { big++; assert.equal(m.mood, 'Cooling'); }
-        assert.match(m.news, /^Mortgage rates jumped/);
-      } else if (shock < 0) {
-        drops++;
-        assert.ok(['Steady', 'Hot'].includes(m.mood), `seed ${seed} month ${mo}: '${m.mood}' the month rates dropped`);
-        assert.match(m.news, /^Rates dropped/);
-      } else assert.equal(m.news, '');
+    assert.equal(m.season.kind, 'steady');
+    let bust = false;
+    for (let mo = 1; mo <= 130; mo++) {
+      const was = m.season, shock = M.stepMarket(m, rng, mo * 4);
+      const turned = m.season !== was && was.until != null;
+      const head = turned ? SEASONS[m.season.kind].news : '';
+      if (turned) {
+        turns++; seen[m.season.kind]++;
+        assert.equal(m.season.since, mo * 4);
+        assert.ok(was.kind !== m.season.kind && SEASONS[was.kind].next[m.season.kind], `${was.kind} became ${m.season.kind}`);
+        const [lo, hi] = SEASONS[m.season.kind].months, len = (m.season.until - m.season.since) / 4;
+        assert.ok(len >= lo && len <= hi, `a ${m.season.kind} of ${len} months`);
+        if (m.season.kind === 'bust') bust = true;
+      } else assert.ok(mo * 4 < m.season.until, `seed ${seed} month ${mo}: the season outlived its end`);
+      if (shock > 0) { jumps++; assert.equal(m.news, [head, 'Mortgage rates jumped. Buyers are pulling back.'].filter(Boolean).join(' ')); }
+      else if (shock < 0) { drops++; assert.equal(m.news, [head, 'Rates dropped. Buyers are back out looking.'].filter(Boolean).join(' ')); }
+      else assert.equal(m.news, head);
     }
+    if (bust) busted++;
   }
-  assert.ok(jumps > 300 && big > 50 && drops > 300, `${jumps} jumps (${big} big), ${drops} drops`);
+  assert.ok(jumps > 300 && drops > 300 && turns > 1000, `${jumps} jumps, ${drops} drops, ${turns} turns`);
+  assert.ok(seen.boom > 300 && seen.cooling > 300 && seen.steady > 200, JSON.stringify(seen));
+  assert.ok(busted > 40 && busted < 110, `${busted} of 300 markets had a bust in ten years`);
+});
+
+// What's for sale follows the season: a boom brings more hot listings, cooling and a bust more motivated sellers.
+test('listings follow the market\'s season', () => {
+  const mix = kind => {
+    const m = M.newMarket(), rng = new M.Rng(77), n = { motivated: 0, normal: 0, hot: 0 };
+    m.season.kind = kind;
+    for (let i = 0; i < 1500; i++) n[M.makeListing(rng, Object.keys(HOODS)[i % 4], m, 0, i).kind]++;
+    return n;
+  };
+  const boom = mix('boom'), steady = mix('steady'), cooling = mix('cooling'), bust = mix('bust');
+  assert.ok(boom.hot > 1.5 * steady.hot && steady.hot > 1.5 * cooling.hot && cooling.hot > bust.hot, JSON.stringify({ boom, steady, cooling, bust }));
+  assert.ok(boom.motivated < steady.motivated && steady.motivated < cooling.motivated && cooling.motivated < bust.motivated, JSON.stringify({ boom, steady, cooling, bust }));
+});
+
+// The hard-money rate floats at the mortgage rate plus about 4.5 points, to the quarter point (11% at the start), and
+// a loan keeps the rate it closed at. The lender's reserve is figured at today's rate.
+test('the hard-money rate follows mortgage rates, and a loan keeps its rate', () => {
+  const m = M.newMarket();
+  assert.equal(M.hmRate(m), 0.11);
+  m.rate = 7.13; assert.equal(M.hmRate(m), 0.1175);
+  m.rate = 4.2; assert.equal(M.hmRate(m), 0.0875);
+  const G = S.newGame(5);
+  G.cash = 1e6;
+  const l = G.listings[0], price = Math.round(l.asking * 1.15 / 500) * 500;
+  const at = rate => { G.market.rate = rate; return S.offerTerms(G, l, price, 'hard', 'none').reserve; };
+  assert.ok(at(8.6) > at(5.0), 'the reserve doesn\'t follow the rate');
+  G.market.rate = 8.6;
+  if (S.makeOffer(G, l.id, price, 'hard', 'none').status === 'countered') S.takeCounter(G, l.id);
+  assert.equal(G.deal.loan.rate, 0.13);
+  G.market.rate = 5;
+  S.startWork(G);
+  for (let i = 0; i < 8 && S.canTick(G); i++) S.tick(G);
+  assert.equal(G.deal.loan.rate, 0.13);
+});
+
+// A save from before seasons were kept is in the one its trend says, and picks it up at its next month without a
+// headline for a turn that didn't happen.
+test('a save from before market seasons picks one up quietly', () => {
+  const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
+  assert.equal(G.market.season, undefined);
+  const expect = G.market.trend > 0.006 ? 'Boom' : G.market.trend < -0.002 ? 'Cooling' : 'Steady';
+  assert.equal(M.seasonOf(G.market).name, expect);
+  const card = () => V.town(G, { open: {} }).map(p => p[1]).join('');
+  assert.ok(card().includes(`<small>Market</small><b>${expect}</b>`), 'the card doesn\'t name the season');
+  const rng = new M.Rng(3);
+  M.stepMarket(G.market, rng, 400);
+  assert.equal(G.market.season.kind, expect.toLowerCase());
+  assert.equal(G.market.season.since, 400);
+  assert.ok(G.market.season.until > 400);
+  assert.ok(!G.market.news.includes(SEASONS[G.market.season.kind].news), 'a headline for a turn that didn\'t happen');
+  assert.ok(card().includes(`${expect}</b><span>since `), card());
 });
 
 // Prices used to stop dead at 2.5 times where they started, which most 30-year careers reached around year 26: from
@@ -2510,7 +2582,8 @@ test('work costs follow the market a house came on the market in', () => {
   assert.ok(m.index > 2.5 && m.index <= 4, `index ${m.index}`);
 });
 
-// A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop.
+// A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop,
+// and a turn in the market as good or bad as where it's going.
 test('a market headline goes in the notes of the house you own', () => {
   let seen = 0;
   for (let s = 1; s <= 30; s++) {
@@ -2521,7 +2594,7 @@ test('a market headline goes in the notes of the house you own', () => {
         if (!d || n?.w !== G.week) return false;
         const e = d.log.findLast(x => x.w === G.week && x.text === n.text);
         assert.ok(e, `seed ${s * 7919} week ${G.week}: '${n.text}' isn't in the house's notes`);
-        assert.equal(e.tone, /^Mortgage rates jumped/.test(n.text) ? 'bad' : 'good');
+        assert.equal(e.tone, /Mortgage rates jumped/.test(n.text) ? 'bad' : /Rates dropped/.test(n.text) ? 'good' : SEASONS[G.market.season.kind].tone, n.text);
         seen++;
         return false;
       },
