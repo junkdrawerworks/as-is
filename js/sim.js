@@ -13,8 +13,10 @@ import {
 } from './model.js';
 
 const withRng = (G, fn) => { const rng = new Rng(G.rng); try { return fn(rng); } finally { G.rng = rng.s; } };
+// What a seller counts an all-cash offer, and one that waives the inspection, as worth: each, a share of the price.
+export const SELLER_EDGE = 0.015;
 export const INSPECTIONS = {
-  none: { name: 'Waive it', fee: 0, blurb: 'Your offer looks stronger. You find out what\'s wrong after you own it.' },
+  none: { name: 'Waive it', fee: 0, blurb: `Worth about ${+(SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. You find out what's wrong after you own it.` },
   general: { name: 'General inspection', fee: 450, blurb: 'Finds a good share of what\'s hiding, not all of it.' },
   full: { name: 'Full inspection + sewer scope', fee: 1100, blurb: 'Adds a camera down the sewer line and a structural look.' },
 };
@@ -109,7 +111,7 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
     if (!l || G.deal) return { status: 'error', text: 'That house isn\'t available.' };
     const t = offerTerms(G, l, amount, financing, inspection);
     if (!t.ok) return { status: 'error', text: t.left < 0 ? 'You don\'t have the cash to close on that.' : 'The lender won\'t fund it without more cash in reserve.' };
-    const eff = amount * (1 + (financing === 'cash' ? 0.015 : 0) + (inspection === 'none' ? 0.015 : 0));
+    const eff = amount * (1 + (financing === 'cash' ? SELLER_EDGE : 0) + (inspection === 'none' ? SELLER_EDGE : 0));
     if (l.kind === 'hot') {
       if (eff >= l.reserve) return accept(G, l, amount, financing, inspection, rng);
       G.listings.splice(G.listings.indexOf(l), 1);
