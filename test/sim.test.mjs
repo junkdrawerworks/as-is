@@ -3655,6 +3655,7 @@ test('the lender lends on bigger houses as you sell at a profit', () => {
   assert.match(card, /<b>Cash only:<\/b> about \$[\d,]+ to close/);
   const sheet = V.sheetHTML(V.offerSheet(G, { listing: big.id, offer: { amount: 230000, financing: 'hard', inspection: 'none', result: null } }));
   assert.ok(sheet.includes('over your lender\'s $225,000 limit') && sheet.includes('Pay cash, or offer $225,000 or less.') && /send-offer" disabled/.test(sheet), 'the offer sheet doesn\'t say why');
+  assert.ok(!sheet.includes('The lender wants to see'), 'a lender who won\'t lend asks for a reserve');
   assert.ok(V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').includes('Your lender: houses up to $225,000 until you\'ve sold two at a profit.'));
   // A flip that broke even doesn't count; two that made money lift the limit, and four lift it altogether.
   G.flips.push(flip(5000), flip(1500), flip(-8000));

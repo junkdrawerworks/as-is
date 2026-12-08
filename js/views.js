@@ -776,7 +776,7 @@ export function offerSheet(G, ui) {
       ['inspection', `<h4>Inspection</h4>
       <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
-      ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
+      ${terms.reserve && !terms.capped ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
       ${!terms.ok ? `<p class="warn">${terms.capped ? `Your lender won't lend on a house priced over ${$(terms.capped)} yet. Pay cash, or offer ${$(terms.capped)} or less.` : terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 && !short ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
       ['actions', `<div class="actions pin"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
     );
