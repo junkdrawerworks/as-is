@@ -747,12 +747,12 @@ export function listHouse(G, price, staged) {
   }
 }
 
-// What buyers will pay for a listing, which falls the longer it sits: 0.4% a week after the first five. It stops at 5%
-// of the house's value, only so it never reaches zero (at week 255 it went negative, and a five-year-old listing then
-// drew an offer over asking every week). Whether it should stop much higher, at 80% (a stale listing still sells near
-// its comps), is an open question for Mark.
-export const STALE_FLOOR = 0.05;
-export const listedValue = (G, d) => saleValue(G, d) * Math.max(STALE_FLOOR, 1 - 0.004 * Math.max(0, d.sale.weeks - 5));
+// What buyers will pay for a listing, which falls the longer it sits: 0.4% a week after the first five, until it levels
+// off at 80% of the house's value, about 55 weeks in. A house that has sat a year still sells low, but not toward
+// nothing (with no floor it reached zero at week 255, and a five-year-old listing then drew an offer every week).
+export const STALE_FLOOR = 0.8;
+export const staleShare = weeks => Math.max(STALE_FLOOR, 1 - 0.004 * Math.max(0, weeks - 5));
+export const listedValue = (G, d) => saleValue(G, d) * staleShare(d.sale.weeks);
 
 // FHA won't insure a loan on a house resold 90 days or less after the seller bought it, counted from the seller's
 // closing to the day the new contract is signed (24 CFR 203.37a(b)(2)). The first week an FHA buyer can sign: 13 weeks

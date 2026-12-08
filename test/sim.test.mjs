@@ -570,13 +570,15 @@ test('an offer never comes in a week with no showings', () => {
 });
 
 // What buyers will pay for a listing falls the longer it sits. It went to zero at week 255 and negative after, which
-// made a five-year-old listing look like a bargain: 30 showings and an offer over asking every week.
+// made a five-year-old listing look like a bargain: 30 showings and an offer over asking every week. (Prices are held
+// where they were: in a market that rises by half, a house left at its old price does become a bargain.)
 test('a listing left at its price for years never floods with offers', () => {
   const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
-  const d = G.deal, s = d.sale;
+  const d = G.deal, s = d.sale, index = G.market.index;
   const late = [];
   for (let i = 0; i < 400 && s.weeks < 300; i++) {
     G.cash = Math.max(G.cash, 1e6); // never short, so it stays listed
+    G.market.index = index;
     if (d.pending) { S.resolve(G, { offer: 'decline', final: 'decline', issue: 'leave' }[d.pending.kind] || 'ok'); continue; }
     assert.equal(d.phase, 'listed');
     const n = s.offers;
@@ -588,6 +590,17 @@ test('a listing left at its price for years never floods with offers', () => {
   assert.equal(s.price, 310000, 'the price moved');
   assert.deepEqual(late, [], `offers in weeks ${late.join(', ')} on a listing that sat for years`);
   assert.ok(S.listedValue(G, d) >= S.STALE_FLOOR * S.saleValue(G, d) - 1);
+});
+
+// The weekly drop levels off at 80% of what the house is worth, about 55 weeks on the market: a house that has sat a
+// year still sells low, but not toward nothing.
+test('what buyers pay for a stale listing levels off at 80% of the house\'s worth', () => {
+  const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
+  const d = G.deal, v = S.saleValue(G, d);
+  const at = w => { d.sale.weeks = w; return S.listedValue(G, d) / v; };
+  assert.equal(at(5), 1);
+  assert.ok(Math.abs(at(30) - 0.9) < 1e-9, `week 30: ${at(30)}`);
+  for (const w of [55, 56, 104, 255, 400]) assert.ok(Math.abs(at(w) - 0.8) < 1e-9, `week ${w}: ${at(w)}`);
 });
 
 test('a problem that shows itself while the house is listed says what happened, and that the fix is paid now', () => {
