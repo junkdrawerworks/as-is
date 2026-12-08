@@ -74,7 +74,12 @@ function live(el, html) {
   }
 }
 
+// The screen's parts, with the guided first flip's line on top while it's on.
 function screen() {
+  const parts = screenParts(), c = G && !['title', 'help', 'modes'].includes(ui.screen) ? V.coach(G, ui) : '';
+  return c ? [['coach', c], ...parts] : parts;
+}
+function screenParts() {
   switch (ui.screen) {
     case 'title': return V.title(G, ui, getRuns());
     case 'modes': return V.modes(G, ui, getRuns());
@@ -345,7 +350,10 @@ const actions = {
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
   back: () => go(G ? (ui.prev && ui.prev !== 'help' && ui.prev !== 'title' ? ui.prev : 'title') : 'title'),
   go: el => { if (el.dataset.to === 'help') ui.prev = ui.screen; go(el.dataset.to); },
-  hood: el => { ui.hood = ui.hood === el.dataset.id ? null : el.dataset.id; render(); },
+  // Reading a neighborhood's sales is the guided first flip's first step.
+  hood: el => { ui.hood = ui.hood === el.dataset.id ? null : el.dataset.id; if (ui.hood && G.coach === 'on') { G.coach = 'sales'; commit(); } else render(); },
+  'coach-on': () => { G.coach = 'on'; commit(); },
+  'coach-off': () => { G.coach = 'off'; commit(); },
   listing: el => { stop(); ui.listing = +el.dataset.id; ui.screen = 'listing'; ui.pick = null; ui.area = null; render(); window.scrollTo(0, 0); },
   tab: el => { ui.tab = el.dataset.tab; render(); },
   // The ledger's picture keeps its own outside-or-inside, for the ledger it was chosen on.

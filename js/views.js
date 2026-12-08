@@ -70,6 +70,39 @@ export function header(G, ui) {
   </nav>`;
 }
 
+// ---------- The guided first flip ----------
+// Until the first sale, a line at the top of each screen on what to do next, step by step (G.coach: 'on', 'sales' once
+// a neighborhood's sales have been read, 'offer' where it's offered and not taken, 'off' once dismissed; a run from
+// before it has none). One line, with a way to dismiss it. offer: the offer sheet's (its amount, against the 70% line).
+const STEPS = 7;
+export function coachStep(G, ui, offer = null) {
+  if (!G || !['on', 'sales'].includes(G.coach) || G.flips.length) return null;
+  const d = G.deal;
+  if (d) {
+    if (!['deal', 'plan'].includes(ui.screen) || ui.listing) return null;
+    if (['inspection', 'closing', 'plan'].includes(d.phase)) return [6, 'Tap Start the work, below.'];
+    if (d.phase === 'reno') return [6, 'Keep going runs the weeks.'];
+    if (d.phase === 'ready') return [7, `List it at the agent's ${$(S.agentRange(G, d).mid)}.`];
+    if (['listed', 'contract'].includes(d.phase)) return [7, 'Take an offer near your price.'];
+    return null;
+  }
+  if (ui.screen === 'town') return G.coach === 'sales' ? [2, 'Open a house you can afford.'] : [1, 'Read a neighborhood\'s sales below.'];
+  const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
+  if (!l) return null;
+  if (!planned(l)) return [3, 'Plan it: each room\'s Expected tile.'];
+  const h = l.house, line = round(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)).max70, 1000);
+  if (offer && offer.amount <= line) return [5, 'Pick an inspection, then send it.'];
+  return [4, `Offer ${$(line)} or less: the 70% line.`];
+}
+// The line itself: at the top of the screen with a way to dismiss it, or on the offer sheet (sheet), under its heading.
+export function coach(G, ui, offer = null) {
+  if (G?.coach === 'offer' && !G.flips.length && !G.deal && ['town', 'listing'].includes(ui.screen) && !offer) {
+    return `<div class="coach"><p>First flip? Get it step by step.</p><button class="btn" data-act="coach-on">Show me</button><button class="x" data-act="coach-off" aria-label="No thanks">×</button></div>`;
+  }
+  const step = coachStep(G, ui, offer);
+  return !step ? '' : `<div class="coach"><p><b>${step[0]} of ${STEPS}</b> ${step[1]}</p>${offer ? '' : '<button class="x" data-act="coach-off" aria-label="Stop the steps">×</button>'}</div>`;
+}
+
 // ---------- Title ----------
 export function title(G, ui, runs) {
   const demo = { id: 5, style: 'bungalow', stories: 1, address: '23 Coal Row', colors: { siding: '#9fb3a6', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
@@ -234,7 +267,7 @@ export function town(G, ui) {
   // What the hard-money lender lends on for now, under the houses (a bigger one's card says it's cash only).
   const lender = S.lenderLine(G);
   out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
-    ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
+    ${first && !['on', 'sales', 'offer'].includes(G.coach) ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
     <div class="cards">${list.map(l => card(G, l, far(l)) + (l === firstTagged ? legend : '')).join('')}</div>
     <div class="wait">${lender ? `<p class="lender-line">${lender}</p>` : ''}<button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.'
       : none ? `Nothing here you can close on with ${$(G.cash)}. ${later || 'Listings turn over every month.'}`
@@ -695,9 +728,11 @@ export function offerSheet(G, ui) {
   const left = terms.capped ? `<b class="down">over your lender's ${$(terms.capped)} limit</b>` : terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
     : short ? `<b class="down">leaves ${$(terms.left)} for ${$(fromCash)} of work</b>` : `leaves ${$(terms.left)}`;
   const r = o.result;
+  const step = !r ? coach(G, ui, o) : '';
   const parts = [
     ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
     <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market</p>${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}${l.offered && !r ? `<p class="small offered">${offeredLine(l)}</p>` : ''}`],
+    step && ['coach', step],
   ];
   if (r?.status === 'countered') {
     parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>

@@ -29,15 +29,16 @@ const stagedWeekly = d => d.stageWeekly ?? STAGING.oldWeekly;
 export const PEELING = 0.6;
 
 // ---------- A new run ----------
-// opts.mode: how hard (data.js MODES), kept on the run with what it started with (start). Without one, the run is the
-// game as it was before modes, as a run saved then is: Hard's numbers, from START_CASH.
+// opts.mode: how hard (data.js MODES), kept on the run with what it started with (start), and the guided first flip
+// (coach: 'on' where the mode starts with it, 'offer' where it's offered; views.js coach). Without one, the run is the
+// game as it was before modes, as a run saved then is: Hard's numbers, from START_CASH, and no coach.
 export function newGame(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   const mode = MODES[opts.mode] ? opts.mode : null, cash = mode ? MODES[mode].cash : START_CASH;
   const G = {
     v: 1, seed, rng: seed, week: 0, cash, nextId: 1,
     market: newMarket(), comps: {}, listings: [], deal: null, flips: [], passed: [],
     history: [{ w: 0, c: cash }], won: null, over: null, news: [],
-    ...(mode ? { mode, start: cash } : {}),
+    ...(mode ? { mode, start: cash, coach: MODES[mode].coach ? 'on' : 'offer' } : {}),
   };
   withRng(G, rng => {
     G.comps = makeComps(rng, G.market);

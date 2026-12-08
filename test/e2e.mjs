@@ -102,6 +102,15 @@ assert.equal((await page.$$('[data-act="start-run"]')).length, 3, 'Start a run d
 assert.ok(await page.isVisible('[data-mode="easy"] >> text=Start here'), 'Easier isn\'t marked as the place to start');
 await page.click('[data-act="start-run"][data-mode="standard"]');
 assert.deepEqual(await page.evaluate(() => [window.__asis.G.mode, window.__asis.G.cash, window.__asis.ui.screen]), ['standard', 110000, 'town'], 'choosing As-Is didn\'t start an As-Is run');
+// As-Is offers the guided first flip; taken, reading a neighborhood's sales is its first step, and dismissed it stays gone.
+assert.ok(await page.isVisible('.coach >> text=First flip? Get it step by step.'), 'As-Is didn\'t offer the steps');
+await page.tap('.coach [data-act="coach-on"]');
+assert.ok(await page.isVisible('.coach >> text=1 of 7'), 'Show me didn\'t start the steps');
+await page.tap('.hood [data-act="hood"]');
+assert.ok(await page.isVisible('.coach >> text=2 of 7'), 'reading a neighborhood\'s sales didn\'t move the steps on');
+await page.tap('.coach [data-act="coach-off"]');
+assert.ok(!await page.$('.coach') && await page.evaluate(() => JSON.parse(localStorage.getItem('as-is.v1')).coach) === 'off', 'dismissing the steps didn\'t stick');
+await page.tap('.hood [data-act="hood"]');
 await page.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.commit(); }, SEED);
 assert.ok((await page.$$('.card')).length >= 5, 'no listings');
 // On a phone, the first house for sale is on the first screen, under a line that says what to do first.
