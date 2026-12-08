@@ -714,6 +714,30 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// A run started over while its last sale's ledger is still on screen keeps that flip: the record counts it (its row
+// opens the ledger), Start over says it keeps its ledger, and Past runs' record has it. (It used to drop the flip from
+// past runs, and the Record tab left it out while the cash already had the sale in it.)
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  assert.equal(await sellIt(p), 'closed');
+  const address = await p.evaluate(() => window.__asis.G.deal.summary.address);
+  await p.tap('.tabs [data-to="record"]');
+  assert.match(await p.$eval('.headline p', e => e.textContent), /^1 flip in /, 'the record leaves out the house just sold');
+  assert.ok(await p.isVisible(`.flips >> text=${address}`), 'the house just sold isn\'t among the flips');
+  await p.tap(`.flips button:has-text("${address}")`);
+  assert.ok(await p.isVisible(`h2 >> text=${address}`) && await p.isVisible('.verdict .stamp'), 'its row didn\'t open its ledger');
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  assert.ok(await p.isVisible('.confirm >> text=Past runs keeps it, with its record and its 1 ledger'), 'Start over doesn\'t say it keeps the ledger');
+  await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
+  assert.deepEqual((await p.evaluate(() => JSON.parse(localStorage.getItem('as-is.records')))).map(e => [e.seed, e.flips.map(f => f.address)]), [[SEED, [address]]], 'Past runs lost the flip whose ledger was up');
+  assert.equal((await runsIn(p))[0].flips, 1, 'the run\'s line in Past runs leaves out the flip');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // Play the same town again: a past run's page starts a run in its town, asking first when a run is in progress. Share
 // this town copies a link (or, with no clipboard, shows it to copy) that starts a run there in another browser, after
 // asking on the title; the link leaves the address once read.

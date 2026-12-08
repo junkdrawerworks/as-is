@@ -2095,17 +2095,19 @@ export const bestRun = runs => runs.filter(r => r.result === 'won' && Number.isF
 // What the record says besides the flips, worked out from the run as it stands: each rental's line (rentRows: its
 // address, neighborhood, weeks rented, what it clears a month now, its worth at the agent's number, what's owed on it,
 // what it has cleared so far), the cash the rentals have moved (inRentals), the cash before the house on the go
-// (before) and that house's address (house, or null).
+// (before) and that house's address (house, or null). A house sold with its ledger still on screen is a flip by then
+// (flipsSoFar), its sale in the cash, not a house on the go.
+export const flipsSoFar = G => (G.deal?.phase === 'closed' && G.deal.summary ? G.flips.concat(G.deal.summary) : G.flips);
 export function recordFacts(G) {
-  const rent = rentalsOf(G);
+  const rent = rentalsOf(G), live = G.deal?.phase === 'closed' ? null : G.deal;
   return {
     rentRows: rent.map(r => ({
       address: r.house.address, hood: r.house.hood, weeks: rentedWeeks(r.rental, G.week), net: round(rentalMonth(r).net, 10),
       worth: agentRange(G, r).mid, owe: r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0, sofar: round(r.ledger.rent - r.ledger.rentCosts, 10),
     })),
     inRentals: rent.reduce((s, r) => s + ownCash(G, r), 0),
-    before: G.cash - (G.deal ? ownCash(G, G.deal) : 0),
-    house: G.deal?.house?.address || null,
+    before: G.cash - (live ? ownCash(G, live) : 0),
+    house: live?.house?.address || null,
   };
 }
 

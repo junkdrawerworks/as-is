@@ -4659,3 +4659,24 @@ test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easie
     }
   }
 });
+
+// A house sold with its ledger still on screen is a flip: the record counts it (in the headline, the tallies, the net
+// and the flips, its row opening the house's own screen), its cash is the cash now, and Start over says it keeps its
+// ledger. Ending the run (app.js recordRun) finishes it first, so past runs keep it.
+test('a sale whose ledger is still up counts in the record, and ending the run keeps it', () => {
+  const G = playRun(4242, { stop: G => G.deal?.phase === 'closed' });
+  assert.equal(G.deal?.phase, 'closed', 'setup: no sale');
+  const n = G.flips.length, sum = G.deal.summary;
+  const rec = V.record(G)[0][1];
+  assert.ok(rec.includes(`${n + 1 === 1 ? '1 flip' : `${n + 1} flips`} in `), 'the headline leaves the sale out');
+  assert.ok(rec.includes(`data-act="go" data-to="deal"><span><b>${sum.address}</b>`), 'the sale\'s row doesn\'t open its ledger');
+  assert.ok(!rec.includes('Cash before the house you\'re working on'), 'the sold house is still the house on the go');
+  assert.deepEqual(S.recordFacts(G).before, G.cash);
+  assert.ok(V.title(G, { confirmNew: true }, []).map(x => x[1]).join('').includes(`its ${n + 1 === 1 ? '1 ledger' : `${n + 1} ledgers`}`), 'Start over doesn\'t count its ledger');
+  // What app.js does before it keeps a run that ends.
+  S.finishDeal(G);
+  const kept = S.archiveRun([], G, 'quit', 0)[0];
+  assert.equal(kept.flips.length, n + 1);
+  assert.equal(kept.flips[n].address, sum.address);
+  assert.equal(S.recordRun([], G, 'quit', 0)[0].flips, n + 1);
+});

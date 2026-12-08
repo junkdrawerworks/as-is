@@ -147,7 +147,7 @@ export function coach(G, ui, offer = null) {
 // ---------- Title ----------
 // What Past runs keeps of the run being played when it ends: 'Past runs keeps it, with its record and its 3 ledgers,
 // until 5 newer runs have ended.'
-const keptLine = G => `Past runs keeps it, with its record${G.flips.length ? ` and its ${plural(G.flips.length, 'ledger')}` : ''}, until ${S.RECORDS} newer runs have ended.`;
+const keptLine = G => { const n = S.flipsSoFar(G).length; return `Past runs keeps it, with its record${n ? ` and its ${plural(n, 'ledger')}` : ''}, until ${S.RECORDS} newer runs have ended.`; };
 // Whether starting another run ends one worth keeping (a run with nothing done yet is just replaced).
 export const hasRun = G => !!G && !G.over && !!(G.flips.length || G.deal || S.rentalsOf(G).length);
 // The mode a past run's town is played again in: its own, or for a run from before modes, Hard (its numbers).
@@ -1321,7 +1321,8 @@ export function ledger(G, ui, sum, fresh, past = false) {
 // row: a past run's line in Past runs, with G its kept record (sim.js archiveRun), read-only: it says how the run went
 // and leads back to the menu, and its flips open their ledgers there.
 export function record(G, row = null) {
-  const f = G.flips, past = !!row;
+  // (The run being played counts a house sold whose ledger is still up: it opens from its own screen.)
+  const past = !!row, f = past ? G.flips : S.flipsSoFar(G), closed = f.length > G.flips.length;
   const won = f.filter(x => x.profit > 2000).length, lost = f.filter(x => x.profit < -2000).length, even = f.length - won - lost;
   const total = f.reduce((s, x) => s + x.profit, 0);
   // Inspection fees lost on houses you walked away from belong to no flip. Cash moves only with a house or with them,
@@ -1329,7 +1330,7 @@ export function record(G, row = null) {
   // the cash (or, with a house on the go, the cash before it) is taken away. A past run's are as it ended.
   const facts = past ? G : S.recordFacts(G), rent = facts.rentRows, inRentals = facts.inRentals, before = facts.before;
   // Each flip, a row that opens its ledger; the best (the most made), on its own above them once there are two.
-  const flipRow = (x, i) => `<li><button data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`;
+  const flipRow = (x, i) => `<li><button ${closed && i === G.flips.length ? 'data-act="go" data-to="deal"' : `data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"`}><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`;
   const best = f.length >= 2 ? f.reduce((b, x, i) => (x.profit > f[b].profit ? i : b), 0) : -1;
   const fees = round(S.startCash(G) + total + inRentals - before, 10);
   const sumUp = fees >= 50 || rent.length ? `<ul class="sum-up">
@@ -1357,7 +1358,7 @@ export function record(G, row = null) {
   return [['rec', `<div class="page">
     ${past ? `<button class="back" data-act="title">${ICON.back}<span>Menu</span></button>` : ''}
     <div class="headline"><h2>${past ? 'A past run' : 'Your record'}</h2><p>${past ? `${runLine(row)} · started with ${$(S.startCash(G))}` : `${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}`}</p></div>
-    ${chart(G, past ? G.worth : S.worth(G))}
+    ${chart(G, past ? G.worth : S.worth(G), f)}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
     ${milestones}
@@ -1397,7 +1398,7 @@ export function townAgain(G, ui, row) {
 // stored points are every other week (points saved before net worth was kept read as their cash); the line ends at
 // today (drawn only, not saved), so a sale just made is on it, and today's date sits under that end. now: the run's
 // net worth today (a past run's, as it ended).
-function chart(G, now = S.worth(G)) {
+function chart(G, now = S.worth(G), flips = G.flips) {
   const last = G.history[G.history.length - 1], today = { w: G.week, c: Math.round(G.cash), n: Math.round(now) };
   const pts = (last && last.w === G.week ? G.history.slice(0, -1) : G.history).concat(today);
   if (pts.length < 2) return '';
@@ -1407,7 +1408,7 @@ function chart(G, now = S.worth(G)) {
   const path = v => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(v(p)).toFixed(1)}`).join(' ');
   // Where the line is at a week: the first point at or after it (the sale's week, or the one after).
   const at = w => nw(pts.find(p => p.w >= w) || today);
-  const sales = G.flips.map(f => `<circle cx="${x(f.closedWeek ?? G.week).toFixed(1)}" cy="${y(at(f.closedWeek ?? G.week)).toFixed(1)}" r="2.6" class="sale ${S.VERDICT_TONE[S.verdictOf(f)] || 'even'}"/>`).join('');
+  const sales = flips.map(f => `<circle cx="${x(f.closedWeek ?? G.week).toFixed(1)}" cy="${y(at(f.closedWeek ?? G.week)).toFixed(1)}" r="2.6" class="sale ${S.VERDICT_TONE[S.verdictOf(f)] || 'even'}"/>`).join('');
   const goalY = y(Math.min(maxC, GOAL)), endX = x(G.week), labelX = Math.max(endX, 110);
   const won = G.won && Number.isFinite(G.won.week) ? { x: x(G.won.week), y: y(G.won.cash ?? GOAL) } : null;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth over time, ${$(S.startCash(G))} to ${$(now)}, with cash behind it (${$(G.cash)} now) and a dot at each sale${won ? `; ${$(GOAL)} came in ${when(G.won.week)}` : ''}">

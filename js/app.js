@@ -361,8 +361,11 @@ function newRun(mode, town) {
 let memRuns = null;
 function getRuns() { const r = memRuns ?? store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
 function putRuns(list) { memRuns = list; store.set(RUNS, list); }
-// A run that ended (not one that made $1M and plays on) keeps its record too, for the last five.
+// A run that ended (not one that made $1M and plays on) keeps its record too, for the last five. A house sold with its
+// ledger still on screen is finished first, so the run keeps that flip and its ledger (its milestones aren't said: the
+// run is ending).
 function recordRun(result) {
+  S.finishDeal(G);
   const at = Date.now(), runs = S.recordRun(getRuns(), G, result, at);
   if (!runs) return;
   putRuns(runs);
