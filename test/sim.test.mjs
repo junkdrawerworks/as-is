@@ -4544,3 +4544,41 @@ test('the seller\'s counter and the inspection report say what the plan makes', 
     assert.ok(now < was, 'fixing what was found didn\'t cost anything');
   }
 });
+
+// While you sell, the guided first flip keeps up: a buyer's offer card says what near your price means (within about
+// 3%, to the $500), and under contract the coach says what comes next. An offer more than 5% under your price has the
+// halfway counter as the button that stands out, not Accept (the choices are the same). (Under contract it still said
+// to take an offer near your price, and the orange Accept on an FHA offer 7.5% under the list ended in a thin flip.)
+test('selling, the coach says what near your price means and what comes next, and a low offer leads with the counter', () => {
+  const G = S.newGame(20261206, { mode: 'easy' });
+  G.coach = 'sales'; G.cash = 1e6;
+  const l = G.listings.filter(x => x.kind !== 'hot').sort((a, b) => a.asking - b.asking)[0];
+  l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), paint: 1 }, contractor: 'gc' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'cash', 'none');
+  S.startWork(G);
+  const answer = () => S.resolve(G, { sloppy: 'keep', walkoff: 'gc', crisis: 'borrow', issue: 'fix', buyerInspection: 'credit', fha: 'fix', appraisal: 'match', final: 'accept' }[G.deal.pending.kind] || 'ok');
+  for (let i = 0; i < 300 && G.deal.phase !== 'ready'; i++) { if (G.deal.pending) answer(); else S.tick(G); }
+  S.listHouse(G, S.agentRange(G, G.deal).mid, false);
+  for (let i = 0; i < 200 && G.deal.pending?.kind !== 'offer'; i++) { if (G.deal.pending) answer(); else S.tick(G); }
+  const d = G.deal, p = d.pending, price = d.sale.price;
+  assert.equal(p?.kind, 'offer', 'setup: no offer');
+  const near = Math.ceil(price * 0.97 / 500) * 500, ui = { screen: 'deal', tab: 'inside', open: {} };
+  const card = () => V.sheetHTML(V.decision(G, ui));
+  const primary = () => [...card().matchAll(/<button class="btn( primary)?" data-act="resolve" data-c="(\w+)">/g)].filter(m => m[1]).map(m => m[2]);
+  assert.ok(card().includes(`<div class="coach"><p><b>7 of 7</b> Near your price means within about 3% (${S.money(near)} or more): accept. Under that, counter.</p></div>`), 'the offer card doesn\'t say what near your price means');
+  p.amount = Math.round(price * 0.98 / 500) * 500;
+  assert.deepEqual(primary(), ['accept'], 'an offer 2% under: Accept should stand out');
+  p.amount = Math.round(price * 0.93 / 500) * 500;
+  assert.deepEqual(primary(), ['mid'], 'an offer 7% under: the halfway counter should stand out');
+  assert.ok(card().includes('data-c="accept"') && card().includes('data-c="list"') && card().includes('data-c="decline"'), 'a choice went missing');
+  // Not in the guided flip: no line, the same buttons.
+  G.coach = 'off';
+  assert.ok(!card().includes('class="coach"') && primary()[0] === 'mid');
+  G.coach = 'sales';
+  // Accepted: under contract, what comes next.
+  p.amount = price;
+  S.resolve(G, 'accept');
+  for (let i = 0; i < 20 && d.phase !== 'contract'; i++) { if (d.pending) answer(); else S.tick(G); }
+  assert.equal(d.phase, 'contract', 'setup: not under contract');
+  assert.equal(V.coachStep(G, ui).join(' '), `7 Keep going: their inspection, ${d.contract.type === 'cash' ? '' : 'the appraisal, '}then closing.`);
+});

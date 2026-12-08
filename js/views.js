@@ -97,7 +97,11 @@ export function coachStep(G, ui, offer = null) {
     if (['inspection', 'closing', 'plan'].includes(d.phase)) return [6, 'Tap Start the work, below.'];
     if (d.phase === 'reno') return [6, 'Keep going runs the weeks.'];
     if (d.phase === 'ready') return [7, `List it at the agent's ${$(S.agentRange(G, d).mid)}.`];
-    if (['listed', 'contract'].includes(d.phase)) return [7, 'Take an offer near your price.'];
+    // A buyer's offer, on its card: what near your price means, to the $500.
+    if (d.pending?.kind === 'offer' && d.sale) return [7, `Near your price means within about 3% (${$(Math.ceil(d.sale.price * 0.97 / 500) * 500)} or more): accept. Under that, counter.`];
+    if (d.phase === 'listed') return [7, 'Take an offer near your price.'];
+    // Under contract: what comes next (a cash buyer's lender has no appraiser).
+    if (d.phase === 'contract') return [7, `Keep going: their inspection, ${d.contract?.type === 'cash' ? '' : 'the appraisal, '}then closing.`];
     return null;
   }
   if (ui.screen === 'town') {
@@ -1155,8 +1159,15 @@ export function decision(G, ui) {
       // what's known (a counter keeps the same closing-cost request).
       const credits = S.expectedCredits(d, d.levels, G), at = price => S.flipNetAt(G, price, credits + p.concession, p.weeks);
       if (credits) body += `<p class="small muted">The figures count about ${$(credits)} in credits for what their inspector will find: ${esc(creditNames(d))}.</p>`;
-      opts = opt('decline', 'Turn it down') + (p.kind === 'offer' && p.amount < s.price ? opt('list', `Counter at ${$(s.price)}`, `${gain(at(s.price))} if they take it`) + (mid > p.amount && mid < s.price ? opt('mid', `Counter at ${$(mid)}`, `${gain(at(mid))} if they take it`) : '') : '')
-        + opt('accept', `Accept ${$(p.amount)}`, `${p.concession ? `they want ${$(p.concession)} toward closing · ` : ''}${gain(at(p.amount))} on this flip`, true);
+      // An offer more than 5% under your price: the halfway counter is the button that stands out (or, with no halfway,
+      // the counter at your price), not Accept. Only which one is coloured changes.
+      const counters = p.kind === 'offer' && p.amount < s.price, half = counters && mid > p.amount && mid < s.price;
+      const low = counters && p.amount < s.price * 0.95;
+      opts = opt('decline', 'Turn it down') + (counters ? opt('list', `Counter at ${$(s.price)}`, `${gain(at(s.price))} if they take it`, low && !half) + (half ? opt('mid', `Counter at ${$(mid)}`, `${gain(at(mid))} if they take it`, low) : '') : '')
+        + opt('accept', `Accept ${$(p.amount)}`, `${p.concession ? `they want ${$(p.concession)} toward closing · ` : ''}${gain(at(p.amount))} on this flip`, !low);
+      // During the guided first flip, what near your price means, under the heading.
+      const step = p.kind === 'offer' && coachStep(G, { screen: 'deal' });
+      if (step) body = `<div class="coach"><p><b>${step[0]} of ${STEPS}</b> ${step[1]}</p></div>${body}`;
       break;
     }
     case 'buyerInspection': head = 'The buyer\'s inspection';

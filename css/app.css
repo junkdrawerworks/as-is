@@ -231,6 +231,7 @@ g.hot:focus { outline: none; }
 .coach .btn { min-height: 44px; padding: 6px 12px; font-size: .88rem; flex: none; }
 .coach .x { background: none; color: var(--muted); }
 .sheet .coach { margin: 12px 0 0; }
+.decide .coach { margin: 0 0 12px; }
 /* What the hard-money lender lends on for now, under For sale and on the offer sheet. */
 .wait .lender-line { margin: 0 0 12px; }
 .sheet .lender-line { margin: 2px 0 8px; }
