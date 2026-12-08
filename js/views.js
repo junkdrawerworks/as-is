@@ -125,7 +125,7 @@ export function help(G) {
     <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
     <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
     <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember you: three jobs with Northgate and they start a week sooner, Dale is sloppy less often once you've made him redo work, and after a $100,000 job Halvorsen fits you in two weeks sooner. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
-    <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, once a tenant can live in it, and list it when the lease is up; or sell it as-is to an investor at a discount.</p>
+    <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, or you'd rather keep it, rent it out once a tenant can live in it: it runs on its own, rent in and repairs out each week, while you buy the next house, and once the year's lease is up you can sell it the usual way. Or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
     <h3 class="h">Words you'll see</h3>
     <dl class="words">
@@ -194,7 +194,8 @@ export function town(G, ui) {
   ${marketMore(G, ui)}`]);
   // Months in a row with nothing for sale within reach, from the third: a year of them ends the run.
   if (!d && G.dry >= 3 && !G.over) out.push(['dry', `<p class="news dry">Nothing for sale has been within your reach for ${G.dry} months: no seller would take a price you could finance. After ${S.DRY_MONTHS} months of that, the run is over.</p>`]);
-  if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
+  if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You're working on <b>${esc(d.house.address)}</b>. One house on the go at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
+  if (S.rentalsOf(G).length) out.push(['rentals', rentals(G, ui)]);
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
   const first = !G.flips.length && !d && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
@@ -292,7 +293,27 @@ const planLine = (G, l) => `<div class="meta draft">${planWords(G, l)}</div>`;
 // The bar pinned to the foot of the screen on a listing and a plan, like the week clock on the job: one line on what the
 // plan comes to, and the buttons that move it on.
 const actBar = (line, buttons) => `<div class="act"><p class="act-line">${line}</p><div class="actions">${buttons}</div></div>`;
-const ONE_HOUSE = 'You can only own one house at a time.';
+const ONE_HOUSE = 'One house on the go at a time: finish yours first.';
+
+// Your rentals, one line each: what it rents for and clears a month after its costs (repairs at what they average), what
+// it has cleared so far, and Sell it once the first year's lease is up (asked twice, like renting). Past three, the rest
+// fold under them, so the houses for sale stay near the top.
+function rentals(G, ui) {
+  const list = S.rentalsOf(G), d = G.deal;
+  const row = r => {
+    const m = S.rentalMonth(r), net = round(m.net, 10), sofar = round(r.ledger.rent - r.ledger.rentCosts, 10);
+    const empty = G.week < m.emptyUntil ? ` Empty until ${day(m.emptyUntil)}.` : '';
+    const clears = !net ? 'about breaks even' : net > 0 ? `clears about <b class="up">${$(net)}</b>` : `loses about <b class="down">${$(-net)}</b>`;
+    const up = S.leaseUp(r), asked = ui.confirmSell === r.listingId;
+    const btn = d ? '' : up ? `<button class="btn${asked ? ' primary' : ''}" data-act="sell-rental" data-id="${r.listingId}">${asked ? 'Yes: sell it' : 'Sell it'}</button>` : '';
+    const when = up ? (d ? 'Lease up: you can sell it once your house on the go is done.' : asked ? 'The tenant moves out and it comes back to you to list.' : '') : `You can sell it once the lease is up, ${fullDay(S.leaseUpWeek(G, r))}.`;
+    return `<li><div><b>${esc(r.house.address)}</b> <span>${HOODS[r.house.hood].name}</span>
+      <p>Rents for ${$(m.rent)} a month and ${clears} a month after the mortgage, tax, insurance, upkeep and repairs. So far ${sofar < 0 ? '−' : '+'}${$(Math.abs(sofar))}.${empty}${when ? ` <span class="muted">${when}</span>` : ''}</p></div>${btn}</li>`;
+  };
+  const more = list.slice(3);
+  return `<h2 class="h">Your rentals <small>${plural(list.length, 'house')}</small></h2><ul class="rentals">${list.slice(0, 3).map(row).join('')}</ul>
+    ${more.length ? `<details class="more-rentals" data-details="rentals"${ui.open?.rentals || more.some(r => ui.confirmSell === r.listingId) ? ' open' : ''}><summary>${plural(more.length, 'more rental')}</summary><ul class="rentals">${more.map(row).join('')}</ul></details>` : ''}`;
+}
 
 function comps(G, hid) {
   const list = G.comps[hid] || [];
@@ -438,7 +459,7 @@ function crewMemo(G, id) {
 }
 
 function dealProj(G, d, p) {
-  const spentSoFar = d.cashStart - G.cash;
+  const spentSoFar = -S.ownCash(G, d);
   const loanRoom = d.loan ? Math.max(0, 0.7 * p.arv - d.loan.purchase) : 0;
   const fromCash = d.loan ? Math.max(0, p.cost - Math.min(p.cost, loanRoom)) : p.cost;
   const short = fromCash > G.cash;
@@ -695,9 +716,9 @@ function ready(G, d, ui) {
     <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.stagingCost(d.house).upfront)} up front and ${$(S.stagingCost(d.house).weekly)} a week for this house. Buyers pay a little more and show up a little faster.</span></label>
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
-      <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month. When the lease is up it comes back to you to sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
+      <p><b>Rent it out</b> at about ${$(rt.rent)} a month. It joins your rentals and runs on its own while you buy the next house; you can sell it once the year's lease is up. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
       ${rentLine(rt)}
-      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it out for a year' : 'Rent it out'}</button>
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it out' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
@@ -713,12 +734,14 @@ function marketLine(G, since, what) {
   return `<p class="small market-line">Market ${seasonOf(m).adj} · rates ${m.rate.toFixed(2)}%, ${move}</p>`;
 }
 
-// What renting would make or lose a month, in the game's own costs: 'Rent $4,575. Mortgage, tax, insurance and upkeep
-// about $6,200. You'd lose about $1,600 a month.'
+// What renting would make or lose a month, in the game's own costs: 'Rent $4,575. Mortgage, tax, insurance, upkeep and
+// repairs about $6,200. You'd lose about $1,600 a month.'
 function rentLine(rt) {
   const net = round(rt.net, 100);
   const result = net < 0 ? `You'd lose about <b class="down">${$(-net)}</b> a month.` : net > 0 ? `You'd clear about <b class="up">${$(net)}</b> a month.` : 'It about breaks even.';
-  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance and upkeep about ${$(round(rt.monthly.total, 100))}. ${result}</p>`;
+  // And the cash it leaves you for the next house: the down payment and the work stay in this one.
+  const left = rt.cash ? ` It leaves you ${$(round(rt.left, 100))} in cash for the next house.` : '';
+  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>`;
 }
 
 // What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after
@@ -770,7 +793,7 @@ function listed(G, d, ui) {
     </details></div>`],
     ['alt', `<div class="page"><details class="alt" data-details="other"${ui.open?.other || ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
       ${rentLine(rt)}
-      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(rt.rent)} a month`}</button>
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out at about ${$(rt.rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`],
@@ -983,21 +1006,30 @@ export function record(G) {
   const won = f.filter(x => x.profit > 2000).length, lost = f.filter(x => x.profit < -2000).length, even = f.length - won - lost;
   const total = f.reduce((s, x) => s + x.profit, 0);
   // Inspection fees lost on houses you walked away from belong to no flip. Cash moves only with a house or with them,
-  // so they're what's left of the start plus every flip once the cash (or, with a house open, the cash before it) is
-  // taken away.
-  const before = G.deal ? G.deal.cashStart : G.cash;
-  const fees = round(START_CASH + total - before, 10);
-  const sumUp = fees >= 50 ? `<ul class="sum-up">
+  // so they're what's left of the start plus every flip and what your rentals have moved (bought, fixed, rented), once
+  // the cash (or, with a house on the go, the cash before it) is taken away.
+  const rent = S.rentalsOf(G), inRentals = rent.reduce((s, r) => s + S.ownCash(G, r), 0);
+  const before = G.cash - (G.deal ? S.ownCash(G, G.deal) : 0);
+  const fees = round(START_CASH + total + inRentals - before, 10);
+  const sumUp = fees >= 50 || rent.length ? `<ul class="sum-up">
       <li><span>Started with</span><b>${$(START_CASH)}</b></li>
       <li><span>Net from your flips</span><b>${total >= 0 ? '+' : ''}${$(total)}</b></li>
-      <li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>
-      <li class="total"><span>${G.deal ? 'Cash before the house you own now' : 'Cash now'}</span><b>${$(before)}</b></li>
+      ${rent.length ? `<li><span>Your rentals so far: what they cost you, less the rent</span><b>${inRentals < 0 ? '−' : '+'}${$(Math.abs(round(inRentals, 10)))}</b></li>` : ''}
+      ${fees >= 50 ? `<li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>` : ''}
+      <li class="total"><span>${G.deal ? 'Cash before the house you\'re working on' : 'Cash now'}</span><b>${$(before)}</b></li>
     </ul>` : '';
+  // Rentals, one line each: how long it's been rented, what it clears a month now, and what it has cleared so far.
+  const rentList = rent.length ? `<h3 class="h">Your rentals</h3><ul class="flips rent-rows">${rent.map(r => {
+    const m = S.rentalMonth(r), sofar = round(r.ledger.rent - r.ledger.rentCosts, 10), net = round(m.net, 10);
+    return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
+  }).join('')}</ul>` : '';
   return [['rec', `<div class="page">
     <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · started with ${$(START_CASH)}</p></div>
     ${chart(G)}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
+    ${rentList}
+    ${f.length && rent.length ? '<h3 class="h">Your flips</h3>' : ''}
     ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${x.profit > 2000 ? 'up' : x.profit < -2000 ? 'down' : ''}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
     <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
   </div>`]];

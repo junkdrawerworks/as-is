@@ -22,7 +22,8 @@
 - **The market has seasons.** Booms, steady stretches, cooling and the odd bust, each lasting a year to three and announced with a headline. A boom brings hot listings and bidding wars; a cooling market brings motivated sellers and price cuts while prices slip. Work costs follow prices.
 - **Financing and inspections are choices.** Cash or hard money (85% of the price and 1.5 points, at a rate about 4.5 percentage points over mortgage rates, 11% to start, plus most of the work if the after-repair value supports it, with three months of payments in reserve). Waive the inspection to win the house, or pay to find out what's hiding.
 - **The job runs week by week.** Crews differ in price, speed and how often they cut corners or walk off. Permits take weeks. Demo finds knob-and-tube wiring, rotted subfloors and mold. Every week costs interest, taxes, insurance and utilities, and running out of cash means a private lender at 15% or a sale to an investor at a discount.
-- **Selling is its own fight.** Offers come from cash, conventional and FHA buyers. Their inspectors find what you skipped, appraisals come in low, FHA lenders require repairs. You can rent it out for a year instead, once a tenant can live in it, and sell it the usual way when the lease is up.
+- **Selling is its own fight.** Offers come from cash, conventional and FHA buyers. Their inspectors find what you skipped, appraisals come in low, FHA lenders require repairs.
+- **Or keep it as a rental.** Once a tenant can live in it, rent a house out and it runs on its own, rent in and repairs out each week, while you flip the next one. Each rental has a line on the listings and in your record saying what it rents for and clears a month. Once the year's lease is up you can sell it the usual way.
 - **The ledger.** Each flip ends with every dollar in and out, what each part of the work cost against what it added to the price, and a few lines on what went right or wrong.
 - No account and no server. The run is saved in your browser. It works offline and installs to a phone's home screen.
 
@@ -47,7 +48,7 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 - `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews and the hidden problems.
 - `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
-- `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, renting and the ledger), and opens a saved run, keeping one it can't read.
+- `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, rentals and the ledger), and opens a saved run, keeping one it can't read.
 - `js/rng.js`: the seeded random numbers. The run's generator is saved with it, so the same choices from the same save always play out the same way.
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.

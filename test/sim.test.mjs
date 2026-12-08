@@ -101,16 +101,12 @@ test('the cash crisis, a wholesale exit and renting all close out cleanly', () =
   S.startWork(R);
   for (let i = 0; i < 200 && R.deal.phase === 'reno'; i++) { if (R.deal.pending) S.resolve(R, 'fix'); else S.tick(R); }
   while (R.deal.pending) S.resolve(R, 'ok');
-  S.rentOut(R);
-  assert.equal(R.deal.phase, 'renting');
-  for (let i = 0; i < 70 && R.deal.phase === 'renting'; i++) { if (R.deal.pending) S.resolve(R, 'ok'); else S.tick(R); }
-  // When the lease is up it comes back to be listed, and sells the usual way.
-  assert.equal(R.deal.phase, 'ready');
-  sell(R);
-  assert.equal(R.deal.phase, 'closed');
-  assert.deepEqual([R.deal.summary.how, R.deal.summary.rented], ['sold', 52]);
-  const sum2 = R.deal.summary.lines.reduce((s, x) => s + x.amount, 0);
-  assert.ok(Math.abs(sum2 - R.deal.summary.profit) < 30, `rental ledger ${sum2} vs ${R.deal.summary.profit}`);
+  // Rented out, it goes on the rentals; once the lease is up it can be sold, and comes back to be listed.
+  const d2 = R.deal, s2 = rentThenSell(R);
+  assert.ok(s2, 'the rental never sold');
+  assert.deepEqual([s2.how, s2.rented], ['sold', d2.rental.end - d2.rental.start]);
+  const sum2 = s2.lines.reduce((s, x) => s + x.amount, 0);
+  assert.ok(Math.abs(sum2 - s2.profit) < 30, `rental ledger ${sum2} vs ${s2.profit}`);
 });
 
 test('listings are priced between what an investor and an owner would want', () => {
@@ -304,63 +300,72 @@ test('renting it out keeps every dollar in the ledger', () => {
     if (!G || !S.rentTerms(G).ok) continue;
     const t = S.rentTerms(G);
     assert.ok(t.refi <= t.owed, `the refinance (${t.refi}) is more than what's owed (${t.owed})`);
-    S.rentOut(G);
-    if (!sell(G)) continue;
+    if (!rentThenSell(G)) continue;
     assert.ok(adds(G.deal.summary), `seed ${seed}: rental ledger adds to ${total(G.deal.summary.lines)}, cash moved ${G.deal.summary.profit}`);
     n++;
   }
   assert.ok(n >= 30, `only ${n} rentals`);
 });
 
-// When the lease is up the house comes back on the Ready to list screen, a week at a time like any other (it used to
-// jump seven weeks to a sale with no offers, inspection, appraisal or credits), and sells the usual way with the rent
-// and the year's costs in its ledger. Rented out again, it keeps its mortgage, with no new costs. A save made while a
-// house was rented out under the old rule plays on the same way.
-test('when the lease is up, the house comes back to be listed and sold like any other', () => {
+// A house rented out goes on your rentals and runs on its own, a week at a time like any other (it used to jump seven
+// weeks to a sale with no offers, inspection, appraisal or credits), while you buy the next house. Once the year's
+// lease is up it can be sold: the tenant moves out and it comes back on the Ready to list screen, and sells the usual
+// way with the rent and the year's costs in its ledger. Rented out again, it keeps its mortgage, with no new costs. A
+// save made while a house was rented out under the old rule plays on to the Ready to list screen when its lease ends.
+test('a rental runs on its own, and once the lease is up it comes back to be listed and sold like any other', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  const town = G => text(V.town(G, { open: {} }).map(p => p[1]).join(''));
   let n = 0;
   for (let seed = 1; seed <= 60 && n < 4; seed++) {
     const G = boughtAndBuilt(seed * 31 + 7);
     if (!G || !S.rentTerms(G).ok) continue;
-    const d = G.deal;
+    const d = G.deal, id = d.listingId;
     S.rentOut(G);
-    for (let i = 0; i < 60 && d.phase === 'renting'; i++) {
-      if (d.pending) { S.resolve(G, d.pending.kind === 'crisis' ? (d.pending.canBorrow ? 'borrow' : 'sell') : 'ok'); continue; }
+    assert.ok(!G.deal && G.rentals.length === 1 && G.rentals[0] === d && d.phase === 'renting', 'renting it didn\'t free you for the next house');
+    assert.ok(town(G).includes('Your rentals') && town(G).includes(`You can sell it once the lease is up`), 'the listings don\'t show the rental');
+    assert.equal(S.sellRental(G, id), false, 'sold before the lease was up');
+    for (let i = 0; i < 60 && !S.leaseUp(d) && !G.deal; i++) {
       const w = G.week;
       S.tick(G);
       assert.equal(G.week, w + 1, 'a week on the clock moved more than a week');
     }
-    if (d.phase !== 'ready') continue;
-    assert.equal(d.rental.end - d.rental.start, 52);
-    assert.ok(d.ledger.rent > 0 && d.ledger.rentCosts > 0, 'the year\'s rent and costs left the ledger');
-    assert.ok(/The lease is up/.test(d.log[d.log.length - 1].text));
-    const text = V.deal(G, { tab: 'inside', open: {} }).map(p => p[1]).join('').replace(/<[^>]+>/g, '');
-    const a = S.agentRange(G, d);
-    assert.ok(text.includes('Ready to list') && text.includes(`The agent says ${S.money(a.lo)} to ${S.money(a.hi)}`), 'no Ready to list screen with the agent\'s range');
-    // Rented out again for a second year: the same mortgage at its rate, no new points.
+    if (G.deal) continue; // out of cash: it came back to be sold
+    assert.equal(d.phase, 'renting', 'the lease ran out and the house went somewhere');
+    assert.ok(d.ledger.rent > 0 && d.ledger.rentCosts > 0);
+    assert.match(d.log[d.log.length - 1].text, /^The first year's lease is up: you can sell it now\. The tenant (signed another year|moved out when the lease was up)/);
+    assert.ok(/Sell it/.test(town(G)), 'no Sell it once the lease is up');
+    assert.equal(S.sellRental(G, id), true);
+    assert.ok(G.deal === d && d.phase === 'ready' && !G.rentals.length);
+    const a = S.agentRange(G, d), screen = text(V.deal(G, { tab: 'inside', open: {} }).map(p => p[1]).join(''));
+    assert.ok(screen.includes('Ready to list') && screen.includes(`The agent says ${S.money(a.lo)} to ${S.money(a.hi)}`), 'no Ready to list screen with the agent\'s range');
+    // Rented out again: the same mortgage at its rate, no new points, and another year before it can be sold.
     const twice = n === 0 && S.rentTerms(G).ok;
     if (twice) {
       const loan = { ...d.loan }, points = d.ledger.points, t = S.rentTerms(G);
       assert.ok(t.kept && t.costs === 0 && t.cashNeeded === 0, JSON.stringify(t));
       S.rentOut(G);
       assert.deepEqual([d.loan.purchase, d.loan.rate, d.ledger.points], [loan.purchase, loan.rate, points]);
-      for (let i = 0; i < 60 && d.phase === 'renting'; i++) { if (d.pending) S.resolve(G, 'ok'); else S.tick(G); }
-      assert.equal(d.phase, 'ready');
+      assert.ok(!S.leaseUp(d));
+      for (let i = 0; i < 60 && !S.leaseUp(d) && !G.deal; i++) S.tick(G);
+      if (!G.deal) S.sellRental(G, id);
+      assert.equal(G.deal, d);
     }
-    const kinds = new Set();
     const s = sell(G, { offer: 'accept' });
-    for (const e of d.log) if (/^An offer:/.test(e.text)) kinds.add('offer');
     if (!s) continue;
-    assert.ok(kinds.has('offer'), 'sold with no offer');
-    assert.equal(s.how, 'sold');
-    assert.equal(s.rented, twice ? 104 : 52);
+    assert.ok(d.log.some(e => /^An offer:/.test(e.text)), 'sold with no offer');
     assert.ok(d.sale?.agentMid, 'it never went through a listing');
+    assert.equal(s.how, 'sold');
+    assert.equal(s.rented, S.rentedWeeks(d.rental, d.closedWeek));
+    assert.ok(s.rented >= (twice ? 104 : 52));
     assert.ok(s.lines.some(l => l.label === 'Rent collected') && adds(s));
-    assert.ok(s.lessons.some(t => /of renting cost|The rent covered the/.test(t)) || s.lessons.length === 4, s.lessons.join(' | '));
     n++;
   }
   assert.ok(n >= 4, `only ${n} leases ran out`);
-  // A house rented out in a save from before: when its lease is up it comes back to be listed, not sold.
+  // A house rented out in a save from before: the clock says what the week nets, and when its lease is up it comes
+  // back to be listed, not sold.
   const F = JSON.parse(readFileSync(new URL('./fixtures/renting.json', import.meta.url), 'utf8'));
+  const net = S.rentWeek(F).net;
+  assert.ok(text(V.deal(F, { tab: 'inside', open: {} }).find(p => p[0] === 'clock')[1]).includes(`${net >= 0 ? '+' : '−'}${S.money(Math.abs(net))} a week`));
   for (let i = 0; i < 60 && F.deal.phase === 'renting'; i++) { if (F.deal.pending) S.resolve(F, F.deal.pending.kind === 'crisis' ? 'borrow' : 'ok'); else S.tick(F); }
   assert.equal(F.deal.phase, 'ready');
   assert.deepEqual([F.deal.ledger.how, F.deal.ledger.rented], ['sold', true]);
@@ -406,11 +411,11 @@ test('a private loan taken while the house is rented out costs its interest', ()
   S.rentOut(G);
   for (let i = 0; i < 3; i++) S.tick(G);
   const A = JSON.parse(JSON.stringify(G)), B = JSON.parse(JSON.stringify(G));
-  B.deal.loan.priv = 20000;
+  B.rentals[0].loan.priv = 20000;
   S.tick(A); S.tick(B);
   const weekly = 20000 * 0.15 / 52;
-  assert.ok(Math.abs(B.deal.ledger.rentCosts - A.deal.ledger.rentCosts - weekly) < 0.01, 'a week of the private loan cost nothing');
-  assert.ok(Math.abs(S.weeklyBurn(B) - S.weeklyBurn(A) - weekly) <= 1, 'the weekly figure leaves the private loan out');
+  assert.ok(Math.abs(B.rentals[0].ledger.rentCosts - A.rentals[0].ledger.rentCosts - weekly) < 0.01, 'a week of the private loan cost nothing');
+  assert.ok(Math.abs(S.rentalMonth(B.rentals[0]).costs - S.rentalMonth(A.rentals[0]).costs - weekly * 52 / 12) <= 1, 'what it clears a month leaves the private loan out');
 });
 
 test('the week of the inspection runs on the clock: the market still moves that month', () => {
@@ -768,7 +773,7 @@ test('a problem that shows itself while the house is listed says what happened, 
 // A ledger's lessons say each thing once: at most one of each kind, one naming the hidden factor, and no
 // 'a update of'. Every lesson is a sentence or two in words, never a number gone bad.
 const KINDS = [/^Left money/, /^Over-improved/, /Surprises (after that )?cost/, /^(Credits to the buyer|You agreed to)/, /^The inspection found/, /systems they can't see\.$/,
-  /^You ran out of cash|^The private loan/, /^(Out of cash|Sold as-is)/, /^You (turned down|countered)/, /^(The year of renting|The rent covered)/, /^The market (rose|fell)/,
+  /^You ran out of cash|^The private loan/, /^(Out of cash|Sold as-is)/, /^You (turned down|countered)/, /^Renting it out for/, /^The market (rose|fell)/,
   /^Redoing the crew's|^A new crew's/, /^The buyer's FHA lender/, /^The job ran/, /70% rule/];
 function lessonsSayEachThingOnce(s, where = s.address) {
   for (const re of KINDS) assert.ok(s.lessons.filter(t => re.test(t)).length <= 1, `${where}: two lessons of a kind (${re}): ${s.lessons.join(' | ')}`);
@@ -786,7 +791,7 @@ const BAD = /undefined|NaN|Infinity|\[object/;
 const html = parts => parts.map(p => p[1]).join('');
 test('random choices at every turn never break a ledger or leave a run stuck', () => {
   const owed = d => (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
-  let flips = 0, rented = 0, asIs = 0, drawn = 0;
+  let flips = 0, rented = 0, asIs = 0, drawn = 0, kept = 0;
   const kinds = new Set();
   for (let run = 0; run < 60; run++) {
     let r = (run * 2654435761 + 12345) >>> 0;
@@ -812,12 +817,16 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
       // Saved here and opened again, it would load.
       assert.ok(S.loadSave(JSON.stringify(G)), `${where()} (${G.deal?.phase || 'no house'}): this save would be refused`);
       const d = G.deal;
-      if (d?.owned && d.phase !== 'closed') {
-        const lines = S.ledgerLines(d), credits = d.ledger.credits.reduce((s, c) => s + c.amount, 0);
-        const gap = G.cash - (d.cashStart + total(lines) + credits + owed(d));
-        assert.ok(Math.abs(gap) <= lines.length + 2, `${where()} (${d.phase}): cash is ${Math.round(gap)} off the ledger`);
+      // Each house's own money is its ledger, plus what's owed on it: the house on the go, and each rental.
+      for (const x of [...(d?.owned && d.phase !== 'closed' ? [d] : []), ...S.rentalsOf(G)]) {
+        const lines = S.ledgerLines(x), credits = x.ledger.credits.reduce((s, c) => s + c.amount, 0);
+        const gap = S.ownCash(G, x) - (total(lines) + credits + owed(x));
+        assert.ok(Math.abs(gap) <= lines.length + 2, `${where()} (${x.phase}): ${x.house.address}'s cash is ${Math.round(gap)} off its ledger`);
       }
       if (!d) {
+        // Now and then, a rental whose lease is up is sold.
+        const up = S.rentalsOf(G).filter(S.leaseUp);
+        if (up.length && rnd() < 0.3) { S.sellRental(G, pick(up).listingId); continue; }
         const ok = G.listings.filter(l => S.offerTerms(G, l, Math.round(l.asking * 1.05 / 500) * 500, 'hard', 'general').ok);
         if (!ok.length || rnd() < 0.2) { S.waitMonth(G); continue; }
         const l = pick(ok);
@@ -866,13 +875,13 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
       const x = rnd();
       if (d.phase === 'plan') { if (x < 0.05) S.offerAsIs(G); else S.startWork(G); continue; }
       if (d.phase === 'ready') {
-        if (x < 0.12) { S.rentOut(G); if (G.deal.phase === 'renting') continue; }
+        if (x < 0.12) { S.rentOut(G); if (!G.deal) { kept++; continue; } }
         if (x < 0.18) { S.offerAsIs(G); continue; }
         S.listHouse(G, Math.round(S.agentRange(G, d).mid * (0.92 + rnd() * 0.16) / 1000) * 1000, rnd() < 0.3);
         continue;
       }
       if (d.phase === 'listed' && x < 0.06) { S.listHouse(G, Math.round(d.sale.price * (0.94 + rnd() * 0.08) / 1000) * 1000); continue; }
-      if (d.phase === 'listed' && x < 0.075) { S.rentOut(G); if (G.deal.phase === 'renting') continue; }
+      if (d.phase === 'listed' && x < 0.075) { S.rentOut(G); if (!G.deal) { kept++; continue; } }
       if (['listed', 'reno'].includes(d.phase) && x > 0.985) { S.offerAsIs(G); continue; }
       assert.ok(S.canTick(G), `${where()}: stuck ${d.phase}, nothing to decide and the clock won't move`);
       S.tick(G);
@@ -880,7 +889,7 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
     if (G.over || G.won) scan('the end card', V.sheetHTML(V.endCard(G)));
     scan('the record', html(V.record(G)));
   }
-  assert.ok(flips > 150 && rented > 5 && asIs > 5, `only ${flips} flips (${rented} rented, ${asIs} as-is)`);
+  assert.ok(flips > 150 && rented > 5 && asIs > 5 && kept > 20, `only ${flips} flips (${rented} rented, ${asIs} as-is), ${kept} houses rented out`);
   // A low appraisal comes on about one financed sale in ten, mostly over a price buyers bid up, so these runs can miss
   // it: when they do, one is drawn and answered on a contract of its own, priced over what recent sales support.
   for (let seed = 3; !kinds.has('appraisal') && seed < 40; seed++) {
@@ -1809,6 +1818,93 @@ test('inspection fees on houses you walked away from get their own line, so the 
   assert.ok(html.includes(`<li class="total"><span>Cash now</span><b>${S.money(G.cash)}</b></li>`));
 });
 
+// A house rented out runs on its own while you flip the next one: each house's ledger says what that house made (the
+// flip's leaves out the rent that came in meanwhile, the rental's the flips), the record has one line per rental and
+// still adds up to the cash, and a run worth counting has its rentals in it. Saved and opened again, it plays on the
+// same; a rentals list that isn't one is refused.
+test('a rental runs on its own while you flip the next house, and each ledger says what its house made', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    S.rentOut(G);
+    const ownAt = S.ownCash(G, d);
+    // Flip the next house with the bot while the rental runs.
+    playRun(0, { game: G, stop: g => g.flips.length >= 1 && !g.deal, maxWeeks: G.week + 200 });
+    if (!G.flips.length || G.deal || !G.rentals.length) continue;
+    const f = G.flips[0], rentMoved = d.own - ownAt;
+    assert.ok(adds(f), `the flip's ledger adds to ${total(f.lines)}, its profit says ${f.profit}`);
+    assert.ok(Math.abs(rentMoved) > 100 && !f.lines.some(l => /^Rent/.test(l.label)), 'the rental moved no money, or the flip counted it');
+    const { lines } = { lines: S.ledgerLines(d) }, owedOn = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
+    assert.ok(Math.abs(d.own - (total(lines) + owedOn)) <= lines.length + 2, 'the rental\'s money isn\'t its ledger');
+    // The record: one line for the rental, and a sum-up that comes to the cash.
+    const html = V.record(G)[0][1], plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    assert.ok(plain.includes(`${d.house.address} ${HOODS[d.house.hood].name} · rented `), plain);
+    const flips = G.flips.reduce((s, x) => s + x.profit, 0);
+    assert.ok(Math.abs(110000 + flips + d.own - G.cash) < 5, `start + flips ${flips} + rental ${d.own} isn't the cash ${G.cash}`);
+    assert.ok(html.includes('Your rentals so far: what they cost you, less the rent') && html.includes(`<li class="total"><span>Cash now</span><b>${S.money(G.cash)}</b></li>`));
+    assert.equal(S.worth(G), Math.round(G.cash + S.agentRange(G, d).mid - owedOn));
+    // Saved and opened again it plays on the same.
+    const text = JSON.stringify(G), L = S.loadSave(text);
+    assert.deepEqual(L, JSON.parse(text));
+    S.waitMonth(G); S.waitMonth(L);
+    assert.equal(JSON.stringify(L), JSON.stringify(G));
+    const bad = JSON.parse(text); bad.rentals[0] = { phase: 'renting' };
+    assert.equal(S.loadSave(JSON.stringify(bad)), null, 'a rental with no house loaded');
+    // Sold later, the rental's ledger has its whole story, the rent included, and adds up.
+    for (let i = 0; i < 30 && !S.leaseUp(d) && !G.deal; i++) S.waitMonth(G);
+    if (!G.deal) S.sellRental(G, d.listingId);
+    const s = G.deal === d ? sell(G) : null;
+    if (!s) continue;
+    assert.ok(adds(s) && s.rented >= 52 && s.lines.some(l => l.label === 'Rent collected'));
+    n++;
+  }
+  assert.ok(n >= 3, `only ${n} runs`);
+});
+
+// Many rentals don't push the houses for sale down the screen: past three, the rest fold under them.
+test('past three rentals, the rest fold under them on the listings', () => {
+  const G = [3, 4, 5, 6, 7, 8].map(s => boughtAndBuilt(s * 31 + 7)).find(g => g && S.rentTerms(g).ok);
+  S.rentOut(G);
+  const r = G.rentals[0];
+  G.rentals = [0, 1, 2, 3, 4].map(i => ({ ...JSON.parse(JSON.stringify(r)), listingId: 900 + i, house: { ...r.house, address: `${i + 1} Test St` } }));
+  const html = V.town(G, { open: {} }).find(p => p[0] === 'rentals')[1];
+  const [shown, folded = ''] = html.split('<details');
+  assert.equal((shown.match(/<li>/g) || []).length, 3);
+  assert.ok(folded.includes('2 more rentals') && (folded.match(/<li>/g) || []).length === 2 && !folded.includes(' open>'), folded.slice(0, 200));
+  // A rental asked about in the fold keeps the fold open.
+  assert.ok(V.town(G, { open: {}, confirmSell: 904 }).find(p => p[0] === 'rentals')[1].includes('data-details="rentals" open'));
+});
+
+// Out of cash with no house on the go, a run that keeps a rental isn't over: the rental worth the most to you comes
+// back to be sold, with the usual choice (borrow, or sell it as-is). With some cash but under what a lender wants, the
+// run goes on too, since a rental can be sold.
+test('out of cash with only rentals, the one worth the most comes back to be sold', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    S.rentOut(G);
+    G.cash = 5000;
+    S.waitMonth(G);
+    assert.ok(!G.over && !G.deal, 'a run with a rental ended with $5,000');
+    G.cash = -3000;
+    S.waitMonth(G);
+    assert.ok(!G.over, 'a run with a rental went broke');
+    assert.equal(G.deal, d, 'the rental didn\'t come back');
+    assert.equal(d.phase, 'ready');
+    assert.equal(d.pending?.kind, 'crisis');
+    assert.ok(/Out of cash, so this one has to be sold/.test(d.log.map(e => e.text).join(' ')));
+    S.resolve(G, 'sell');
+    const s = sell(G);
+    assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
+    n++;
+  }
+  assert.ok(n >= 3, `only ${n} runs`);
+});
+
 test('past runs read as one line each, and money says $1M', () => {
   const runs = [{ result: 'won', flips: 9, weeks: 260, cash: 1184606 }, { result: 'broke', flips: 1, weeks: 16, cash: 12345 }];
   const html = V.title(null, {}, runs)[0][1];
@@ -2012,6 +2108,18 @@ test('an offer with the inspection waived says it closed, because it did', () =>
 
 // Play a house from where it stands to the closing: list it at the agent's number when it's ready, and answer each
 // decision as pick says, or the usual way.
+// Rent the house out and let it run with no house on the go, a month at a time, until its lease is up and at least
+// so many weeks have gone by; then sell it (it comes back as your house, ready to list) the usual way.
+function rentThenSell(G, weeks = 52, pick = {}) {
+  const d = G.deal;
+  S.rentOut(G);
+  if (G.deal) return null;
+  const from = G.week;
+  for (let i = 0; i < 300 && !G.deal && (!S.leaseUp(d) || G.week - from < weeks); i++) S.waitMonth(G);
+  if (!G.deal) S.sellRental(G, d.listingId);
+  return G.deal === d ? sell(G, pick) : null;
+}
+
 function sell(G, pick = {}) {
   const d = G.deal;
   const usual = q => ({ crisis: q.canBorrow ? 'borrow' : 'sell', issue: 'fix', sloppy: 'keep', walkoff: 'gc', offer: 'accept', final: 'accept', buyerInspection: 'credit', fha: 'fix', appraisal: 'match' }[q.kind] || 'ok');
@@ -2240,16 +2348,15 @@ test('on a rental, holding a week is what it cost before the lease, and the year
     if (!G || !S.rentTerms(G).ok) continue;
     const d = G.deal;
     d.estimate.weeks = (d.workDone - d.renoStart) - 5; // the job ran five weeks over
-    S.rentOut(G);
-    assert.equal(d.rental.start, G.week);
-    const s = sell(G);
+    const s = rentThenSell(G);
     if (s?.how !== 'sold' || !s.rented) continue;
     // Held before the lease, and again from when it came back until it sold.
     const L = d.ledger, net = L.rent - L.rentCosts;
     const per = (L.interest + L.tax + L.insurance + L.utilities) / (s.weeks - s.rented);
-    const rent = s.lessons.find(t => /^(The year of renting|The rent covered)/.test(t));
+    const rent = s.lessons.find(t => /^Renting it out for/.test(t));
     assert.ok(rent || s.lessons.length === 4, s.lessons.join(' | '));
-    if (rent) assert.ok(rent.startsWith(net < 0 ? `The year of renting cost ${S.money(M.round(-net, 10))} more than the rent brought in.` : `The rent covered the year with ${S.money(M.round(net, 10))} to spare.`), rent);
+    const span = S.rentSpan(s.rented);
+    if (rent) assert.ok(rent.startsWith(net < 0 ? `Renting it out for ${span} cost ${S.money(M.round(-net, 10))} more than the rent brought in.` : `Renting it out for ${span}, the rent covered the costs with ${S.money(M.round(net, 10))} to spare.`), rent);
     const over = s.lessons.find(t => t.startsWith('The job ran'));
     if (!over) continue;
     assert.equal(over, `The job ran 5 weeks over the estimate. Holding the house cost about ${S.money(per)} a week.`);
@@ -2576,37 +2683,46 @@ test('an offer says what kind of buyer made it, with the right article', () => {
   assert.equal(seen, 3);
 });
 
-// Renting says what it makes or loses a month, in the costs a rented week charges (rentingWeek): both rent options
-// say it, and while it's rented the clock says what the coming week nets after the rent.
-test('the rent options say what renting makes or loses a month, and the clock says it while rented', () => {
+// Renting says what it makes or loses a month, in the costs a rented week charges: both rent options before, and the
+// rental's line on the listings after, which says what it rents for and clears a month after the mortgage, tax,
+// insurance and upkeep, and what it has cleared so far.
+test('the rent options say what renting makes or loses a month, and the rental\'s line says it while rented', () => {
   const text = html => html.replace(/<[^>]+>/g, '');
   let n = 0;
   for (let seed = 1; seed <= 60 && n < 6; seed++) {
     const G = boughtAndBuilt(seed * 31 + 7);
     if (!G || !S.rentTerms(G).ok) continue;
     const t = S.rentTerms(G), m = t.monthly;
-    assert.ok(Math.abs(m.interest + m.tax + m.insurance + m.upkeep - m.total) < 0.01 && Math.abs(t.rent - m.total - t.net) < 0.01);
-    const said = `Rent ${S.money(t.rent)}. ${G.deal.loan ? 'Mortgage, tax' : 'Tax'}, insurance and upkeep about ${S.money(M.round(m.total, 100))}. `
+    assert.ok(Math.abs(m.interest + m.tax + m.insurance + m.upkeep + m.repairs - m.total) < 0.01 && Math.abs(t.rent - m.total - t.net) < 0.01);
+    // Repairs at what the odd one averages: a 3.5% chance a week of $300 to $2,000.
+    assert.ok(Math.abs(m.repairs - 0.035 * 1150 * 52 / 12) < 0.01);
+    const said = `Rent ${S.money(t.rent)}. ${G.deal.loan ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${S.money(M.round(m.total, 100))}. `
       + (t.net < -50 ? `You'd lose about ${S.money(M.round(-t.net, 100))} a month.` : t.net >= 50 ? `You'd clear about ${S.money(M.round(t.net, 100))} a month.` : 'It about breaks even.');
     const ui = { tab: 'inside', open: {} };
     assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(said), `seed ${seed}: the ready screen doesn't say ${said}`);
+    // And what it leaves you to buy the next house with.
+    assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(`It leaves you ${S.money(M.round(G.cash - t.cashNeeded, 100))} in cash for the next house.`));
     S.listHouse(G, S.agentRange(G, G.deal).mid, false);
     assert.ok(text(V.deal(G, ui).map(p => p[1]).join('')).includes(said), `seed ${seed}: the listed screen doesn't say ${said}`);
-    S.rentOut(G);
     const d = G.deal;
-    // The clock says what the week nets, signed: what it costs while it sits empty.
-    assert.match(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]), /−\$[\d,]+ a\u00a0week/, 'the clock while it sits empty');
+    S.rentOut(G);
+    // Its line on the listings says the same month, to the $10.
+    const r = S.rentalMonth(d), net = M.round(r.net, 10);
+    assert.ok(Math.abs(r.net - t.net) < 0.01, `the rental clears ${r.net} a month; renting it said ${t.net}`);
+    const line = () => text(V.town(G, { open: {} }).find(p => p[0] === 'rentals')[1]);
+    assert.ok(line().includes(`Rents for ${S.money(t.rent)} a month and ${!net ? 'about breaks even' : net > 0 ? `clears about ${S.money(net)}` : `loses about ${S.money(-net)}`} a month after the mortgage, tax, insurance, upkeep and repairs.`), line());
+    assert.ok(line().includes('Empty until'), 'the line doesn\'t say it\'s empty for its first month');
     let checked = false;
-    for (let i = 0; i < 30 && !checked; i++) {
-      const before = d.ledger.rentCosts, rentIn = d.ledger.rent, logged = d.log.length, w = S.rentWeek(G);
+    for (let i = 0; i < 30 && !checked && !G.deal; i++) {
+      const before = d.ledger.rentCosts, rentIn = d.ledger.rent, logged = d.log.length, empty = G.week + 1 < d.rental.vacantUntil;
       S.tick(G);
-      if (d.pending || d.log.length > logged) continue; // a repair, a tenant leaving, a shortfall
+      if (d.log.length > logged) continue; // a repair, a tenant leaving
       const charged = d.ledger.rentCosts - before;
-      assert.ok(Math.abs(charged * 52 / 12 - m.total) <= 5, `seed ${seed}: a rented week charged ${charged * 52 / 12} a month; the line said ${m.total}`);
-      assert.ok(Math.abs(charged - w.costs) < 0.01 && Math.abs(d.ledger.rent - rentIn - w.rent) < 0.01, 'the clock\'s week isn\'t the week charged');
-      if (w.rent) {
-        const net = S.rentWeek(G).net;
-        assert.ok(text(V.deal(G, ui).find(p => p[0] === 'clock')[1]).includes(`${net >= 0 ? '+' : '−'}${S.money(Math.abs(net))} a\u00a0week`), 'the clock doesn\'t say what the week nets');
+      assert.ok(Math.abs(charged * 52 / 12 - (r.costs - r.repairs)) <= 5, `seed ${seed}: a week with no repair charged ${charged * 52 / 12} a month; the line said ${r.costs - r.repairs} before repairs`);
+      if (!empty) {
+        assert.ok(Math.abs((d.ledger.rent - rentIn) * 52 / 12 - r.rent) < 0.01, 'a rented week didn\'t bring in the rent');
+        const sofar = M.round(d.ledger.rent - d.ledger.rentCosts, 10);
+        assert.ok(line().includes(`So far ${sofar < 0 ? '−' : '+'}${S.money(Math.abs(sofar))}.`), line());
         checked = true;
       }
     }

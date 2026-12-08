@@ -272,7 +272,7 @@ for (let i = 0; i < 400; i++) {
     assert.deepEqual(await page.evaluate(() => [window.__asis.G.deal.phase, window.__asis.G.deal.sale?.price]), ['listed', price], 'typing a price and tapping List it once did not list it');
     assert.ok(await page.evaluate(() => window.__asis.G.deal.staged), 'Stage it was ticked but the house was listed without staging');
     assert.equal(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), `Listed at $${price.toLocaleString('en-US')}.`, 'listing it said nothing');
-    assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out for a year/, 'the listed screen opened with the rent confirmation armed');
+    assert.match(await page.$eval('[data-act="rent"]', e => e.textContent), /^Rent it out at about/, 'the listed screen opened with the rent confirmation armed');
     assert.equal(await page.evaluate(() => window.__asis.ui.stage), false, 'Stage it stays ticked for the next house');
     assert.ok(!await page.$('main .art-wrap .ba'), 'the house listed still shows the Bought/Now slider');
     // The page was scrolled down to List it: the listed screen opens at its top, with the house and its sign in view.
@@ -704,6 +704,47 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await p.tap('.sheet [data-act="resolve"][data-c="half"]');
   assert.ok(await p.isVisible(`.sheet .warn >> text=They turned down ${dollars(Math.round(asked / 200) * 100)}. They want the full ${dollars(asked)}.`), 'the sheet came back without saying the buyer turned down half');
   assert.ok(!await p.$('.sheet [data-c="half"]'), 'the sheet still offers half');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
+// Renting a finished house out (asked twice) puts it on your rentals, under the market on the listings, with a line on
+// what it rents for and clears a month, and the listings come up for the next house. Once the year's lease is up,
+// Sell it (asked twice) brings it back as your house, ready to list.
+{
+  const { c, p, errors } = await fresh();
+  const ready = await p.evaluate(seed => {
+    const A = window.__asis, { S } = A;
+    for (let s = seed; s < seed + 40; s++) {
+      const G = S.newGame(s);
+      const l = G.listings.slice().sort((x, y) => x.asking - y.asking).find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 1.15 / 500) * 500, 'cash', 'none').ok);
+      if (!l || S.makeOffer(G, l.id, Math.round(l.asking * 1.15 / 500) * 500, 'cash', 'none').status !== 'accepted') continue;
+      for (const a of ['hvac', 'plumbing', 'roof', 'electric']) if (G.deal.levels[a] < 2) S.setTier(G, G.deal, a, 1);
+      S.startWork(G);
+      for (let i = 0; i < 300 && G.deal && !['ready', 'closed'].includes(G.deal.phase); i++) { if (G.deal.pending) S.resolve(G, { crisis: 'sell', issue: 'fix', sloppy: 'keep', walkoff: 'gc' }[G.deal.pending.kind] || 'ok'); else S.tick(G); }
+      while (G.deal?.pending) S.resolve(G, 'ok');
+      if (G.deal?.phase !== 'ready' || !S.rentTerms(G).ok) continue;
+      A.G = G; A.ui.screen = 'deal'; A.commit();
+      return G.deal.house.address;
+    }
+    return null;
+  }, SEED);
+  assert.ok(ready, 'no house ready to rent');
+  await p.tap('[data-details="later"] summary');
+  await p.tap('[data-act="rent"]');
+  assert.equal(await p.$eval('[data-act="rent"]', e => e.textContent), 'Yes: rent it out', 'Rent it out did not ask first');
+  await p.tap('[data-act="rent"]');
+  assert.deepEqual(await p.evaluate(() => [window.__asis.ui.screen, !!window.__asis.G.deal, window.__asis.G.rentals.length]), ['town', false, 1], 'renting it didn\'t bring up the listings');
+  assert.match(await p.$eval('#toast', t => t.textContent), new RegExp(`^${ready} is rented out at \\$[\\d,]+ a month\\.`));
+  assert.match(await p.$eval('.rentals li', e => e.textContent.replace(/\s+/g, ' ')), /Rents for \$[\d,]+ a month and (clears|loses) about \$[\d,]+ a month after the mortgage, tax, insurance, upkeep and repairs\. So far [−+]\$[\d,]+\. Empty until .* You can sell it once the lease is up/);
+  assert.ok(!await p.$('[data-act="sell-rental"]'), 'Sell it before the lease is up');
+  assert.ok(!await p.$('nav.tabs [data-to="deal"]'), 'a Your house tab with no house on the go');
+  await p.evaluate(() => { const A = window.__asis; for (let i = 0; i < 20 && !A.S.leaseUp(A.G.rentals[0]); i++) A.S.waitMonth(A.G); A.commit(); });
+  await p.tap('[data-act="sell-rental"]');
+  assert.equal(await p.$eval('[data-act="sell-rental"]', e => e.textContent), 'Yes: sell it', 'Sell it did not ask first');
+  await p.tap('[data-act="sell-rental"]');
+  assert.deepEqual(await p.evaluate(() => [window.__asis.ui.screen, window.__asis.G.deal?.phase, window.__asis.G.rentals.length]), ['deal', 'ready', 0], 'Sell it didn\'t bring the house back to list');
+  assert.ok(await p.isVisible('.phase >> text=Ready to list') && await p.isVisible('[data-act="list"]'), 'no Ready to list screen');
   assert.deepEqual(errors, [], 'errors on the page');
   await c.close();
 }

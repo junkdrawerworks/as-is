@@ -195,6 +195,18 @@ g.hot:focus { outline: none; }
 .news-list li { padding: 6px 0; border-top: 1px solid var(--line); }
 .news-list li:first-child { border-top: 0; }
 .news-list span { display: block; font-size: .75rem; color: var(--muted); }
+/* Your rentals on the listings screen: one line each, with Sell it at the right once the lease is up. */
+.rentals { list-style: none; padding: 0; margin: 0 16px; display: grid; gap: 8px; }
+.rentals li { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); }
+.rentals li > div { flex: 1; min-width: 0; }
+.rentals li > div > span { color: var(--muted); font-size: .85rem; }
+.rentals p { margin: 2px 0 0; font-size: .85rem; }
+.rentals .btn { flex: none; min-height: 42px; padding: 8px 12px; }
+.rent-row em { white-space: nowrap; flex: none; }
+.more-rentals { margin: 8px 0 0; font-size: .88rem; }
+.more-rentals summary { cursor: pointer; color: var(--muted); padding: 6px 16px; }
+.more-rentals .rentals { margin-top: 4px; }
+.rent-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); }
 .passed { margin: 16px 16px 0; font-size: .88rem; }
 .passed summary { cursor: pointer; color: var(--muted); }
 .passed ul { padding-left: 18px; }

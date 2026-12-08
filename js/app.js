@@ -154,7 +154,7 @@ function dealMoved() {
   const moved = lastDeal !== undefined && now !== lastDeal;
   lastDeal = now;
   if (!moved) return false;
-  Object.assign(ui, { confirmRent: false, listPrice: null, stage: false, open: {} });
+  Object.assign(ui, { confirmRent: false, confirmSell: null, listPrice: null, stage: false, open: {} });
   return !!d && (ui.screen === 'deal' || (ui.screen === 'plan' && !ui.listing));
 }
 function draw() {
@@ -214,7 +214,7 @@ function adopt(next, text) {
   if (timer) { clearInterval(timer); timer = 0; }
   ui.running = false;
   G = next; lastText = committed = text;
-  Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, listPrice: null });
+  Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, confirmSell: null, listPrice: null });
   if (!['title', 'help', 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
   render();
   toast(MOVED);
@@ -245,7 +245,7 @@ function guarded(fn) {
 // ---------- Moving between screens ----------
 function go(to) {
   stop();
-  ui.area = null; ui.offer = null; ui.preview = null; ui.pick = null; ui.confirmNew = false; ui.confirmRent = false;
+  ui.area = null; ui.offer = null; ui.preview = null; ui.pick = null; ui.confirmNew = false; ui.confirmRent = false; ui.confirmSell = null;
   if (to === 'town') { ui.listing = null; ui.screen = 'town'; }
   else if (to === 'deal') { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; ui.view = 'after'; }
   else ui.screen = to;
@@ -306,7 +306,7 @@ function run() {
 function newRun() {
   // A run another tab has moved on is taken up, not ended from an old copy of it.
   if (caughtUp()) return;
-  if (G && !G.over && G.flips.length + (G.deal ? 1 : 0) > 0) recordRun('quit');
+  if (G && !G.over && G.flips.length + (G.deal ? 1 : 0) + S.rentalsOf(G).length > 0) recordRun('quit');
   G = S.newGame();
   Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
   commit();
@@ -335,7 +335,7 @@ function typed() {
 const actions = {
   title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
-  new: () => { if (G && !G.over && (G.flips.length || G.deal) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } ui.confirmNew = false; newRun(); },
+  new: () => { if (G && !G.over && (G.flips.length || G.deal || S.rentalsOf(G).length) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } ui.confirmNew = false; newRun(); },
   'keep-run': () => { ui.confirmNew = false; render(); },
   'new-now': () => newRun(),
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
@@ -429,11 +429,32 @@ const actions = {
     ui.listPrice = null; ui.open.price = false;
     if (commit() && s.price !== was) toast(s.price < was ? `Dropped the price to ${S.money(s.price)}.` : `Raised it to ${S.money(s.price)}.`);
   },
-  rent: () => { if (!ui.confirmRent) { ui.confirmRent = true; render(); return; } ui.confirmRent = false; S.rentOut(G); ui.tab = 'outside'; commit(); },
+  // Rented out, the house goes on your rentals and the listings come up, for the next one.
+  rent: () => {
+    if (!ui.confirmRent) { ui.confirmRent = true; render(); return; }
+    ui.confirmRent = false;
+    const d = G.deal;
+    S.rentOut(G);
+    if (G.deal) { commit(); return; }
+    ui.screen = 'town'; ui.listing = null;
+    if (commit()) toast(`${d.house.address} is rented out at ${S.money(d.rental.rent)} a month. It's on your rentals, under the market.`);
+    window.scrollTo(0, 0);
+  },
+  // Selling a rental (asked twice): the tenant moves out and it comes back as your house, ready to list.
+  'sell-rental': el => {
+    const id = +el.dataset.id;
+    if (ui.confirmSell !== id) { ui.confirmSell = id; render(); return; }
+    ui.confirmSell = null;
+    if (!S.sellRental(G, id)) { render(); return; }
+    ui.screen = 'deal'; ui.listing = null; ui.tab = 'outside';
+    if (commit()) toast(`The tenant moved out. ${G.deal.house.address} is ready to list.`);
+    window.scrollTo(0, 0);
+  },
   asis: () => { stop(); S.offerAsIs(G); ui.screen = 'deal'; commit(); },
   finish: () => {
     S.finishDeal(G);
-    ui.tab = 'inside'; ui.screen = 'town'; ui.listing = null;
+    // (Back to the listings, unless the cash ran out and a rental came back to be sold.)
+    ui.tab = 'inside'; ui.screen = G.deal ? 'deal' : 'town'; ui.listing = null;
     commit(); window.scrollTo(0, 0);
   },
   // A month on: the toast says the day it is now and what changed on the board ('Mar 29, 2027: 2 sold, 3 new, 1 price
@@ -441,14 +462,21 @@ const actions = {
   wait: () => {
     if (G.deal) return;
     const from = G.week, was = new Map(G.listings.map(l => [l.id, l.asking]));
+    const kept = () => S.rentalsOf(G).reduce((s, r) => s + r.ledger.rent - r.ledger.rentCosts, 0), keptFrom = kept();
+    const ups = S.rentalsOf(G).filter(r => !S.leaseUp(r));
     S.waitMonth(G);
+    // Out of cash, a rental came back to be sold: its house, with the decision.
+    if (G.deal) { ui.screen = 'deal'; ui.listing = null; if (commit()) toast(`Out of cash: ${G.deal.house.address} has to be sold.`); window.scrollTo(0, 0); return; }
     const now = new Map(G.listings.map(l => [l.id, l.asking]));
     const sold = [...was.keys()].filter(id => !now.has(id)).length, added = [...now.keys()].filter(id => !was.has(id)).length;
     const cut = [...now].filter(([id, a]) => was.has(id) && a < was.get(id)).length;
     const board = [sold && `${sold} sold`, added && `${added} new`, cut && V.plural(cut, 'price cut')].filter(Boolean).join(', ') || 'no change';
     // Only a house you'd planned that sold goes on the list in a month you wait.
     const planned = G.passed.filter(p => p.w > from).length;
-    toast(`${V.fullDay(G.week)}: ${board}.${G.market.news ? ` ${G.market.news}` : ''}${planned ? ` ${planned === 1 ? '1 house' : `${planned} houses`} you planned sold.` : ''}`);
+    // What the rentals cleared over the month, and any whose first lease came up.
+    const rented = S.rentalsOf(G).length ? Math.round(kept() - keptFrom) : null, nowUp = ups.filter(r => S.leaseUp(r));
+    const rentNews = rented == null ? '' : ` Your rentals ${rented >= 0 ? `cleared ${S.money(rented)}` : `cost ${S.money(-rented)}`}.${nowUp.map(r => ` The lease on ${r.house.address} is up: you can sell it.`).join('')}`;
+    toast(`${V.fullDay(G.week)}: ${board}.${G.market.news ? ` ${G.market.news}` : ''}${planned ? ` ${planned === 1 ? '1 house' : `${planned} houses`} you planned sold.` : ''}${rentNews}`);
     if (commit()) underTop(main.querySelector('section[data-k="listings"] h2'));
   },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },

@@ -1,4 +1,4 @@
-// The game itself: a run is a bankroll, a town of listings, and at most one house at a time.
+// The game itself: a run is a bankroll, a town of listings, one house on the go at a time, and any rentals you keep.
 // Every function here changes the game object G in place and is deterministic given G (its rng lives in G.rng),
 // so the same choices from the same save always play out the same way.
 import { Rng } from './rng.js';
@@ -90,7 +90,7 @@ function monthly(G, rng) {
   // With no house, a month in which nothing for sale is within reach counts toward the end of the run (G.dry, the months
   // in a row; a save from before it was kept starts at none). A year of it and the run is over: prices have left the
   // bankroll behind, and waiting can't bring them back. Owning or buying a house starts the count again.
-  if (G.deal) G.dry = 0;
+  if (G.deal || rentalsOf(G).length) G.dry = 0;
   else {
     G.dry = G.listings.some(l => withinReach(G, l)) ? 0 : (G.dry || 0) + 1;
     if (G.dry >= DRY_MONTHS && !G.over) G.over = { week: G.week, reason: 'priced-out' };
@@ -175,7 +175,7 @@ function accept(G, l, amount, financing, inspection, rng) {
   const h = JSON.parse(JSON.stringify(l.house));
   const d = G.deal = {
     listingId: l.id, house: h, asking: l.asking, kind: l.kind, remark: l.remark, dom: l.dom,
-    price: amount, offer: amount, financing, inspection, cashStart: G.cash, minCash: G.cash, offerWeek: G.week,
+    price: amount, offer: amount, financing, inspection, cashStart: G.cash, minCash: G.cash, sideStart: sideCash(G), offerWeek: G.week,
     phase: 'inspection', owned: false,
     levels: { ...h.levels }, startLevels: { ...h.levels },
     issues: Object.fromEntries(h.issues.map(i => [i, { state: 'hidden' }])),
@@ -323,8 +323,8 @@ export function tick(G, rngIn) {
   const run = rng => {
     G.week++;
     if (G.week % 4 === 0) monthly(G, rng);
-    const d = G.deal;
-    if (d && !d.pending) {
+    const d = G.deal, active = !!d && !d.pending;
+    if (active) {
       if (d.owned) holding(G, d, rng);
       if (d.phase === 'reno') renoWeek(G, d, rng);
       else if (d.phase === 'listed') listedWeek(G, d, rng);
@@ -332,17 +332,25 @@ export function tick(G, rngIn) {
       else if (d.phase === 'renting') rentingWeek(G, d, rng);
       else if (d.phase === 'wholesale' && G.week >= d.wholesaleWeek) closeSale(G, d, d.wholesalePrice, rng);
       if (d.owned && ['reno', 'ready', 'listed', 'plan'].includes(d.phase)) leaks(G, d, rng);
-      d.minCash = Math.min(d.minCash, G.cash);
+    }
+    // Rentals run on their own, whatever the house on the go is doing.
+    for (const r of rentalsOf(G).slice()) rentalWeek(G, r, rng);
+    if (active) {
+      d.minCash = Math.min(d.minCash, dealCash(G, d));
       crisis(G, d);
     }
+    rentalShort(G);
     if (G.week % 2 === 0) G.history.push({ w: G.week, c: Math.round(G.cash) });
   };
   if (rngIn) run(rngIn); else withRng(G, run);
 }
 
-// Waiting with no house: the market moves and listings turn over.
+// Waiting with no house: the market moves, listings turn over and rentals run. It stops early if a rental comes back
+// to be sold (out of cash).
 export function waitMonth(G) {
-  withRng(G, rng => { const end = G.week + 4 - (G.week % 4 || 0); while (G.week < end) tick(G, rng); });
+  withRng(G, rng => { const end = G.week + 4 - (G.week % 4 || 0); while (G.week < end && !G.deal) tick(G, rng); });
+  // Rent can carry the cash past the goal while you wait.
+  if (rentalsOf(G).length) checkWon(G);
 }
 
 export function canTick(G) {
@@ -1024,7 +1032,7 @@ function closeSale(G, d, price, rng) {
   for (const c of L.credits) G.cash -= c.amount;
   G.cash += price;
   if (d.loan) G.cash -= d.loan.purchase + d.loan.reno + d.loan.priv;
-  d.minCash = Math.min(d.minCash, G.cash);
+  d.minCash = Math.min(d.minCash, dealCash(G, d));
   d.phase = 'closed'; d.closedWeek = G.week;
   note(d, G.week, `Sold for ${money(price)}.`, 'good');
   d.summary = summarize(G, d);
@@ -1044,7 +1052,7 @@ export function flipNetAt(G, price, credits = 0, weeksToClose = 0, asIs = false)
   const agreed = d.ledger.credits.filter(c => !(asIs && k && c.k != null && c.k === k.start)).reduce((s, c) => s + c.amount, 0)
     + (!asIs && k?.concession ? k.concession : 0);
   const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
-  return price - sell - agreed - credits - owed + G.cash - d.cashStart - weeklyBurn(G) * weeksToClose;
+  return price - sell - agreed - credits - owed + ownCash(G, d) - weeklyBurn(G) * weeksToClose;
 }
 
 // What a buyer's inspector would ask credits for, from what's known now: failing systems, and problems left and
@@ -1097,6 +1105,10 @@ export function offerAsIs(G) {
 }
 
 // ---------- Renting it out instead ----------
+// The odd repair on a rental: in a week, this chance of one costing $300 to $2,000. On average it comes to about $174 a
+// month, which what renting makes a month counts.
+export const REPAIRS = { chance: 0.035, hundreds: [3, 20] };
+REPAIRS.month = REPAIRS.chance * 50 * (REPAIRS.hundreds[0] + REPAIRS.hundreds[1]) * 52 / 12;
 // What has to be fixed before a tenant can move in: heat, plumbing, the roof and the wiring at Old or better, and no
 // known safety problem left (knob-and-tube or aluminum wiring, a recalled panel, a cracked heat exchanger, a settling
 // foundation). In words, in that order ('the heat', 'the roof', 'the knob-and-tube wiring'); none when it's ready. A
@@ -1124,14 +1136,15 @@ export function rentTerms(G) {
   const cashNeeded = Math.max(0, owed - refi) + costs;
   const rent = round(v * hood.rentYield / 12, 25);
   const rate = kept ? round(d.loan.rate * 100, 0.05) : round(G.market.rate + 0.9, 0.05);
-  // A month of renting, as rentingWeek charges it: the new mortgage's interest (none on a house bought with cash), tax,
-  // insurance at 0.5%, and upkeep at 16% of the rent. The odd repair isn't in it.
+  // A month of renting, as a rented week charges it: the new mortgage's interest (none on a house bought with cash), tax,
+  // insurance at 0.5%, upkeep at 16% of the rent, and repairs at what the odd one averages.
   const interest = d.loan ? refi * rate / 100 / 12 : 0;
-  const monthly = { interest, tax: d.price * hood.tax / 12, insurance: d.price * 0.005 / 12, upkeep: rent * 0.16 };
+  const monthly = { interest, tax: d.price * hood.tax / 12, insurance: d.price * 0.005 / 12, upkeep: rent * 0.16, repairs: REPAIRS.month };
   monthly.total = sumObj(monthly);
   // ok: it can be rented now, which takes the cash (cash) and a house a tenant can live in (needs, what's missing).
   const needs = tenantNeeds(d), cash = cashNeeded <= G.cash;
-  return { value: v, owed, refi, costs, cashNeeded, rent, rate, kept, monthly, net: rent - monthly.total, cash, needs, ok: cash && !needs.length };
+  // left: your cash once it's rented, for the next house.
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate, kept, monthly, net: rent - monthly.total, cash, left: G.cash - cashNeeded, needs, ok: cash && !needs.length };
 }
 
 // A week of the rental as rentingWeek will charge the next one: the rent (none while it's empty) against the costs.
@@ -1159,7 +1172,9 @@ export function rentOut(G) {
   d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4, start: G.week, ...(was ? { first: rentFirst(was), prior: rentedWeeks(was, G.week) } : {}) };
   d.phase = 'renting';
   d.ledger.rented = true;
-  note(d, G.week, `Renting it out at ${money(t.rent)} a month. When the lease is up in a year, it comes back to you to sell.`, 'info');
+  d.staged = false; // the staging furniture goes back
+  note(d, G.week, `Rented out at ${money(t.rent)} a month. It runs on its own while you buy the next house, and you can sell it once the year's lease is up.`, 'info');
+  park(G, d);
 }
 
 // How long a house has been rented out, over every lease (the one under way counted to week w), and when it was first
@@ -1177,8 +1192,8 @@ function rentingWeek(G, d, rng) {
   privInterest(d);
   const costs = d.price * hood.tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
   G.cash -= costs; d.ledger.rentCosts += costs;
-  if (rng.chance(0.035)) {
-    const fix = rng.int(3, 20) * 100;
+  if (rng.chance(REPAIRS.chance)) {
+    const fix = rng.int(...REPAIRS.hundreds) * 100;
     G.cash -= fix; d.ledger.rentCosts += fix;
     note(d, G.week, rng.pick(['The tenant\'s dishwasher died', 'A pipe froze and split', 'The garage door opener quit', 'A storm took down a gutter']) + `: ${money(fix)}.`, 'bad');
   }
@@ -1194,6 +1209,105 @@ function rentingWeek(G, d, rng) {
     d.ledger.rented = true;
     note(d, G.week, 'The lease is up and the tenant has moved out. It\'s ready to list.', 'info');
   }
+}
+
+// ---------- Rentals you keep ----------
+// A house rented out goes on your rentals (G.rentals; a save from before has none) and runs on its own: each week the
+// rent comes in (none while it's empty), and the mortgage's interest, tax, insurance, upkeep and the odd repair go out.
+// At the end of each year's lease the rent goes to what the house would fetch now, and now and then the tenant moves
+// out and it sits empty for a few weeks. Nothing about it asks you anything. Once the first year's lease is up, and
+// with no house on the go, you can sell it: the tenant moves out and it comes back as your house, on the Ready to list
+// screen, to sell the usual way or rent out again. Run out of cash with no house on the go and the rental worth the
+// most comes back to you to sell.
+// A house's own money is kept apart from the rest of the run's, so each ledger says what that house made: while a
+// rental runs on its own, own is the cash it has moved (its purchase, work, rent and costs, as its ledger has them),
+// and G.side all the cash rentals have moved in the background, which the house on the go leaves out of its own.
+export const rentalsOf = G => (Array.isArray(G.rentals) ? G.rentals : []);
+const sideCash = G => G.side || 0;
+// The cash a house has moved so far: one on the go, from what the run's cash has done since it started (less what
+// rentals did meanwhile); one rented out, what it has kept.
+export const ownCash = (G, d) => (d.own != null ? d.own : G.cash - sideCash(G) + (d.sideStart || 0) - d.cashStart);
+// The run's cash as the house on the go counts it, for its lowest point (what it tied up).
+const dealCash = (G, d) => d.cashStart + ownCash(G, d);
+
+function park(G, d) {
+  d.own = ownCash(G, d);
+  (G.rentals = rentalsOf(G).slice()).push(d);
+  G.deal = null;
+}
+
+// Back from the rentals as the house on the go, with its money as it stood: its start moved so that what it has made
+// is what it had made (and its lowest point with it).
+function unpark(G, d, text) {
+  if (!rentalsOf(G).includes(d) || G.deal) return false;
+  G.rentals = rentalsOf(G).filter(x => x !== d);
+  const shift = G.cash - d.own - d.cashStart;
+  d.cashStart += shift; d.minCash += shift; d.sideStart = sideCash(G);
+  delete d.own;
+  d.rental.end = G.week;
+  d.contract = null;
+  d.phase = 'ready';
+  G.deal = d;
+  G.dry = 0;
+  note(d, G.week, text, 'info');
+  return true;
+}
+
+// The first year's lease is up: a rental can be sold.
+export const leaseUp = d => d.rental.weeks >= 52;
+export const leaseUpWeek = (G, d) => G.week + Math.max(0, 52 - d.rental.weeks);
+export function sellRental(G, id) {
+  const d = rentalsOf(G).find(x => x.listingId === id);
+  if (!d || G.deal || !leaseUp(d)) return false;
+  return unpark(G, d, 'The tenant moved out. It\'s ready to list.');
+}
+
+// A month of a rental as it runs now: the rent, and what rentalWeek charges over 52/12 weeks with repairs at what they
+// average (repairs, also on its own); and the week it's empty until.
+export function rentalMonth(d) {
+  const r = d.rental, hood = HOODS[d.house.hood];
+  const interest = d.loan ? (d.loan.purchase * d.loan.rate + (d.loan.priv || 0) * 0.15) / 12 : 0;
+  const costs = d.price * hood.tax / 12 + d.price * 0.005 / 12 + r.rent * 0.16 + interest + REPAIRS.month;
+  return { rent: r.rent, costs, repairs: REPAIRS.month, net: r.rent - costs, emptyUntil: r.vacantUntil };
+}
+
+function rentalWeek(G, d, rng) {
+  const r = d.rental, h = d.house, hood = HOODS[h.hood], before = G.cash;
+  r.weeks++;
+  const rent = G.week >= r.vacantUntil ? r.rent * 12 / 52 : 0;
+  G.cash += rent; d.ledger.rent += rent;
+  const interest = d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0;
+  privInterest(d);
+  const costs = d.price * hood.tax / 52 + d.price * 0.005 / 52 + r.rent * 12 / 52 * 0.16 + interest;
+  G.cash -= costs; d.ledger.rentCosts += costs;
+  if (rng.chance(REPAIRS.chance)) {
+    const fix = rng.int(...REPAIRS.hundreds) * 100;
+    G.cash -= fix; d.ledger.rentCosts += fix;
+    note(d, G.week, rng.pick(['The tenant\'s dishwasher died', 'A pipe froze and split', 'The garage door opener quit', 'A storm took down a gutter']) + `: ${money(fix)}.`, 'bad');
+  }
+  const year = r.weeks % 52;
+  if (year === 30 && G.week >= r.vacantUntil && rng.chance(0.2)) { r.vacantUntil = G.week + rng.int(4, 9); note(d, G.week, 'The tenant broke the lease and moved out. It\'s empty until a new one moves in.', 'bad'); }
+  if (!year) {
+    // A new year's lease, at what the house would rent for now.
+    r.rent = round(saleValue(G, d) * hood.rentYield / 12, 25);
+    const first = r.weeks === 52 ? 'The first year\'s lease is up: you can sell it now. ' : '';
+    if (G.week >= r.vacantUntil && rng.chance(0.3)) { r.vacantUntil = G.week + rng.int(3, 8); note(d, G.week, `${first}The tenant moved out when the lease was up. It's empty until a new one moves in, at ${money(r.rent)} a month.`, 'info'); }
+    else note(d, G.week, `${first}The tenant signed another year at ${money(r.rent)} a month.`, 'info');
+  }
+  const moved = G.cash - before;
+  G.side = sideCash(G) + moved;
+  d.own += moved;
+  d.minCash = Math.min(d.minCash, d.cashStart + d.own);
+}
+
+// Out of cash with no house on the go: the rental worth the most to you (the agent's number less what's owed) comes
+// back to be sold, and the shortfall is asked about as on any house (borrow, or sell it as-is).
+function rentalShort(G) {
+  if (G.deal || G.cash >= 0 || !rentalsOf(G).length) return;
+  const equity = d => agentRange(G, d).mid - (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
+  const d = rentalsOf(G).reduce((a, b) => (equity(b) > equity(a) ? b : a));
+  unpark(G, d, 'Out of cash, so this one has to be sold. The tenant moved out.');
+  crisis(G, d);
 }
 
 // ---------- The ledger ----------
@@ -1390,7 +1504,7 @@ const fhaName = x => {
 
 function summarize(G, d) {
   const h = d.house, L = d.ledger, hood = HOODS[h.hood];
-  const profit = Math.round(G.cash - d.cashStart);
+  const profit = Math.round(ownCash(G, d));
   // Your own cash it tied up: borrowed money (the account below zero) isn't yours.
   const invested = Math.max(1, d.cashStart - Math.max(0, d.minCash));
   const weeks = d.closedWeek - d.ownedWeek;
@@ -1557,7 +1671,7 @@ function summarize(G, d) {
     const i0 = m.history.find(x => x.w >= start)?.i, chg = i0 ? m.index / i0 - 1 : 0;
     marketSaid = Math.abs(chg) > 0.02;
     const mk = marketSaid ? ` The market ${chg > 0 ? 'rose' : 'fell'} ${pct(Math.abs(chg))}% from the lease to the sale, about ${money(round(Math.abs(L.sale - L.sale / (1 + chg)), 1000))} ${chg > 0 ? 'on' : 'off'} the price.` : '';
-    say('rental', Math.max(Math.abs(net), marketSaid ? Math.abs(L.sale * chg) : 0), `${net < 0 ? `${span === 'a year' ? 'The year' : cap(span)} of renting cost ${money(round(-net, 10))} more than the rent brought in.` : `The rent covered the ${span === 'a year' ? 'year' : span} with ${money(round(net, 10))} to spare.`}${mk}`);
+    say('rental', Math.max(Math.abs(net), marketSaid ? Math.abs(L.sale * chg) : 0), `${net < 0 ? `Renting it out for ${span} cost ${money(round(-net, 10))} more than the rent brought in.` : `Renting it out for ${span}, the rent covered the costs with ${money(round(net, 10))} to spare.`}${mk}`);
   }
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03 && !marketSaid) say('market', Math.abs(mkt) * L.sale, `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.`);
@@ -1607,12 +1721,19 @@ export function finishDeal(G) {
   if (d?.phase !== 'closed') return;
   G.flips.push(d.summary);
   G.deal = null;
-  if (G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length, cash: Math.round(G.cash) };
+  checkWon(G);
   checkBroke(G);
 }
 
+function checkWon(G) {
+  if (!G.deal && G.cash >= GOAL && !G.won) G.won = { week: G.week, flips: G.flips.length, cash: Math.round(G.cash) };
+}
+// With no house on the go and too little cash, the run is over, unless you keep a rental: then one comes back to be
+// sold if the cash is gone.
 function checkBroke(G) {
-  if (!G.deal && G.cash < BROKE_BELOW && !G.over) G.over = { week: G.week, reason: G.cash < 0 ? 'debt' : 'broke' };
+  if (G.deal || G.over) return;
+  if (rentalsOf(G).length) return rentalShort(G);
+  if (G.cash < BROKE_BELOW) G.over = { week: G.week, reason: G.cash < 0 ? 'debt' : 'broke' };
 }
 
 // ---------- Saved runs ----------
@@ -1627,12 +1748,15 @@ export function loadSave(text) {
   if (!isObj(G) || G.v !== 1 || !Number.isFinite(G.cash) || !Number.isInteger(G.week) || G.week < 0) return null;
   if (!isObj(G.market) || !Number.isFinite(G.market.index) || !Array.isArray(G.listings) || !isObj(G.comps) || !Number.isFinite(G.rng)) return null;
   const d = G.deal;
+  const house = x => isObj(x) && isObj(x.house) && isObj(x.levels) && isObj(x.plan) && isObj(x.issues) && isObj(x.ledger) && Array.isArray(x.log);
   if (d != null) {
-    if (!isObj(d) || !isObj(d.house) || !isObj(d.levels) || !isObj(d.plan) || !isObj(d.issues) || !isObj(d.ledger) || !Array.isArray(d.log)) return null;
+    if (!house(d)) return null;
     const need = PHASE_NEEDS[d.phase];
     if (need === 'tasks' ? !Array.isArray(d.tasks) : need && !isObj(d[need])) return null;
     if (d.phase === 'wholesale' && !Number.isFinite(d.wholesalePrice)) return null;
   }
+  // Rentals you keep (saves from before have none): each a house rented out, with its lease and its own money.
+  if (G.rentals != null && !(Array.isArray(G.rentals) && G.rentals.every(r => house(r) && r.phase === 'renting' && isObj(r.rental) && Number.isFinite(r.own)))) return null;
   // A copy of the top level only, so the lists filled in here don't change what was handed in.
   G = { ...G, deal: d ?? null };
   for (const k of ['flips', 'passed', 'news']) if (!Array.isArray(G[k])) G[k] = [];
@@ -1644,12 +1768,12 @@ export function loadSave(text) {
 }
 
 // What a run is worth now: its cash, plus a house it owns at the agent's middle number (or the investor's price, once
-// that sale is agreed) less what's owed on it.
+// that sale is agreed) less what's owed on it, and each rental the same way.
 export function worth(G) {
-  const d = G.deal;
-  if (!d?.owned || d.phase === 'closed') return Math.round(G.cash);
-  const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
-  return Math.round(G.cash + (d.phase === 'wholesale' ? d.wholesalePrice : agentRange(G, d).mid) - owed);
+  const d = G.deal, owed = x => (x.loan ? x.loan.purchase + x.loan.reno + x.loan.priv : 0);
+  const rentals = rentalsOf(G).reduce((s, r) => s + agentRange(G, r).mid - owed(r), 0);
+  if (!d?.owned || d.phase === 'closed') return Math.round(G.cash + rentals);
+  return Math.round(G.cash + rentals + (d.phase === 'wholesale' ? d.wholesalePrice : agentRange(G, d).mid) - owed(d));
 }
 
 // Past runs: one row per run, found by its seed. The first fields say how it went: for a run that made $1M, the win
@@ -1681,10 +1805,9 @@ export function money(n, opts = {}) {
   return `${neg ? '−' : ''}$${s}`;
 }
 const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
-const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-// Weeks rented out, in words: 'a year', '8 months', '2 years', '2 years and 3 months' (four-week months, 13 to a year).
+// Weeks rented out, in words, to the nearest month: 'a year', '8 months', '2 years', '2 years and 3 months'.
 export function rentSpan(w) {
-  const months = Math.max(1, Math.round(w / 4)), y = Math.floor(months / 13), mo = months % 13;
+  const months = Math.max(1, Math.round(w * 12 / 52)), y = Math.floor(months / 12), mo = months % 12;
   const ys = y === 1 ? 'a year' : `${y} years`, ms = mo === 1 ? 'a month' : `${mo} months`;
   return !y ? ms : !mo ? ys : `${ys} and ${ms}`;
 }
