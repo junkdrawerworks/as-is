@@ -204,12 +204,13 @@ export function makeTasks(h, levels, plan, contractor, permitAt) {
   }));
 }
 
-// Weeks from today until the work is done if nothing goes wrong: the crew's start, permits, then the work.
-export function estimateWeeks(h, levels, plan, contractor = 'gc') {
+// Weeks from today until the work is done if nothing goes wrong: the crew's start, permits, then the work. start: when
+// this crew can start for you, if it's sooner than usual (sim.js crewStart).
+export function estimateWeeks(h, levels, plan, contractor = 'gc', start = CONTRACTORS[contractor].start) {
   const c = CONTRACTORS[contractor];
   const tasks = makeTasks(h, levels, plan, contractor, 3);
   if (!tasks.length) return 0;
-  let w = c.start;
+  let w = start;
   while (tasks.some(t => !t.complete) && w < 200) {
     workWeek(tasks, w, c.speed, c.outside).forEach((g, t) => { t.done += g; if (t.done >= t.total - 1e-6) t.complete = true; });
     w++;

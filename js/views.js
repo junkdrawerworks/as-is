@@ -117,7 +117,7 @@ export function help(G) {
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
     <p><b>Offer.</b> Cash or hard money (85% of the price at 11% and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
     <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
-    <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
+    <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember you: three jobs with Northgate and they start a week sooner, Dale is sloppy less often once you've made him redo work, and after a $100,000 job Halvorsen fits you in two weeks sooner. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, you can rent it out for a year, or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
     <h3 class="h">Words you'll see</h3>
@@ -352,10 +352,11 @@ export function plan(G, ui) {
     <h3 class="h">Who does the work</h3>
     <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => {
       // How long this plan takes with this crew, start to finish (a faster crew isn't always done sooner: it starts later).
-      const wk = estimateWeeks(h, levels, pl, id);
+      const start = S.crewStart(G, id), wk = estimateWeeks(h, levels, pl, id, start);
       return `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
       <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
-      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(c.start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
+      <em>${c.cost < 1 ? `${Math.round((1 - c.cost) * 100)}% cheaper` : c.cost > 1 ? `${Math.round((c.cost - 1) * 100)}% more` : 'Standard prices'} · starts in ${plural(start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
+      ${crewMemo(G, id)}
     </button>`;
     }).join('')}</div>
   </div>`]);
@@ -371,6 +372,17 @@ export function plan(G, ui) {
       `<button class="btn ghost" data-act="asis">Sell it as-is</button><button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
   }
   return out;
+}
+
+// What a crew remembers of you, in a line on its card once there's something to remember: 'Two jobs together. After
+// three they start a week sooner.'
+function crewMemo(G, id) {
+  const k = S.crewHistory(G, id), on = S.remembers(G, id), r = CONTRACTORS[id].remember;
+  const n = k.jobs <= 3 ? ['No', 'One', 'Two', 'Three'][k.jobs] : String(k.jobs);
+  const text = id === 'gc' ? (on ? `${n} jobs together, so they start a week sooner.` : k.jobs ? `${n} job${k.jobs > 1 ? 's' : ''} together. After ${r.jobs} they start a week sooner.` : '')
+    : id === 'budget' ? (on ? 'Sloppy less often since you made them redo work.' : '')
+      : on ? 'They fit you in sooner since the big job you did together.' : '';
+  return text ? `<em class="memo">${text}</em>` : '';
 }
 
 function dealProj(G, d, p) {
@@ -430,11 +442,11 @@ export function areaSheet(G, ui) {
   const meets = isSystem(a) ? -1 : [0, 1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= hd.expect - 1e-9) ?? -1;
   // Each tile says what it adds to the job's time with the crew chosen, against leaving this part alone: '+3 wk', or
   // 'no extra time' when the crew fits it in.
-  const without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor) : 0;
+  const start = t ? S.crewStart(G, t.contractor) : 0, without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor, start) : 0;
   const tiers = t ? [0, 1, 2, 3].map(n => {
     const ok = tierUseful(levels, a, n);
     const cost = n ? round(tierCost(h, a, n, lv) * crewRate(t.contractor, a, n), 100) : 0;
-    const more = n && ok ? estimateWeeks(h, levels, { ...t.plan, [a]: n }, t.contractor) - without : 0;
+    const more = n && ok ? estimateWeeks(h, levels, { ...t.plan, [a]: n }, t.contractor, start) - without : 0;
     return `<button class="tier${tier === n ? ' on' : ''}${meets === n ? ' meets' : ''}" data-act="tier" data-area="${a}" data-t="${n}" ${ok ? '' : 'disabled'} aria-pressed="${tier === n}">
       ${meets === n ? '<i class="exp">Expected</i>' : ''}<b>${tierName(a, n)}</b><span>${n ? $(cost) : '$0'}</span>${chip(a, reach(n))}<em>${!ok ? 'Already better' : n ? `${more > 0 ? `+${more} wk` : 'no extra time'}${needsPermit(a, n) ? ' · permit' : ''}` : 'as it is'}</em>
     </button>`;
@@ -784,7 +796,7 @@ export function decision(G, ui) {
     case 'walkoff': head = 'The crew walked off the job';
       body = `<p>${CONTRACTORS.budget.name} took the deposit and stopped answering. ${$(p.lost)} is gone, and ${$(p.left)} of work is left.</p>`;
       // What a new crew adds to the rest of the job, as resolve charges it.
-      opts = opt('gc', 'Hire Northgate Builders', `about ${$(round(S.newCrewExtra(d, 'gc'), 100))} more for the rest · licensed, starts in 3 weeks`, true)
+      opts = opt('gc', 'Hire Northgate Builders', `about ${$(round(S.newCrewExtra(d, 'gc'), 100))} more for the rest · licensed, starts in ${plural(S.crewStart(G, 'gc'), 'week')}`, true)
         + opt('another', 'Find another handyman', `about ${$(round(S.newCrewExtra(d, 'budget'), 100))} more for the rest · starts in 2 weeks, same risks`); break;
     case 'done': {
       // The payoff: the house as you bought it against as it is now, then the job's weeks and money and what the agent

@@ -1227,6 +1227,75 @@ test('staging is priced by the size of the house', () => {
   assert.ok(V.help()[0][1].includes('That\'s $900 and $25 a week for an 820 sq ft cottage, $3,600 and $99 a week for a 3,300 sq ft house up the ridge.'));
 });
 
+// The same three crews behaved the same way for a whole career. Crews remember you now: Northgate starts a week sooner
+// after three jobs together, Dale is sloppy less often once you've made him redo work, and Halvorsen fits you in two
+// weeks sooner after a $100,000 job. It's kept on the run; a run saved before it was kept starts with no history.
+test('crews remember you: Northgate after three jobs, Dale after a redo, Halvorsen after a big job', () => {
+  const G0 = S.newGame(5);
+  assert.deepEqual(['budget', 'gc', 'premium'].map(id => S.crewStart(G0, id)), [1, 3, 5]);
+  assert.deepEqual(['budget', 'gc', 'premium'].map(id => S.sloppyChance(G0, id)), [0.3, 0.07, 0.02]);
+  // Jobs finished with Northgate are counted, and the third makes it start a week sooner, on the plan and on the job.
+  let G = null;
+  for (let seed = 1; seed <= 40 && !G; seed++) { const g = boughtAndBuilt(seed * 11 + 2); if (g?.deal?.phase === 'ready' && g.deal.workers === 'gc') G = g; }
+  assert.deepEqual(S.crewHistory(G, 'gc'), { jobs: 1, big: S.crewHistory(G, 'gc').big, redos: 0 });
+  G.crews.gc.jobs = 3;
+  assert.equal(S.crewStart(G, 'gc'), 2);
+  const l = G.listings.find(x => x.house.levels.kitchen < 3);
+  l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1 }, contractor: 'gc' };
+  const card = V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
+  assert.match(card, /Standard prices · starts in 2 weeks[^<]*<\/em>\s*<em class="memo">Three jobs together, so they start a week sooner\.<\/em>/);
+  assert.equal(S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, 'hard').weeks, M.estimateWeeks(l.house, l.house.levels, l.draft.plan, 'gc', 2));
+  // Making Dale redo sloppy work is remembered; from then on his work comes out sloppy a third less often.
+  const d = G.deal;
+  d.workers = 'budget';
+  d.tasks.push({ area: 'paint', tier: 1, total: 1, done: 1, cost: 2000, spent: 2000, base: 2000, extra: 0, complete: true });
+  d.pending = { kind: 'sloppy', area: 'paint', redo: 400, weeks: 0.5 };
+  S.resolve(G, 'redo');
+  assert.equal(S.crewHistory(G, 'budget').redos, 1);
+  assert.equal(S.sloppyChance(G, 'budget'), 0.2);
+  // And it's what the job rolls: Dale's finishes come out sloppy less often once he remembers.
+  const rate = redos => {
+    let checks = 0, sloppy = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = S.newGame(seed * 3 + 1);
+      g.cash = 900000; g.crews = { budget: { redos } };
+      const x = g.listings[0];
+      x.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, baths: 1, floors: 1, paint: 1, curb: 1 }, contractor: 'budget' };
+      S.makeOffer(g, x.id, Math.ceil(x.reserve * 1.01 / 500) * 500, 'cash', 'none');
+      S.startWork(g);
+      for (let i = 0; i < 200 && g.deal.phase === 'reno'; i++) {
+        const q = g.deal.pending;
+        if (q?.kind === 'sloppy') sloppy++;
+        if (q) S.resolve(g, { sloppy: 'keep', issue: 'fix', walkoff: 'another', crisis: 'borrow' }[q.kind] || 'ok'); else S.tick(g);
+      }
+      checks += g.deal.tasks.filter(t => t.judged).length;
+    }
+    return sloppy / checks;
+  };
+  const before = rate(0), after = rate(1);
+  assert.ok(before > 0.22 && after < 0.25 && after < before - 0.05, `sloppy on ${Math.round(100 * before)}% of finishes, then ${Math.round(100 * after)}%`);
+  // A job of $100,000 or more with Halvorsen: they fit you in two weeks sooner.
+  let H = null;
+  for (let s = 0; s < 40 && !H; s++) {
+    const g = S.newGame(60000 + s);
+    const x = g.listings.find(y => y.house.hood === 'ridgeline' && M.planCost(y.house, y.house.levels, M.bestPlan(y.house, y.house.levels, g.market), 'premium') > 120000);
+    if (!x) continue;
+    g.cash = 3e6;
+    x.draft = { plan: M.bestPlan(x.house, x.house.levels, g.market), contractor: 'premium' };
+    S.makeOffer(g, x.id, Math.ceil(x.reserve * 1.01 / 500) * 500, 'cash', 'none');
+    S.startWork(g);
+    for (let i = 0; i < 300 && g.deal.phase === 'reno'; i++) { const q = g.deal.pending; if (q) S.resolve(g, { sloppy: 'redo', issue: 'fix', crisis: 'borrow' }[q.kind] || 'ok'); else S.tick(g); }
+    H = g;
+  }
+  assert.equal(H.deal.phase, 'ready');
+  assert.deepEqual([S.crewHistory(H, 'premium').jobs, S.crewHistory(H, 'premium').big, S.crewStart(H, 'premium')], [1, 1, 3]);
+  assert.match(V.help()[0][1], /Crews remember you: three jobs with Northgate and they start a week sooner/);
+  // A run saved before crews remembered anything loads and plays as before.
+  const old = JSON.parse(JSON.stringify(H)); delete old.crews;
+  const loaded = S.loadSave(JSON.stringify(old));
+  assert.ok(loaded && S.crewStart(loaded, 'premium') === 5 && S.crewStart(loaded, 'gc') === 3);
+});
+
 // A house just bought (inspection waived), with the plan a sharp investor would run, before the work starts.
 function justBought(seed) {
   const G = S.newGame(seed);

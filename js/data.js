@@ -192,12 +192,16 @@ export const CONTRACTORS = {
     // permitCost: work that needs a permit is subbed out to licensed trades, at their prices.
     cost: 0.85, permitCost: 1.0, speed: 1.25, outside: 0.8, start: 1,
     risk: { noshow: 0.1, sloppy: 0.3, walkoff: 0.02, inspect: 0.32 },
+    // Crews remember you (sim.js remembers): once you've made this crew redo sloppy work, it's sloppy less often.
+    remember: { redos: 1, sloppy: 0.2 },
   },
   gc: {
     name: 'Northgate Builders', short: 'Licensed contractor',
     blurb: 'Licensed and insured, solid references. Three weeks out.',
     cost: 1.0, speed: 2.0, outside: 1.0, start: 3,
     risk: { noshow: 0.015, sloppy: 0.07, walkoff: 0, inspect: 0.12 },
+    // After three jobs together, this crew starts a week sooner.
+    remember: { jobs: 3, start: 2 },
   },
   premium: {
     name: 'Halvorsen Design-Build', short: 'Top crew',
@@ -205,6 +209,8 @@ export const CONTRACTORS = {
     // craft: the finishes this crew updates or takes high-end count CRAFT of a level better with buyers (model.js crafted).
     cost: 1.15, speed: 2.9, outside: 1.3, start: 5, craft: true,
     risk: { noshow: 0, sloppy: 0.02, walkoff: 0, inspect: 0.05 },
+    // After a big job together (this much work or more), this crew fits you in sooner.
+    remember: { big: 100000, start: 3 },
   },
 };
 

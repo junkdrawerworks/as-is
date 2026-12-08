@@ -251,7 +251,7 @@ export function startWork(G) {
     d.tasks = makeTasks(h, d.levels, d.plan, d.contractor, G.week + rng.int(2, 5));
     for (const t of d.tasks) { t.base = t.cost; t.extra = 0; }
     d.estimate = {
-      weeks: estimateWeeks(h, d.levels, d.plan, d.contractor),
+      weeks: estimateWeeks(h, d.levels, d.plan, d.contractor, crewStart(G, d.contractor)),
       cost: d.tasks.reduce((s, t) => s + t.cost, 0),
       arv: value(h, levelsAfter(d.levels, d.plan), G.market, { hidden: false, craft: planCraft(d.levels, d.plan, d.contractor) }),
     };
@@ -263,7 +263,8 @@ export function startWork(G) {
     }
     d.estimate.cash = Math.round(G.cash); // what you had when the work started, for the ledger if the money runs out
     d.renoStart = G.week;
-    d.crewStart = G.week + c.start;
+    const start = crewStart(G, d.contractor);
+    d.crewStart = G.week + start;
     d.workers = d.contractor;
     // A problem the inspection found comes up when the crew reaches its part of the house. If no planned work
     // reaches it, it comes up now, so it's decided rather than forgotten.
@@ -273,9 +274,28 @@ export function startWork(G) {
     }
     if (!d.tasks.length) { d.phase = 'ready'; d.workDone = G.week; return; }
     d.phase = 'reno';
-    note(d, G.week, `${c.name} starts in ${c.start === 1 ? 'a week' : `${c.start} weeks`}. Permits are filed.`, 'info');
+    note(d, G.week, `${c.name} starts in ${start === 1 ? 'a week' : `${start} weeks`}. Permits are filed.`, 'info');
   });
 }
+
+// ---------- Crews that remember you ----------
+// What you've done with each crew, kept on the run (G.crews: finished jobs, big jobs, and work you made it redo; a run
+// saved before it was kept starts with none): three jobs with Northgate and it starts a week sooner, Dale is sloppy less
+// often once you've made him redo work, and after a big job Halvorsen fits you in sooner (data.js remember).
+function crewLog(G, id) {
+  if (!isObj(G.crews)) G.crews = {};
+  if (!isObj(G.crews[id])) G.crews[id] = {};
+  return G.crews[id];
+}
+export const crewHistory = (G, id) => ({ jobs: 0, big: 0, redos: 0, ...(isObj(G.crews) && isObj(G.crews[id]) ? G.crews[id] : {}) });
+export function remembers(G, id) {
+  const r = CONTRACTORS[id]?.remember, k = crewHistory(G, id);
+  return !!r && (r.jobs ? k.jobs >= r.jobs : r.redos ? k.redos >= r.redos : r.big ? k.big >= 1 : false);
+}
+// When a crew can start for you, in weeks from now.
+export const crewStart = (G, id) => (remembers(G, id) && CONTRACTORS[id].remember.start != null ? CONTRACTORS[id].remember.start : CONTRACTORS[id].start);
+// How often a crew's finished work comes out sloppy.
+export const sloppyChance = (G, id) => (remembers(G, id) && CONTRACTORS[id].remember.sloppy != null ? CONTRACTORS[id].remember.sloppy : CONTRACTORS[id].risk.sloppy);
 
 // ---------- Time ----------
 export function tick(G, rngIn) {
@@ -452,6 +472,10 @@ function checkDone(G, d) {
   if (d.phase !== 'reno' || !d.tasks.every(t => t.complete) || d.pending || d.queue.length) return;
   d.phase = 'ready'; d.workDone = G.week;
   const spent = d.tasks.reduce((s, t) => s + t.spent, 0);
+  // A job finished together, for the crew that finished it (a big one by the work it came to).
+  const k = crewLog(G, d.workers), big = CONTRACTORS[d.workers].remember?.big || 100000;
+  k.jobs = (k.jobs || 0) + 1;
+  if (spent >= big) k.big = (k.big || 0) + 1;
   note(d, G.week, `The work is done: ${G.week - d.renoStart} weeks (the estimate was ${d.estimate.weeks}), ${money(spent)} spent of ${money(d.estimate.cost)} planned.`, 'info');
   ask(d, { kind: 'done', weeks: G.week - d.renoStart, est: d.estimate.weeks, spent, planned: d.estimate.cost });
 }
@@ -535,7 +559,7 @@ function finishTask(G, d, t, rng) {
   const sloppyArea = !isSystem(t.area) || t.area === 'roof';
   if (sloppyArea && t.base > 0 && !t.redone && !t.judged && !t.reopened) {
     t.judged = true;
-    if (rng.chance(c.risk.sloppy)) {
+    if (rng.chance(sloppyChance(G, d.workers))) {
       ask(d, { kind: 'sloppy', area: t.area, redo: round(t.base * 0.22, 100), weeks: Math.max(0.5, round(t.total * 0.4, 0.5)) });
       return;
     }
@@ -617,6 +641,8 @@ export function resolve(G, choice) {
       case 'sloppy': {
         const t = d.tasks.find(x => x.area === p.area);
         if (choice === 'redo') {
+          const k = crewLog(G, d.workers);
+          k.redos = (k.redos || 0) + 1;
           t.redone = true; t.complete = false; t.total += p.weeks; t.cost += p.redo; t.extra += p.redo;
           d.ledger.surprises.push({ label: `Redoing sloppy ${AREAS[p.area].name.toLowerCase()} work`, amount: p.redo, kind: 'crew' });
           note(d, G.week, `Redoing the ${AREAS[p.area].name.toLowerCase()}: ${money(p.redo)}, plus ${weeks(p.weeks)} of work.`, 'money');
@@ -632,9 +658,10 @@ export function resolve(G, choice) {
         let total = 0;
         for (const t of d.tasks) if (!t.complete) { const up = crewUp(d, t, to); t.cost += up; t.extra += up; total += up; }
         d.workers = to;
-        d.crewStart = G.week + (to === 'gc' ? 3 : 2);
+        const start = to === 'gc' ? crewStart(G, 'gc') : 2;
+        d.crewStart = G.week + start;
         d.ledger.surprises.push({ label: 'A new crew\'s prices for the rest of the job', amount: total, kind: 'crew' });
-        note(d, G.week, to === 'gc' ? 'Hired Northgate Builders to finish. They start in three weeks, at their prices.' : 'Found another handyman. Starts in two weeks.', 'info');
+        note(d, G.week, to === 'gc' ? `Hired Northgate Builders to finish. They start in ${['', 'a week', 'two weeks', 'three weeks'][start]}, at their prices.` : 'Found another handyman. Starts in two weeks.', 'info');
         break;
       }
       case 'done': break;
@@ -1603,7 +1630,7 @@ export function weeks(n) {
 
 export function projections(G, house, levels, plan, contractor, price, financing) {
   const cost = planCost(house, levels, plan, contractor);
-  const weeks = estimateWeeks(house, levels, plan, contractor);
+  const weeks = estimateWeeks(house, levels, plan, contractor, crewStart(G, contractor));
   const arv = value(house, levelsAfter(levels, plan), G.market, { hidden: false, craft: planCraft(levels, plan, contractor) });
   const loan = financing === 'hard' ? Math.min(HM.ltv * price, HM.arvCap * lenderArv(G, house, levels)) : 0;
   const reno = financing === 'hard' ? Math.min(cost, Math.max(0, HM.arvCap * arv - loan)) : 0;
