@@ -1045,9 +1045,10 @@ function marketLine(G, since, what) {
 function rentLine(rt) {
   const net = round(rt.net, 100);
   const result = net < 0 ? `You'd lose about <b class="down">${$(-net)}</b> a month.` : net > 0 ? `You'd clear about <b class="up">${$(net)}</b> a month.` : 'It about breaks even.';
-  // And the cash it leaves you for the next house: the down payment and the work stay in this one.
+  // And the cash it leaves you for the next house: the down payment and the work stay in this one. When that wouldn't
+  // buy any house for sale now (sim.js buysAny), a line in red says so; renting is still yours to choose.
   const left = rt.cash ? ` It leaves you ${$(round(rt.left, 100))} in cash for the next house.` : '';
-  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>`;
+  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>${rt.short ? '<p class="small down rent-short">Not enough to buy any house for sale now, even on hard money.</p>' : ''}`;
 }
 
 // What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after

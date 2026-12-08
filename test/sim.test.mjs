@@ -3384,6 +3384,41 @@ test('an offer says what kind of buyer made it, with the right article', () => {
   assert.equal(seen, 3);
 });
 
+// Renting keeps the down payment and the work in the house. When the cash it leaves wouldn't buy any house for sale now,
+// even the cheapest way in (hard money where the lender lends, at the least its seller would take, the inspection
+// waived), the rent options say so in red, under the cash line, on the ready screen and the listed one. Renting is
+// still allowed.
+test('the rent options warn when the cash renting leaves would buy no house for sale', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  const WARN = '<p class="small down rent-short">Not enough to buy any house for sale now, even on hard money.</p>';
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    n++;
+    const ui = { tab: 'inside', open: {} }, page = () => V.deal(G, ui).map(p => p[1]).join('');
+    // The least cash any house for sale takes, the cheapest way in.
+    const least = Math.min(...G.listings.map(l => { const t = S.cheapestBuy(G, l); return t.need + t.reserve; }));
+    const need = S.rentTerms(G).cashNeeded;
+    G.cash = need + least + 500;
+    assert.equal(S.rentTerms(G).short, false, `seed ${seed}: warned with enough left for the cheapest house`);
+    assert.ok(!page().includes(WARN), `seed ${seed}: the warning shows with enough left`);
+    G.cash = need + least - 500;
+    const t = S.rentTerms(G);
+    assert.equal(t.short, true, `seed ${seed}: no warning with ${t.left} left against ${least}`);
+    assert.ok(t.ok, 'renting is still allowed');
+    // Right under the line that says what it leaves you.
+    assert.ok(page().includes(`in cash for the next house.</p>${WARN}`), `seed ${seed}: the ready screen doesn't warn under the cash line`);
+    assert.ok(!page().includes('rent" disabled'), 'the rent button is off');
+    S.listHouse(G, S.agentRange(G, G.deal).mid, false);
+    assert.ok(page().includes(`in cash for the next house.</p>${WARN}`), `seed ${seed}: the listed screen doesn't warn`);
+    // Short of the cash to refinance, the button says so, and there's no cash line to warn under.
+    G.cash = need - 100;
+    assert.ok(!page().includes(WARN) && text(page()).includes('Not enough cash to refinance'));
+  }
+  assert.equal(n, 3, 'setup: not enough houses to rent');
+});
+
 // Renting says what it makes or loses a month, in the costs a rented week charges: both rent options before, and the
 // rental's line on the listings after, which says what it rents for and clears a month after the mortgage, tax,
 // insurance and upkeep, and what it has cleared so far.

@@ -212,6 +212,8 @@ export function cheapestBuy(G, l) {
   return hard.capped ? offerTerms(G, l, Math.ceil(reserve / (1 + 2 * SELLER_EDGE) / 100) * 100, 'cash', 'none') : hard;
 }
 export const withinReach = (G, l) => cheapestBuy(G, l).ok;
+// Whether this much cash would buy any house for sale now, each the cheapest way in (cheapestBuy).
+export const buysAny = (G, cash = G.cash) => G.listings.some(l => cheapestBuy({ ...G, cash }, l).ok);
 // The offer the offer sheet starts at: 94% of asking, or 3% over on a hot listing, whose sellers take the best of several
 // sealed offers, always above asking (to the $500).
 export const startingOffer = l => Math.round(l.asking * (l.kind === 'hot' ? 1.03 : 0.94) / 500) * 500;
@@ -1303,8 +1305,10 @@ export function rentTerms(G) {
   monthly.total = sumObj(monthly);
   // ok: it can be rented now, which takes the cash (cash) and a house a tenant can live in (needs, what's missing).
   const needs = tenantNeeds(d), cash = cashNeeded <= G.cash;
-  // left: your cash once it's rented, for the next house.
-  return { value: v, owed, refi, costs, cashNeeded, rent, rate, kept, monthly, net: rent - monthly.total, cash, left: G.cash - cashNeeded, needs, ok: cash && !needs.length };
+  // left: your cash once it's rented, for the next house; short: too little to buy any house for sale now, even the
+  // cheapest way in (buysAny).
+  const left = G.cash - cashNeeded, short = cash && !buysAny(G, left);
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate, kept, monthly, net: rent - monthly.total, cash, left, short, needs, ok: cash && !needs.length };
 }
 
 // A week of the rental as rentingWeek will charge the next one: the rent (none while it's empty) against the costs.
