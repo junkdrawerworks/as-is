@@ -426,14 +426,16 @@ function markCrisis(G, d) {
 }
 
 // What an investor would pay for it right now, work half done and all: 72% of what it would be worth fixed up, less the
-// work, less each problem you know of, and less each one you haven't found times the chance a general inspection would
-// have found it. They allow for what an inspection would likely turn up, so waiving yours doesn't raise their price.
+// work, less each problem you know of, and, on a house bought with the inspection waived, less each one you haven't
+// found times the chance a general inspection would have found it. They allow for what an inspection would likely turn
+// up, so waiving yours doesn't raise their price. A problem your own inspection missed is one theirs would likely miss
+// too, so it isn't taken off again (that would make a house you inspected fetch less than one you didn't).
 function asIsOffer(G, d) {
   const h = d.house;
   let p = investorPrice(h, d.levels, G.market, 0.72);
   for (const [iid, s] of Object.entries(d.issues)) {
     if (s.state === 'known') p -= issueCost(h, iid);
-    else if (s.state === 'hidden') p -= issueCost(h, iid) * ISSUES[iid].inspect;
+    else if (s.state === 'hidden' && d.inspection === 'none') p -= issueCost(h, iid) * ISSUES[iid].inspect;
   }
   return Math.max(p, 0.25 * h.sqft * HOODS[h.hood].ppsf * G.market.index);
 }

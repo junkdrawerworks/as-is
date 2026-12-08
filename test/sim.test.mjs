@@ -288,6 +288,11 @@ test('an investor allows for the problems an inspection would likely have found'
     assert.ok(Math.abs(clean.offer - odds * clean.mult - hidden.offer) <= 500, `seed ${seed}: ${clean.offer} clean, ${hidden.offer} with problems unfound (${Math.round(odds)} at the odds)`);
     assert.ok(Math.abs(clean.offer - all * clean.mult - known.offer) <= 500, `seed ${seed}: ${clean.offer} clean, ${known.offer} with all known`);
     assert.ok(hidden.offer < clean.offer, 'waiving the inspection still fetched the price of a clean house');
+    // On a house that was inspected, what the inspection missed isn't taken off again: theirs would likely miss it
+    // too. So, problem by problem, the investor allows the same on average whether you inspected or not (the cost
+    // times the chance an inspection finds it), and waiving doesn't pay.
+    const missed = ask(x => { x.inspection = 'general'; });
+    assert.ok(Math.abs(missed.offer - clean.offer) <= 500, `seed ${seed}: ${missed.offer} for problems the inspection missed, ${clean.offer} clean`);
     n++;
   }
   assert.ok(n >= 4, `only ${n} houses checked`);
