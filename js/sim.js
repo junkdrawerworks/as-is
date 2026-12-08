@@ -8,7 +8,7 @@ import {
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice, hiddenOdds, HIDDEN,
-  makeListing, makeComps, pickRemark, newMarket, stepMarket, seasonOf, moodOf, MOODS, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
+  makeListing, makeComps, pickRemark, normalAsking, newMarket, stepMarket, seasonOf, moodOf, MOODS, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
   needsPermit, crewRate, hmRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
 
@@ -99,14 +99,17 @@ function monthly(G, rng) {
       if (l.draft && AREA_IDS.some(a => l.draft.plan[a])) G.passed.unshift({ w: G.week, address: l.house.address, text: `Sold to another buyer before you made an offer. It was asking ${money(l.asking)}.` });
       continue;
     }
-    // A hot listing still for sale a month later didn't get its bidding war: it's an ordinary listing now, whose seller
-    // takes an offer near asking as an ordinary one's does, and its remark no longer says it won't last.
+    // A hot listing still for sale a month later didn't get its bidding war: it's an ordinary listing now. Its seller
+    // asks what an ordinary listing's would (a cut, said like any other), takes an offer near that as an ordinary one's
+    // does, and its remark no longer says it won't last. (Left at its hot price, it was the one ordinary listing priced
+    // like a bidding war, and a player who offered near asking overpaid.)
     if (l.kind === 'hot') {
       l.kind = 'normal';
+      const ask = normalAsking(rng, l.house, G.market);
+      if (ask < l.asking) { l.cut = { amount: l.asking - ask, week: G.week }; l.asking = ask; l.reduced = true; }
       l.reserve = l.asking * clamp(rng.float(0.91, 0.99) - l.dom * 0.0005, 0.84, 1);
       l.remark = pickRemark(rng, 'cooled', l.house, G.listings.filter(x => x !== l));
-    }
-    if (rng.chance(Math.min(0.9, (l.kind === 'motivated' ? 0.35 : 0.15) * seasonOf(G.market).cuts))) {
+    } else if (rng.chance(Math.min(0.9, (l.kind === 'motivated' ? 0.35 : 0.15) * seasonOf(G.market).cuts))) {
       const cut = rng.float(0.03, 0.06), was = l.asking;
       l.asking = Math.round(l.asking * (1 - cut) / 1000) * 1000 - 100;
       l.reserve *= 1 - cut * 0.8;

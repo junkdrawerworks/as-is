@@ -436,6 +436,15 @@ export function makeListing(rng, hoodId, market, week, id, board = [], taken = n
   return { id, house, asking, kind, dom, reserve, week, remark: pickRemark(rng, kind, house, board), lowballs: 0 };
 }
 
+// What an ordinary listing's seller would ask for this house today, priced as makeListing prices one (for a hot listing
+// that lasted a month without its bidding war).
+export function normalAsking(rng, house, market) {
+  const k = rng.float(0.74, 0.82), q = rng.float(0.88, 0.96);
+  const plan = bestPlan(house, house.levels, market);
+  const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });
+  return nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * value(house, house.levels, market, { hidden: false })));
+}
+
 // Recent sales in a neighborhood, for the comps list: a spread of conditions, priced by the same model.
 // taken: addresses a comp can't have (a house for sale, or one the run has dealt); no two comps share one either.
 export function makeComps(rng, market, taken = null) {

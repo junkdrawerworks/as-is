@@ -1197,17 +1197,28 @@ test('listings say things written for their house, and never the same thing twic
 });
 
 // A hot listing still for sale a month later said 'Won't last.' and took only one sealed offer over asking, however
-// long it sat. When the month turns it's an ordinary listing now: no Hot tag, a seller who takes an offer near asking,
-// and a remark that says it's still for sale.
+// long it sat. When the month turns it's an ordinary listing now: no Hot tag, priced as an ordinary listing's seller
+// would price it (a cut, marked like any other; left at its hot price, a player who offered near asking overpaid), a
+// seller who takes an offer near asking, and a remark that says it's still for sale.
 test('a hot listing that lasts a month turns into an ordinary one', async () => {
   const D = await import('../js/data.js');
-  let found = 0;
+  let found = 0, cut = 0;
   for (let seed = 1; seed <= 200 && found < 5; seed++) {
-    const G = S.newGame(seed), hot = G.listings.filter(l => l.kind === 'hot');
+    const G = S.newGame(seed), hot = G.listings.filter(l => l.kind === 'hot'), was = new Map(hot.map(l => [l, l.asking]));
     if (!hot.length) continue;
     S.waitMonth(G);
     for (const l of hot.filter(x => G.listings.includes(x))) {
       assert.equal(l.kind, 'normal');
+      // Priced like an ordinary listing: at most what it asked, and where it came down, a cut said like any other.
+      assert.ok(l.asking <= was.get(l), `it went up from ${was.get(l)} to ${l.asking}`);
+      if (l.asking < was.get(l)) {
+        cut++;
+        assert.deepEqual(l.cut, { amount: was.get(l) - l.asking, week: G.week });
+        assert.ok(l.reduced);
+      }
+      const plan = M.bestPlan(l.house, l.house.levels, G.market), arv = M.value(l.house, M.levelsAfter(l.house.levels, plan), G.market, { hidden: false });
+      const asIs = M.value(l.house, l.house.levels, G.market, { hidden: false }), work = M.planCost(l.house, l.house.levels, plan);
+      assert.ok(l.asking <= Math.max(0.33 * arv, 0.82 * arv - work, 0.96 * asIs) + 1000, `${l.asking} is over what an ordinary seller would ask`);
       assert.ok(l.reserve <= l.asking, `the seller still wants ${Math.round(l.reserve / l.asking * 100)}% of asking`);
       assert.ok(D.REMARKS.cooled.concat(D.REMARKS.normal).some(r => M.remarkText(r.t, l.house) === l.remark) && !D.REMARKS.hot.some(r => M.remarkText(r.t, l.house) === l.remark), l.remark);
       const card = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').match(new RegExp(`data-id="${l.id}"[\\s\\S]*?</button>`))[0];
@@ -1221,6 +1232,7 @@ test('a hot listing that lasts a month turns into an ordinary one', async () => 
     }
   }
   assert.ok(found >= 5, `only ${found} hot listings lasted a month`);
+  assert.ok(cut >= 3, `only ${cut} of them came down to an ordinary price`);
 });
 
 // Street addresses repeated for different houses about 15 times in a twelve-year run. The run keeps every address
