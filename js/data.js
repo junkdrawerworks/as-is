@@ -19,7 +19,7 @@ export const LENDER = { caps: [225000, 425000], sold: [2, 4] };
 // as it was then (and its start, START_CASH).
 export const MODES = {
   easy: {
-    name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.5, coach: true,
+    name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.8, coach: true,
     line: 'Sellers come down more, walls hide less, and buyers ask for less.',
   },
   standard: {

@@ -3717,6 +3717,27 @@ test('each mode keeps its own numbers, and a run from before modes plays as it d
   assert.equal(S.lenderLimit(A).cap, 225000);
 });
 
+// In Easier most starter houses are in Maple Heights, whose newer ranches hide less than Railside's old houses; in the
+// other modes it's half and half, as it was.
+test('Easier deals most of the cheap houses in Maple Heights', () => {
+  const share = mode => {
+    let maple = 0, all = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const G = S.newGame(seed, mode ? { mode } : undefined);
+      const seen = new Set(G.listings.map(l => l.id));
+      for (let m = 0; m < 12; m++) {
+        G.cash = 120000;
+        S.waitMonth(G);
+        for (const l of G.listings) if (!seen.has(l.id)) { seen.add(l.id); if (['maple', 'railside'].includes(l.house.hood)) { all++; if (l.house.hood === 'maple') maple++; } }
+      }
+    }
+    return maple / all;
+  };
+  const easy = share('easy'), old = share(null);
+  assert.ok(easy > 0.7, `Easier's cheap houses are ${Math.round(easy * 100)}% Maple Heights`);
+  assert.ok(old > 0.35 && old < 0.65, `a run from before modes deals ${Math.round(old * 100)}% Maple Heights`);
+});
+
 // Start a run asks how hard, on one screen with three plain choices; Easier is where to start with no past runs. Past
 // runs keep their mode and say it.
 test('starting a run asks how hard, and past runs say which', () => {
