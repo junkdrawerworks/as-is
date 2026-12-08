@@ -56,7 +56,7 @@ const ICON = {
 // the hard-money loan as drawn on the house on the go (a mortgage once it's been rented), a private loan, the rentals'
 // mortgages, and while the work runs, what's left of the lender's money for it. Then the tabs.
 export function header(G, ui) {
-  if (!G || ui.screen === 'title' || ui.screen === 'modes') return '';
+  if (!G || ['title', 'modes', 'past', 'past-ledger'].includes(ui.screen)) return '';
   // The goal: $1M, then once that's made, the next target.
   const goal = S.goalOf(G), pct = Math.max(0, Math.min(100, (G.cash / goal) * 100));
   const d = G.deal, o = S.owedNow(G), short = n => $(n, { short: true });
@@ -120,7 +120,9 @@ export function coach(G, ui, offer = null) {
 }
 
 // ---------- Title ----------
-export function title(G, ui, runs) {
+// records: the past runs' kept records (sim.js archiveRun); each line in Past runs that has one opens it, and the run
+// being played (a run that made $1M and kept going) opens its own record.
+export function title(G, ui, runs, records = []) {
   const demo = { id: 5, style: 'bungalow', stories: 1, address: '23 Coal Row', colors: { siding: '#9fb3a6', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
   const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
   const live = G && !G.over, best = S.bestRun(runs);
@@ -133,13 +135,17 @@ export function title(G, ui, runs) {
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
-      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here. Past runs keeps one line for it${G.flips.length ? `; its ${G.flips.length === 1 ? '1 ledger is' : `${G.flips.length} ledgers are`} deleted` : ''}.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
+      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here. Past runs keeps it, with its record${G.flips.length ? ` and its ${plural(G.flips.length, 'ledger')}` : ''}, until ${S.RECORDS} newer runs have ended.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
         : `<button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>`}
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
     ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}${MODES[best.mode] ? `, ${MODES[best.mode].name}` : ''}</p>` : ''}
-      <ul class="runs">${runs.slice(0, 8).map(r => `<li>${runLine(r, live && r.seed === G.seed)}</li>`).join('')}</ul>` : ''}
+      <ul class="runs">${runs.slice(0, 8).map(r => {
+        const now = live && r.seed === G.seed, line = runLine(r, now);
+        const to = now ? 'data-act="go" data-to="record"' : records.some(e => e.seed === r.seed) ? `data-act="past" data-seed="${r.seed}"` : '';
+        return to ? `<li class="opens"><button ${to}><span>${line}</span>${NEXT}</button></li>` : `<li>${line}</li>`;
+      }).join('')}</ul>` : ''}
   </div>`]];
 }
 
@@ -362,6 +368,7 @@ const tagHTML = (G, l) => {
   return !t ? '' : `<span class="tag ${t === 'cutnow' ? 'cut' : t}">${t === 'cutnow' ? `Cut ${$(l.cut.amount)}` : TAG_NAME[t]}</span>`;
 };
 const HOT = 'Several buyers, one sealed round. Asking rarely wins.';
+const NEXT = '<svg class="next" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // What a house takes to close, on its card in one short line ('About $24,500 to close', or 'Out of reach: $24,500 to
 // close'), so it reads against the cash in the top bar: the cash at closing at the offer sheet's starting offer with
@@ -1117,13 +1124,14 @@ export function decision(G, ui) {
 // ---------- The ledger ----------
 // In thousands, with one decimal under $10K: $0.4K, $9.8K, $22K.
 const thousands = n => { const a = Math.abs(n); return a < 50 ? '$0' : a < 9950 ? `$${(a / 1000).toFixed(1)}K` : `$${Math.round(a / 1000)}K`; };
-export function ledger(G, ui, sum, fresh) {
+// past: a flip of a past run (G is that run's kept record): it leads back to that run's record.
+export function ledger(G, ui, sum, fresh, past = false) {
   if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
   const h = sum.house;
   const out = [];
   // The stamp and the profit's colour: green for a flip, amber for a thin one (under 5% of the sale), red for a flop.
   const verdict = S.verdictOf(sum), tone = S.VERDICT_TONE[verdict];
-  out.push(['head', `<div class="page"><div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
+  out.push(['head', `<div class="page">${past ? `<button class="back" data-act="past" data-seed="${G.seed}">${ICON.back}<span>The run's record</span></button>` : ''}<div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
     <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}. ` : sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
       // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
       sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
@@ -1165,34 +1173,34 @@ export function ledger(G, ui, sum, fresh) {
   if (sum.lessons.length) out.push(['lessons', `<div class="page"><h3 class="h">What happened</h3><ul class="lessons">${sum.lessons.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`]);
   // Every note the flip wrote, in order, folded away (flips closed before the notes were kept have none).
   if (sum.log?.length) out.push(['weeks', `<div class="page"><details class="more-notes" data-details="ledger-log"${ui.open?.['ledger-log'] ? ' open' : ''}><summary>Week by week</summary><ul class="log">${sum.log.map(noteLi).join('')}</ul></details></div>`]);
-  out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
+  out.push(['go', `<div class="page"><div class="actions">${fresh ? '<button class="btn primary wide" data-act="finish">Back to the listings</button>' : past ? `<button class="btn wide" data-act="past" data-seed="${G.seed}">All the run's flips</button>` : '<button class="btn wide" data-act="go" data-to="record">All your flips</button>'}</div></div>`]);
   return out;
 }
 
 // ---------- Record ----------
-export function record(G) {
-  const f = G.flips;
+// row: a past run's line in Past runs, with G its kept record (sim.js archiveRun), read-only: it says how the run went
+// and leads back to the menu, and its flips open their ledgers there.
+export function record(G, row = null) {
+  const f = G.flips, past = !!row;
   const won = f.filter(x => x.profit > 2000).length, lost = f.filter(x => x.profit < -2000).length, even = f.length - won - lost;
   const total = f.reduce((s, x) => s + x.profit, 0);
   // Inspection fees lost on houses you walked away from belong to no flip. Cash moves only with a house or with them,
   // so they're what's left of the start plus every flip and what your rentals have moved (bought, fixed, rented), once
-  // the cash (or, with a house on the go, the cash before it) is taken away.
-  const rent = S.rentalsOf(G), inRentals = rent.reduce((s, r) => s + S.ownCash(G, r), 0);
-  const before = G.cash - (G.deal ? S.ownCash(G, G.deal) : 0);
+  // the cash (or, with a house on the go, the cash before it) is taken away. A past run's are as it ended.
+  const facts = past ? G : S.recordFacts(G), rent = facts.rentRows, inRentals = facts.inRentals, before = facts.before;
   const fees = round(S.startCash(G) + total + inRentals - before, 10);
   const sumUp = fees >= 50 || rent.length ? `<ul class="sum-up">
       <li><span>Started with</span><b>${$(S.startCash(G))}</b></li>
-      <li><span>Net from your flips</span><b>${total >= 0 ? '+' : ''}${$(total)}</b></li>
-      ${rent.length ? `<li><span>Your rentals so far: what they cost you, less the rent</span><b>${inRentals < 0 ? '−' : '+'}${$(Math.abs(round(inRentals, 10)))}</b></li>` : ''}
-      ${fees >= 50 ? `<li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>` : ''}
-      <li class="total"><span>${G.deal ? 'Cash before the house you\'re working on' : 'Cash now'}</span><b>${$(before)}</b></li>
+      <li><span>Net from ${past ? 'its' : 'your'} flips</span><b>${total >= 0 ? '+' : ''}${$(total)}</b></li>
+      ${rent.length ? `<li><span>${past ? 'Its' : 'Your'} rentals${past ? '' : ' so far'}: what they cost${past ? '' : ' you'}, less the rent</span><b>${inRentals < 0 ? '−' : '+'}${$(Math.abs(round(inRentals, 10)))}</b></li>` : ''}
+      ${fees >= 50 ? `<li><span>Inspection fees on houses ${past ? 'it' : 'you'} walked away from</span><b>−${$(fees)}</b></li>` : ''}
+      <li class="total"><span>${facts.house ? (past ? 'Cash before the house it ended with' : 'Cash before the house you\'re working on') : past ? 'Cash at the end' : 'Cash now'}</span><b>${$(before)}</b></li>
     </ul>` : '';
   // Rentals, one line each: how long it's been rented, what it clears a month now, what it's worth (the agent's number)
   // and what's owed on it, and what it has cleared so far.
-  const rentList = rent.length ? `<h3 class="h">Your rentals</h3><ul class="flips rent-rows">${rent.map(r => {
-    const m = S.rentalMonth(r), sofar = round(r.ledger.rent - r.ledger.rentCosts, 10), net = round(m.net, 10);
-    const owe = r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0;
-    return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month · worth ${$(S.agentRange(G, r).mid, { short: true })}${owe ? `, owe ${$(owe, { short: true })}` : ''}</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
+  const rentList = rent.length ? `<h3 class="h">${past ? 'Its' : 'Your'} rentals</h3><ul class="flips rent-rows">${rent.map(r => {
+    const { net, owe, sofar } = r;
+    return `<li><div class="rent-row"><span><b>${esc(r.address)}</b><small>${HOODS[r.hood].name} · rented ${S.rentSpan(r.weeks)} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month · worth ${$(r.worth, { short: true })}${owe ? `, owe ${$(owe, { short: true })}` : ''}</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
   }).join('')}</ul>` : '';
   // Milestones reached, with when, and the win among them; after the win, the targets still to aim for.
   // (The win's own line says how many years, so the one for under five isn't said again.)
@@ -1200,19 +1208,20 @@ export function record(G) {
   if (G.won) marks.push([G.won.week, `${$(GOAL)} in cash, in ${(G.won.week / 52).toFixed(1)} years`]);
   marks.sort((a, b) => a[0] - b[0]);
   const have = new Set(S.marksOf(G).map(m => m.id));
-  const next = G.won ? [S.TARGETS.find(t => !have.has(`cash:${t}`)) && `${$(S.TARGETS.find(t => !have.has(`cash:${t}`)))} in cash`, !have.has('every') && 'A flip that made money in every neighborhood', !have.has('clean') && 'A flip sold with no credits to the buyer'].filter(Boolean) : [];
+  const next = G.won && !past ? [S.TARGETS.find(t => !have.has(`cash:${t}`)) && `${$(S.TARGETS.find(t => !have.has(`cash:${t}`)))} in cash`, !have.has('every') && 'A flip that made money in every neighborhood', !have.has('clean') && 'A flip sold with no credits to the buyer'].filter(Boolean) : [];
   const milestones = marks.length ? `<h3 class="h">Milestones</h3><ul class="marks">${marks.map(([w, t]) => `<li><span>${when(w)}</span>${esc(t)}</li>`).join('')}</ul>
     ${next.length ? `<h4 class="marks-next">Next to aim for</h4><ul class="marks next">${next.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}` : '';
   return [['rec', `<div class="page">
-    <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}</p></div>
+    ${past ? `<button class="back" data-act="title">${ICON.back}<span>Menu</span></button>` : ''}
+    <div class="headline"><h2>${past ? 'A past run' : 'Your record'}</h2><p>${past ? `${runLine(row)} · started with ${$(S.startCash(G))}` : `${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}`}</p></div>
     ${chart(G)}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
     ${milestones}
     ${rentList}
-    ${f.length && rent.length ? '<h3 class="h">Your flips</h3>' : ''}
-    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
-    <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
+    ${f.length && rent.length ? `<h3 class="h">${past ? 'Its' : 'Your'} flips</h3>` : ''}
+    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
+    <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over && !past ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
   </div>`]];
 }
 
@@ -1243,7 +1252,7 @@ export function endCard(G) {
     ['head', `<div class="sheet-head"><h3>${head}</h3></div>`],
     ['body', `<p>${priced ? `For a year, nothing for sale was within your reach: with ${$(G.cash)} you couldn't close on any house, with hard money, at a price its seller would take.`
       : G.over.reason === 'debt' ? `You owe ${$(-G.cash)} more than you have.` : `${$(G.cash)} left, and no lender will touch you.`} ${plural(G.flips.length, 'flip')} in ${(G.week / 52).toFixed(1)} years.</p>
-    ${G.flips.length ? '<p class="small muted">The ledgers are in your record until you start a new run.</p>' : ''}`],
+    ${G.flips.length ? '<p class="small muted">The ledgers stay in your record, and under Past runs once you start a new one.</p>' : ''}`],
     ['opts', '<div class="opts"><button class="btn" data-act="go" data-to="record">Look at the record</button><button class="btn primary" data-act="new-now">Start a new run</button></div>'],
   ], 'decide');
   return sheet('end:won', 'You made it', [

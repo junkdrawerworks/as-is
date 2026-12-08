@@ -1115,7 +1115,7 @@ test('town, listing and record copy reads cleanly', async () => {
   // The run being played, after a win, is still going; a finished one ended.
   G.flips = Array(3).fill({ address: '1 Test St', hood: 'maple', weeks: 20, profit: 90000, how: 'sold' }); G.week = 250; G.cash = 1178833; G.won = { week: 250, flips: 3, cash: 1178833 };
   const runs = S.recordRun([], G, 'won', 1);
-  assert.ok(V.title(G, {}, runs)[0][1].includes('<li><b>Made $1M</b> · 3 flips · 4.8 yrs · still going</li>'), 'the live run says it ended');
+  assert.ok(V.title(G, {}, runs)[0][1].includes('<li class="opens"><button data-act="go" data-to="record"><span><b>Made $1M</b> · 3 flips · 4.8 yrs · still going</span>'), 'the live run says it ended, or doesn\'t open its record');
   assert.ok(V.title(null, {}, runs)[0][1].includes('ended with $1.18M'));
   // The record: thousands for every row, and a broke-even count beside made and lost.
   G.flips = [-4518, 25123, 1000, -152228].map(profit => ({ address: '1 Test St', hood: 'maple', weeks: 20, profit, how: 'sold' }));
@@ -2482,19 +2482,61 @@ test('a year with nothing for sale within reach ends the run', () => {
   assert.equal(H.dry, 0);
 });
 
-// Start over keeps one line in past runs and deletes the ledgers, and says so; the end card says the ledgers last only
-// until a new run.
+// Start over keeps the run in past runs with its record and ledgers, for the last five, and says so; so does the end card.
 test('Start over and the end card say what happens to the ledgers', () => {
   const G = S.newGame(5), flip = { address: '1 Test St', hood: 'maple', weeks: 20, profit: 9000, how: 'sold' };
   const confirm = () => V.title(G, { confirmNew: true }, [])[0][1].match(/<div class="confirm"><p>([^<]*)<\/p>/)[1];
   G.deal = { house: {} };
-  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it.');
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps it, with its record, until 5 newer runs have ended.');
   G.flips = [flip];
-  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it; its 1 ledger is deleted.');
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps it, with its record and its 1 ledger, until 5 newer runs have ended.');
   G.flips = Array(37).fill(flip);
-  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps one line for it; its 37 ledgers are deleted.');
+  assert.equal(confirm(), 'Start over? This run ends here. Past runs keeps it, with its record and its 37 ledgers, until 5 newer runs have ended.');
   G.deal = null; G.over = { week: 300, reason: 'broke' }; G.cash = 9000;
-  assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers are in your record until you start a new run.'));
+  assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers stay in your record, and under Past runs once you start a new one.'));
+});
+
+// A run that ends keeps its record (its flips and their ledgers, its cash over time, its milestones, how it ended)
+// under its own key, for the last five runs; the run's own save and its line in Past runs are as they were.
+test('the last five runs that ended keep their records, and each opens read-only from Past runs', () => {
+  const played = playRun(41, { style: 'sensible', maxWeeks: 150, mode: 'standard' });
+  assert.ok(played.flips.length >= 3, `only ${played.flips.length} flips`);
+  const at = 1765000000000;
+  let records = S.archiveRun([], played, 'quit', at);
+  const runs = S.recordRun([], played, 'quit', at);
+  assert.equal(records.length, 1);
+  const [rec] = records;
+  // What it keeps reads as the run did: the same flips and history, and the record's numbers as the run's record said them.
+  assert.deepEqual([rec.seed, rec.mode, rec.result, rec.week, rec.cash, rec.flips.length], [played.seed, 'standard', 'quit', played.week, Math.round(played.cash), played.flips.length]);
+  const stored = S.readRecords(JSON.parse(JSON.stringify(records)));
+  assert.equal(stored.length, 1, 'a stored record was refused');
+  const strip = h => h.replace(/data-act="[^"]*"( data-[a-z]+="[^"]*")*/g, '').replace(/<button class="back".*?<\/button>/s, '').replace(/<div class="headline">.*?<\/div>/s, '');
+  const live = V.record(played)[0][1], past = V.record(stored[0], runs[0])[0][1];
+  assert.ok(past.includes('<h2>A past run</h2>') && past.includes('Started over'), 'the past record doesn\'t say which run it is');
+  assert.equal(strip(past).replace(/Its |its |it walked/g, m => m.replace(/Its/, 'Your').replace(/its/, 'your').replace('it walked', 'you walked')), strip(live), 'the past record doesn\'t say what the run\'s record said');
+  assert.equal((past.match(/data-act="past-flip"/g) || []).length, played.flips.length, 'a past flip doesn\'t open its ledger');
+  assert.ok(!past.includes('new-now'), 'a past record offers to start a new run');
+  const led = V.ledger(stored[0], {}, stored[0].flips[0], false, true).map(p => p[1]).join('');
+  assert.ok(led.includes(`data-act="past" data-seed="${played.seed}"`) && !led.includes('data-to="record"'), 'a past ledger doesn\'t lead back to its run');
+  // Past runs: the line with a record is a button that opens it; one without stays a line.
+  const other = { seed: 99, result: 'broke', flips: 1, weeks: 16, cash: 12345 };
+  const title = V.title(null, {}, [runs[0], other], stored)[0][1];
+  assert.ok(title.includes(`<li class="opens"><button data-act="past" data-seed="${played.seed}">`), 'the line with a record doesn\'t open it');
+  assert.ok(title.includes('<li><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</li>'), 'the line without one changed');
+  // Five at most, newest first; a run ended twice is kept once.
+  for (let s = 1; s <= 6; s++) records = S.archiveRun(records, { ...played, seed: s }, 'broke', at + s);
+  assert.deepEqual(records.map(e => e.seed), [6, 5, 4, 3, 2]);
+  records = S.archiveRun(records, { ...played, seed: 4 }, 'broke', at + 9);
+  assert.deepEqual(records.map(e => e.seed), [4, 6, 5, 3, 2]);
+  // What can't be read is left out, not drawn.
+  const bad = JSON.parse(JSON.stringify(rec));
+  bad.flips[0].lines = null;
+  assert.deepEqual(S.readRecords([bad, null, 'x', { seed: 1 }, rec]).map(e => e.seed), [played.seed]);
+  assert.deepEqual(S.readRecords('nope'), []);
+  // A run with rentals and a house on the go keeps their lines and the cash before the house.
+  const G = S.loadSave(readFileSync(new URL('./fixtures/renting.json', import.meta.url), 'utf8'));
+  const r2 = S.archiveRun([], G, 'quit', at)[0], facts = S.recordFacts(G);
+  assert.deepEqual([r2.rentRows, r2.inRentals, r2.before, r2.house], [facts.rentRows, facts.inRentals, facts.before, facts.house]);
 });
 
 test('what the work was worth rounds the same way on every row, and the market reads 0.0% until it moves', () => {

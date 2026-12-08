@@ -108,6 +108,11 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .runs { list-style: none; padding: 0; margin: 8px 0; text-align: left; font-size: .9rem; }
 .runs li { padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
 .runs li b { color: var(--ink); font-weight: 650; }
+/* A past run with a record opens it: the same line, with an arrow. */
+.runs li.opens { padding: 0; }
+.runs li > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.runs li > button > span { flex: 1; }
+.runs .next { width: 18px; height: 18px; flex: none; color: var(--muted); }
 .title h3 { margin-top: 26px; text-align: left; }
 .title .best { text-align: left; margin: 6px 0 0; font-size: .9rem; }
 /* How hard: three choices, each starting the run. */

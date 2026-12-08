@@ -662,6 +662,58 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// A run that ends keeps its record, under its own key: its line in Past runs opens it, read-only, with its chart and
+// its flips, and each flip's ledger; the run's line is stored as it always was. With site data full, the run being
+// played is saved first: past runs' records go, oldest first, to make room.
+{
+  const { c, p, errors } = await fresh();
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  const address = await p.evaluate(() => window.__asis.G.flips[0].address);
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
+  const runs = await runsIn(p);
+  assert.deepEqual(Object.keys(runs[0]).sort(), ['at', 'cash', 'end', 'flips', 'mode', 'result', 'seed', 'weeks'], 'the line in Past runs is stored differently');
+  assert.deepEqual((await p.evaluate(() => JSON.parse(localStorage.getItem('as-is.records')))).map(e => [e.seed, e.result, e.flips.length]), [[SEED, 'quit', 1]], 'the run that ended kept no record');
+  const openPast = async () => {
+    await p.tap(`.runs [data-act="past"][data-seed="${SEED}"]`);
+    assert.ok(await p.isVisible('h2 >> text=A past run') && await p.isVisible('.headline >> text=Started over') && await p.isVisible('svg.chart'), 'the past run\'s record didn\'t open');
+    assert.ok(await p.$eval('#top', t => t.hidden) && !await p.$('.coach'), 'the top bar or the steps are over a past run\'s record');
+  };
+  await p.tap('[data-act="title"]');
+  await openPast();
+  await p.tap('.flips [data-act="past-flip"]');
+  assert.ok(await p.isVisible(`h2 >> text=${address}`) && await p.isVisible('.verdict .stamp'), 'a past flip\'s ledger didn\'t open');
+  await p.tap('.actions [data-act="past"]');
+  assert.ok(await p.isVisible('h2 >> text=A past run'), 'the ledger didn\'t lead back to its run');
+  await p.tap('.back[data-act="title"]');
+  assert.ok(await p.isVisible('.runs'), 'Menu didn\'t lead back to the title');
+  await p.reload();
+  await p.tap('[data-act="title"]');
+  await openPast();
+  await p.tap('.back[data-act="title"]');
+  // Site data full: five big records, and the rest filled. A save that grows still goes through.
+  const full = await p.evaluate(() => {
+    const A = window.__asis, rec = JSON.parse(localStorage.getItem('as-is.records'))[0];
+    localStorage.setItem('as-is.records', JSON.stringify(Array.from({ length: 5 }, (_, i) => ({ ...rec, seed: 1000 + i, flips: Array(120).fill(rec.flips[0]) }))));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'as-is.records' }));
+    let chunk = 'x'.repeat(1 << 20), n = 0;
+    while (chunk.length > 64) { try { localStorage.setItem(`fill${n}`, chunk); n++; } catch { chunk = chunk.slice(chunk.length / 2); } }
+    for (let i = 0; i < 4000; i++) A.G.history.push({ w: i, c: 110000 + i });
+    A.commit();
+    const saved = localStorage.getItem('as-is.v1') === JSON.stringify(A.G), left = JSON.parse(localStorage.getItem('as-is.records') || '[]').map(e => e.seed);
+    for (let i = 0; i < n; i++) localStorage.removeItem(`fill${i}`);
+    return { saved, left };
+  });
+  assert.ok(full.saved, 'with site data full, the run wasn\'t saved');
+  assert.ok(full.left.length < 5 && full.left.every((s, i) => s === 1000 + i), `the records didn't make room oldest first: ${full.left}`);
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c.close();
+}
+
 // The seller's counter stays open: closing the offer sheet, or a reload, brings it back with Take it and Walk away,
 // and the listing says it.
 {

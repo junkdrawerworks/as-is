@@ -4,7 +4,9 @@ import * as V from './views.js';
 import { guardEdges } from './edge-guard.js';
 import { AREA_IDS } from './data.js';
 
-const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable';
+const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable', RECORDS = 'as-is.records';
+// The screens that aren't about the run being played: no top bar, no guided line, no sheet over them.
+const OFF_RUN = ['title', 'help', 'modes', 'past', 'past-ledger'];
 // Site data can be blocked (a private window, a browser set not to keep it) or full: every read and write is tried.
 const store = {
   raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -76,12 +78,12 @@ function live(el, html) {
 
 // The screen's parts, with the guided first flip's line on top while it's on.
 function screen() {
-  const parts = screenParts(), c = G && !['title', 'help', 'modes'].includes(ui.screen) ? V.coach(G, ui) : '';
+  const parts = screenParts(), c = G && !OFF_RUN.includes(ui.screen) ? V.coach(G, ui) : '';
   return c ? [['coach', c], ...parts] : parts;
 }
 function screenParts() {
   switch (ui.screen) {
-    case 'title': return V.title(G, ui, getRuns());
+    case 'title': return V.title(G, ui, getRuns(), getRecords());
     case 'modes': return V.modes(G, ui, getRuns());
     case 'help': return V.help(G);
     case 'town': return V.town(G, ui);
@@ -90,13 +92,19 @@ function screenParts() {
     case 'deal': return V.deal(G, ui);
     case 'record': return V.record(G);
     case 'ledger': return V.ledger(G, ui, G.flips[ui.flip], false);
+    // A past run's record and its ledgers (gone, if another tab's runs pushed it out: the menu).
+    case 'past': case 'past-ledger': {
+      const rec = getRecords().find(e => e.seed === ui.past), row = getRuns().find(r => r.seed === ui.past);
+      if (!rec || !row || (ui.screen === 'past-ledger' && !rec.flips[ui.flip])) { ui.screen = 'title'; return V.title(G, ui, getRuns(), getRecords()); }
+      return ui.screen === 'past' ? V.record(rec, row) : V.ledger(rec, ui, rec.flips[ui.flip], false, true);
+    }
     default: return V.town(G, ui);
   }
 }
 
 // The sheet over the screen, if any, and whether tapping outside it closes it.
 function sheet() {
-  if (!G || ['title', 'help', 'modes'].includes(ui.screen)) return [null];
+  if (!G || OFF_RUN.includes(ui.screen)) return [null];
   // The end card stays off the record and its ledgers, which it offers to show.
   if ((G.over || (G.won && !G.wonSeen)) && !G.deal && !['record', 'ledger'].includes(ui.screen)) return [V.endCard(G)];
   if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) return [V.decision(G, ui)];
@@ -166,11 +174,11 @@ function dealMoved() {
 function draw() {
   if (ui.area !== lastArea) { ui.split = null; lastArea = ui.area; }
   const toTop = dealMoved();
-  if (G && !['title', 'help', 'modes'].includes(ui.screen)) {
+  if (G && !OFF_RUN.includes(ui.screen)) {
     if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
     if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
   }
-  document.body.classList.toggle('show-foot', ['title', 'help', 'modes'].includes(ui.screen));
+  document.body.classList.toggle('show-foot', OFF_RUN.includes(ui.screen));
   const t = V.header(G, ui);
   if (t !== lastTop) { top.innerHTML = t; lastTop = t; }
   top.hidden = !t;
@@ -191,8 +199,20 @@ function save() {
   const text = JSON.stringify(G);
   if (caughtUp(text)) return false;
   committed = text;
-  if (store.put(KEY, text)) lastText = text; else unsaved();
+  if (putSave(text)) lastText = text; else unsaved();
   return true;
+}
+// The run being played comes first: with site data full, the past runs' records stored beside it make room for it,
+// oldest first.
+function putSave(text) {
+  if (store.put(KEY, text)) return true;
+  for (let recs = S.readRecords(store.get(RECORDS)); recs.length;) {
+    recs = recs.slice(0, -1);
+    if (!store.set(RECORDS, recs)) store.del(RECORDS);
+    memRecords = recs;
+    if (store.put(KEY, text)) return true;
+  }
+  return false;
 }
 // The first save in a run that the browser won't keep says so, once (the viewer's snapshot keeps it there).
 let warned = null;
@@ -221,7 +241,7 @@ function adopt(next, text) {
   ui.running = false;
   G = next; lastText = committed = text;
   Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, confirmSell: null, listPrice: null });
-  if (!['title', 'help', 'modes', 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
+  if (![...OFF_RUN, 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
   render();
   toast(MOVED);
 }
@@ -230,7 +250,7 @@ window.addEventListener('storage', e => {
     if (!e.newValue || e.newValue === lastText) return;
     const next = S.loadSave(e.newValue);
     if (next) adopt(next, e.newValue);
-  } else if (e.key === RUNS) { memRuns = null; if (['title', 'modes'].includes(ui.screen)) render(); }
+  } else if (e.key === RUNS || e.key === RECORDS) { memRuns = null; memRecords = null; if (['title', 'modes', 'past', 'past-ledger'].includes(ui.screen)) render(); }
 });
 
 // An action (or a week on the clock) that throws partway could leave the run half-changed: it goes back to the run as
@@ -325,9 +345,19 @@ function newRun(mode) {
 let memRuns = null;
 function getRuns() { const r = memRuns ?? store.get(RUNS); return Array.isArray(r) ? r.filter(x => x && typeof x === 'object') : []; }
 function putRuns(list) { memRuns = list; store.set(RUNS, list); }
+// A run that ended (not one that made $1M and plays on) keeps its record too, for the last five.
 function recordRun(result) {
-  const runs = S.recordRun(getRuns(), G, result, Date.now());
-  if (runs) putRuns(runs);
+  const at = Date.now(), runs = S.recordRun(getRuns(), G, result, at);
+  if (!runs) return;
+  putRuns(runs);
+  if (result !== 'won') putRecords(S.archiveRun(getRecords(), G, result, at));
+}
+// Past runs' records, the same way (sim.js archiveRun). With site data full, the oldest go until the rest fit.
+let memRecords = null;
+function getRecords() { return S.readRecords(memRecords ?? store.get(RECORDS)); }
+function putRecords(list) {
+  memRecords = list;
+  for (let l = list; !store.set(RECORDS, l) && l.length;) l = l.slice(0, -1);
 }
 
 // ---------- Actions ----------
@@ -494,6 +524,9 @@ const actions = {
     if (commit()) underTop(main.querySelector('section[data-k="listings"] h2'));
   },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
+  // A past run's record, and one of its ledgers.
+  past: el => { stop(); ui.past = +el.dataset.seed; ui.screen = 'past'; render(); window.scrollTo(0, 0); },
+  'past-flip': el => { ui.flip = +el.dataset.i; ui.screen = 'past-ledger'; render(); window.scrollTo(0, 0); },
 };
 
 // Milestones reached, in a toast: 'Milestone: your first flip that made money.'
@@ -628,9 +661,10 @@ function start(data) {
   const back = !G && data?.G ? S.loadSave(data.G) : null;
   if (back) { G = back; committed = JSON.stringify(G); ui.screen = G.over ? 'title' : G.deal ? 'deal' : 'town'; }
   if (Array.isArray(data?.runs) && !Array.isArray(store.get(RUNS))) memRuns = data.runs;
+  if (Array.isArray(data?.records) && !Array.isArray(store.get(RECORDS))) memRecords = data.records;
   render();
 }
-window.claude?.hot?.snapshot?.(() => ({ G, runs: getRuns() }));
+window.claude?.hot?.snapshot?.(() => ({ G, runs: getRuns(), records: getRecords() }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 if (!document.documentElement.hasAttribute('data-single') && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

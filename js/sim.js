@@ -2014,6 +2014,47 @@ export function recordRun(runs, G, result, at = 0) {
 // The fastest run to $1M.
 export const bestRun = runs => runs.filter(r => r.result === 'won' && Number.isFinite(r.weeks)).sort((a, b) => a.weeks - b.weeks || a.flips - b.flips)[0] || null;
 
+// What the record says besides the flips, worked out from the run as it stands: each rental's line (rentRows: its
+// address, neighborhood, weeks rented, what it clears a month now, its worth at the agent's number, what's owed on it,
+// what it has cleared so far), the cash the rentals have moved (inRentals), the cash before the house on the go
+// (before) and that house's address (house, or null).
+export function recordFacts(G) {
+  const rent = rentalsOf(G);
+  return {
+    rentRows: rent.map(r => ({
+      address: r.house.address, hood: r.house.hood, weeks: rentedWeeks(r.rental, G.week), net: round(rentalMonth(r).net, 10),
+      worth: agentRange(G, r).mid, owe: r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0, sofar: round(r.ledger.rent - r.ledger.rentCosts, 10),
+    })),
+    inRentals: rent.reduce((s, r) => s + ownCash(G, r), 0),
+    before: G.cash - (G.deal ? ownCash(G, G.deal) : 0),
+    house: G.deal?.house?.address || null,
+  };
+}
+
+// Past runs' records (stored apart from the run, under their own key): the last RECORDS runs that ended, newest first,
+// each kept whole enough to read again as its record, read-only: its flips with their ledgers, its cash over time, its
+// milestones, how it ended, and what recordFacts says. Found by the run's seed, as its line in Past runs is. Returns
+// the new list.
+export const RECORDS = 5;
+export function archiveRun(records, G, result, at = 0) {
+  const entry = {
+    seed: G.seed, ...(G.mode ? { mode: G.mode } : {}), start: startCash(G), at, result,
+    week: G.week, cash: Math.round(G.cash), worth: worth(G), won: G.won, over: G.over,
+    flips: G.flips, history: G.history, marks: marksOf(G), ...recordFacts(G),
+  };
+  return [entry, ...records.filter(e => e.seed !== G.seed)].slice(0, RECORDS);
+}
+// The stored records that can be read: each with its seed, its numbers and lists, and flips whose ledgers can be drawn.
+// Anything else in the list is left out.
+const isLedger = f => isObj(f) && isObj(f.house) && isObj(f.levels) && isObj(f.startLevels) && Array.isArray(f.lines) && Array.isArray(f.perArea) && Array.isArray(f.lessons) && Number.isFinite(f.profit) && HOODS[f.hood];
+export function readRecords(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(e => isObj(e) && Number.isFinite(e.seed) && Number.isInteger(e.week) && Number.isFinite(e.cash) && Number.isFinite(e.start)
+    && Array.isArray(e.flips) && e.flips.every(isLedger) && Array.isArray(e.history) && e.history.every(p => isObj(p) && Number.isFinite(p.w) && Number.isFinite(p.c))
+    && Array.isArray(e.marks) && e.marks.every(m => isObj(m) && typeof m.id === 'string' && Number.isFinite(m.w)) && Array.isArray(e.rentRows)
+    && Number.isFinite(e.inRentals) && Number.isFinite(e.before));
+}
+
 // ---------- Bits ----------
 function note(d, w, text, tone = 'info') { d.log.push({ w, text, tone }); if (d.log.length > 200) d.log.shift(); }
 export function money(n, opts = {}) {
