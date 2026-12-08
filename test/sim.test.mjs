@@ -2481,6 +2481,35 @@ test('in a long career prices level off and keep moving instead of freezing at a
   assert.ok(med(y30) > 1.6 && med(y30) < 2.1, `median at year 30: ${med(y30).toFixed(2)}`);
 });
 
+// Work and problem costs follow the market as it stood when the house came on the market: prices up 30% means work up
+// about 23%, so a long career doesn't get easier every year. A house already listed or bought keeps its prices, and a
+// house from a save made before this was kept costs what it did. Prices can climb past 2.5 times now (the stop is at 4).
+test('work costs follow the market a house came on the market in', () => {
+  const at = index => { const m = M.newMarket(); m.index = index; return M.makeListing(new M.Rng(4242), 'railside', m, 0, 1).house; };
+  const a = at(1), b = at(1.3);
+  assert.equal(a.costIdx, 1);
+  assert.equal(b.costIdx, M.round(1.3 ** 0.8, 0.001));
+  // Both are rounded to the $100, as prices are.
+  const up = (x, y, what) => assert.ok(Math.abs(y - x * b.costIdx) <= 50 * b.costIdx + 50, `${what}: ${x} became ${y} with prices up 30%`);
+  for (const [area, tier] of [['kitchen', 2], ['baths', 2], ['roof', 2], ['electric', 2], ['curb', 1]]) up(M.tierCost(a, area, tier), M.tierCost(b, area, tier), area);
+  for (const iid of ['sewer', 'knob', 'decking']) up(M.issueCost(a, iid), M.issueCost(b, iid), iid);
+  assert.ok(Math.abs(b.costIdx - 1.23) < 0.01);
+  // The town's new listings are priced at today's market; the house you're on keeps the market it was listed in.
+  const G = playRun(5 * 7919, { stop: g => g.deal?.phase === 'reno' });
+  const was = M.tierCost(G.deal.house, 'kitchen', 2);
+  G.market.index *= 1.3;
+  assert.equal(M.tierCost(G.deal.house, 'kitchen', 2), was);
+  // A save from before costs followed the market.
+  const old = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8')).deal.house;
+  assert.equal(old.costIdx, undefined);
+  assert.equal(M.tierCost(old, 'kitchen', 2), M.tierCost({ ...old, costIdx: 1 }, 'kitchen', 2));
+  // The cap on prices is 4 times where they started.
+  const m = M.newMarket();
+  Object.assign(m, { index: 3.9, trend: 0.012 });
+  for (let mo = 1; mo <= 24; mo++) { M.stepMarket(m, new M.Rng(mo), mo * 4); m.trend = 0.012; }
+  assert.ok(m.index > 2.5 && m.index <= 4, `index ${m.index}`);
+});
+
 // A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop.
 test('a market headline goes in the notes of the house you own', () => {
   let seen = 0;

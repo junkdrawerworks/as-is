@@ -31,8 +31,13 @@ export function tierCost(h, area, tier, from = h.levels[area]) {
   // Worse shape means more demo, more prep, more of everything.
   if (isSystem(area)) { if (tier === 1) cost *= from <= 0 ? 1.8 : from === 1 ? 1.3 : 1; }
   else cost *= from <= 0 ? 1.35 : from === 1 ? 1.15 : 1;
-  return round(cost * HOODS[h.hood].costF, 100);
+  return round(cost * HOODS[h.hood].costF * workIndex(h), 100);
 }
+
+// What work costs on a house follows the market as it stood when the house came on the market (costIdx, kept on the
+// house): prices up 30% means work up about 23%. A house from a save made before it was kept costs what it did.
+export const costIndex = market => Math.round(1000 * market.index ** 0.8) / 1000;
+const workIndex = h => h.costIdx ?? 1;
 
 // Crew-weeks of work: a crew that does two crew-weeks a week finishes a four-crew-week kitchen in two.
 export function tierWeeks(h, area, tier) {
@@ -244,7 +249,8 @@ export function newMarket() {
 const MOODS = ['Cooling', 'Flat', 'Steady', 'Hot'];
 // The trend is pulled toward about 3.4% a year. Once prices pass 1.4 times where they started, the pull eases off, to
 // nothing at 1.9 times and below it past that, so prices level off near 1.9 times and keep moving up and down. (A hard
-// stop at 2.5 times froze them for months at a time in long careers while the card said Steady or Hot.)
+// stop at 2.5 times froze them for months at a time in long careers while the card said Steady or Hot. The stop is
+// at 4 times now, out of reach, since work costs follow prices: see costIndex.)
 export const ceilingPull = index => (index > 1.4 ? 0.0028 * Math.log(index / 1.4) / Math.log(1.9 / 1.4) : 0);
 export function stepMarket(m, rng, week) {
   let news = '';
@@ -255,7 +261,7 @@ export function stepMarket(m, rng, week) {
   if (shock < 0) { dr -= rng.float(0.4, 0.7); news = 'Rates dropped. Buyers are back out looking.'; }
   m.rate = clamp(m.rate + dr, 4.2, 9.5);
   m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.08 * (0.0028 - ceilingPull(m.index) - m.trend) - dr * 0.004, -0.012, 0.012);
-  m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 2.5);
+  m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 4);
   // The mood follows the slow trend, and agrees with the month's headline: a jump in rates makes it at most Flat (Cooling
   // for a jump of 0.6 points or more), a drop at least Steady. It's only shown: nothing in the rules reads it.
   let mood = m.trend > 0.006 ? 3 : m.trend > 0.0015 ? 2 : m.trend > -0.002 ? 1 : 0;
@@ -272,7 +278,7 @@ export const demand = m => Math.exp(-0.28 * (m.rate - 6.4));
 // ---- Houses and listings ----
 const half = (rng, lo, hi) => lo + 0.5 * rng.int(0, Math.round((hi - lo) * 2));
 
-export function makeHouse(rng, hoodId, id) {
+export function makeHouse(rng, hoodId, id, market = null) {
   const hood = HOODS[hoodId];
   const style = rng.pick(hood.styles);
   const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
@@ -301,6 +307,7 @@ export function makeHouse(rng, hoodId, id) {
     },
     issues: [],
   };
+  if (market) h.costIdx = costIndex(market);
   // What's behind the walls. Rougher houses hide more.
   const mult = { cosmetic: 0.6, tired: 0.85, distressed: 1.2, partial: 0.75, estate: 0.9 }[kind];
   for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
@@ -321,13 +328,13 @@ export function issueCost(h, iid) {
   const is = ISSUES[iid];
   let c = is.extra + (is.perRoof || 0) * roofArea(h);
   if (iid === 'hx') c += 1200;
-  return round(c * HOODS[h.hood].costF, 100);
+  return round(c * HOODS[h.hood].costF * workIndex(h), 100);
 }
 
 const nice = p => (p < 100000 ? round(p, 500) : round(p, 1000) - 100);
 
 export function makeListing(rng, hoodId, market, week, id) {
-  const house = makeHouse(rng, hoodId, id);
+  const house = makeHouse(rng, hoodId, id, market);
   const kind = rng.weighted({ motivated: 2.2, normal: 5, hot: 2 });
   const k = { motivated: rng.float(0.69, 0.76), normal: rng.float(0.74, 0.82), hot: rng.float(0.83, 0.9) }[kind];
   const plan = bestPlan(house, house.levels, market);
@@ -348,7 +355,7 @@ export function makeComps(rng, market) {
     const hood = HOODS[hid];
     const list = [];
     for (const lvl of rng.shuffle([1.4, 2, 3, 3.6, 4, 4.6, 5]).slice(0, 4)) {
-      const h = makeHouse(rng, hid, 0);
+      const h = makeHouse(rng, hid, 0, market);
       const L = {};
       for (const a of FINISHES) L[a] = clamp(Math.round(lvl + rng.normal(0, 0.35)), 0, 5);
       for (const a of SYSTEMS) L[a] = lvl < 2.5 ? rng.int(1, 3) : rng.int(3, 4);
