@@ -1193,6 +1193,40 @@ test('the top crew\'s updated and high-end finishes count half a level better, s
   assert.ok(small.length > 100 && !small.some(Boolean), `Halvorsen ahead on ${small.filter(Boolean).length} of ${small.length} small houses`);
 });
 
+// Staging cost $2,200 and $70 a week whatever the house: on a big Ridgeline house it added about $7,400 a flip, and on
+// a small Railside one it lost about $2,100. It's priced by size now, $1.10 a square foot up front and 3 cents a week,
+// and the Stage it box and How it works say what it costs the house in front of you. A house staged in an older save
+// goes on paying the $70 a week it was staged at.
+test('staging is priced by the size of the house', () => {
+  assert.deepEqual(S.stagingCost({ sqft: 820 }), { upfront: 900, weekly: 25 });
+  assert.deepEqual(S.stagingCost({ sqft: 3300 }), { upfront: 3600, weekly: 99 });
+  let n = 0;
+  for (let seed = 1; seed <= 20 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 7 + 3);
+    if (G?.deal?.phase !== 'ready') continue;
+    const d = G.deal, h = d.house, c = S.stagingCost(h);
+    const ready = V.deal(G, { screen: 'deal', tab: 'outside', open: {}, stage: true }).map(p => p[1]).join('');
+    assert.ok(ready.includes(`<b>Stage it</b> · ${S.money(c.upfront)} up front and ${S.money(c.weekly)} a week for this house.`), `seed ${seed}: the Stage it box doesn't give this house's price`);
+    assert.ok(V.help(G)[0][1].includes(`For ${h.address}, ${h.sqft.toLocaleString('en-US')} sq ft: ${S.money(c.upfront)} and ${S.money(c.weekly)} a week.`), `seed ${seed}: How it works doesn't give this house's price`);
+    const cash = G.cash;
+    S.listHouse(G, S.agentRange(G, d).mid, true);
+    assert.equal(cash - G.cash, c.upfront);
+    assert.equal(d.ledger.staging, c.upfront);
+    const burn = S.weeklyBurn(G);
+    d.staged = false; const bare = S.weeklyBurn(G); d.staged = true;
+    assert.ok(Math.abs(burn - bare - c.weekly) <= 1, `seed ${seed}: a week costs ${burn - bare} more staged, not ${c.weekly}`);
+    S.tick(G);
+    assert.equal(d.ledger.staging, c.upfront + c.weekly, `seed ${seed}: a week listed should cost ${c.weekly} for staging`);
+    // Staged in a save from before staging was priced by size: the old $70 a week.
+    delete d.stageWeekly;
+    const was = d.ledger.staging;
+    if (!d.pending && S.canTick(G) && d.phase === 'listed') { S.tick(G); assert.equal(d.ledger.staging - was, 70); }
+    n++;
+  }
+  assert.equal(n, 3);
+  assert.ok(V.help()[0][1].includes('That\'s $900 and $25 a week for an 820 sq ft cottage, $3,600 and $99 a week for a 3,300 sq ft house up the ridge.'));
+});
+
 // A house just bought (inspection waived), with the plan a sharp investor would run, before the work starts.
 function justBought(seed) {
   const G = S.newGame(seed);

@@ -103,7 +103,14 @@ function runLine(r, live = false) {
   return `<b>${r.result === 'quit' ? 'Started over' : 'Went broke'}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · ${r.result === 'quit' && housed ? `worth ${short(e.worth)}` : `ended with ${short(r.cash)}`}`;
 }
 
-export function help() {
+// What staging costs the house in front of you (your own, else an example at each end of the town's sizes).
+function stagingFor(G) {
+  const h = G?.deal?.house;
+  const at = x => { const c = S.stagingCost(x); return `${$(c.upfront)} and ${$(c.weekly)} a week`; };
+  return h ? `For ${esc(h.address)}, ${h.sqft.toLocaleString('en-US')} sq ft: ${at(h)}.` : `That's ${at({ sqft: 820 })} for an 820 sq ft cottage, ${at({ sqft: 3300 })} for a 3,300 sq ft house up the ridge.`;
+}
+
+export function help(G) {
   return [['help', `<div class="page prose">
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
@@ -121,7 +128,7 @@ export function help() {
       <dt>Comps</dt><dd>Recent sales of similar houses in the neighborhood. The agent prices from them, and so do buyers and appraisers.</dd>
       <dt>FHA buyers</dt><dd>Buyers with a loan insured by the Federal Housing Administration and a small down payment. Their appraiser can require safety repairs before the loan closes, and on a house built before 1978, peeling paint scraped and repainted. A federal rule against quick flips keeps them from signing in the first 90 days after you buy a house.</dd>
       <dt>Appraisal</dt><dd>The buyer's lender's own estimate of what the house is worth. If it comes in under the price you agreed, the lender won't lend on the gap.</dd>
-      <dt>Staging</dt><dd>Renting furniture so the house shows like a home: ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</dd>
+      <dt>Staging</dt><dd>Renting furniture so the house shows like a home, priced by its size: about $1.10 a square foot up front and 3 cents a square foot a week. ${stagingFor(G)} Buyers pay a little more and show up a little faster.</dd>
       <dt>Selling as-is</dt><dd>Selling to an investor without finishing or listing it. Fast and cheap to close, at the investor's price, which leaves room for their profit.</dd>
     </dl>
     <p class="fine">The town, the streets and the people are made up. The numbers are a model, close enough to real life to teach the shape of it, and not advice.</p>
@@ -621,7 +628,7 @@ function ready(G, d, ui) {
     ${comps(G, d.house.hood)}
     ${priceField(price, a.mid)}
     ${saleLine(G, d, price, ui.stage)}
-    <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</span></label>
+    <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.stagingCost(d.house).upfront)} up front and ${$(S.stagingCost(d.house).weekly)} a week for this house. Buyers pay a little more and show up a little faster.</span></label>
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
@@ -654,7 +661,7 @@ function rentLine(rt) {
 // the credits a buyer's inspector will want for what's known. It follows the typing (data-live).
 function saleLine(G, d, price, stage) {
   const weeks = S.sellWeeks(d.house), credits = S.expectedCredits(d);
-  const net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? S.STAGING.upfront + S.STAGING.weekly * weeks : 0);
+  const sc = S.stagingCost(d.house), net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? sc.upfront + sc.weekly * weeks : 0);
   const result = !round(net, 500) ? 'At this price the flip about breaks even' : `At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip`;
   return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">${result}, if it sells and closes in about ${plural(weeks, 'week')}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
 }

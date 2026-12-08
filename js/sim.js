@@ -20,7 +20,11 @@ export const INSPECTIONS = {
   general: { name: 'General inspection', fee: 450, blurb: 'Finds a good share of what\'s hiding, not all of it.' },
   full: { name: 'Full inspection + sewer scope', fee: 1100, blurb: 'Adds a camera down the sewer line and a structural look.' },
 };
-export const STAGING = { upfront: 2200, weekly: 70 };
+// Staging, priced by the size of the house: $1.10 a square foot up front and 3 cents a square foot a week while it's
+// listed. A house staged in a save from before it was priced by size goes on paying the $70 a week it was staged at.
+export const STAGING = { upfront: 1.1, weekly: 0.03, oldWeekly: 70 };
+export const stagingCost = h => ({ upfront: round(STAGING.upfront * h.sqft, 100), weekly: round(STAGING.weekly * h.sqft, 1) });
+const stagedWeekly = d => d.stageWeekly ?? STAGING.oldWeekly;
 // What an FHA lender's scrape-and-repaint of peeling paint costs, as a share of that area's Refresh.
 export const PEELING = 0.6;
 
@@ -333,7 +337,7 @@ function holding(G, d, rng) {
   pay(G, d, w.tax, 'tax');
   pay(G, d, w.insurance, 'insurance');
   pay(G, d, w.utilities, 'utilities');
-  if (d.staged && d.phase === 'listed') pay(G, d, STAGING.weekly, 'staging');
+  if (d.staged && d.phase === 'listed') pay(G, d, stagedWeekly(d), 'staging');
   // Hard money is a one-year loan. Past that, each extra quarter costs a point.
   if (d.loan && !d.loan.refi && G.week - d.loan.start >= HM.term + 13 * d.loan.ext) {
     const fee = round(drawn * 0.01, 10);
@@ -700,7 +704,11 @@ export function listHouse(G, price, staged) {
     // early, the showings and offers in its first four weeks; passed, the best offer you let go (see offerChoice).
     d.sale = { price, start: price, week: G.week, weeks: 0, showings: 0, offers: 0, drops: 0, agentMid: agentRange(G, d).mid, early: { showings: 0, offers: 0 } };
     d.staged = !!staged;
-    if (staged) pay(G, d, STAGING.upfront, 'staging');
+    if (staged) {
+      const c = stagingCost(d.house);
+      pay(G, d, c.upfront, 'staging');
+      d.stageWeekly = c.weekly;
+    }
     d.phase = 'listed';
     note(d, G.week, `Listed at ${money(price)}${staged ? ', staged' : ''}.`, 'info');
   } else if (price !== d.sale.price) {
@@ -1625,5 +1633,5 @@ export function weeklyBurn(G) {
   const drawn = d.loan ? d.loan.purchase + d.loan.reno : 0;
   if (d.phase === 'renting') return Math.round(d.price * HOODS[d.house.hood].tax / 52 + d.price * 0.005 / 52 + (d.loan ? d.loan.purchase * d.loan.rate / 52 + (d.loan.priv || 0) * 0.15 / 52 : 0));
   const w = sumObj(weeklyHolding(d.house, d.price, drawn, d.loan?.rate));
-  return Math.round(w + (d.loan?.priv ? d.loan.priv * 0.15 / 52 : 0) + (d.staged && d.phase === 'listed' ? STAGING.weekly : 0));
+  return Math.round(w + (d.loan?.priv ? d.loan.priv * 0.15 / 52 : 0) + (d.staged && d.phase === 'listed' ? stagedWeekly(d) : 0));
 }

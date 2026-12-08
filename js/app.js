@@ -77,7 +77,7 @@ function live(el, html) {
 function screen() {
   switch (ui.screen) {
     case 'title': return V.title(G, ui, getRuns());
-    case 'help': return V.help();
+    case 'help': return V.help(G);
     case 'town': return V.town(G, ui);
     case 'listing': return V.listing(G, ui);
     case 'plan': return V.plan(G, ui);
