@@ -4,7 +4,7 @@
 import { Rng } from './rng.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, CONTRACTORS, ISSUES, TIER_TARGET,
-  START_CASH, GOAL, BROKE_BELOW, isSystem, levelName, tierName,
+  START_CASH, GOAL, BROKE_BELOW, LENDER, isSystem, levelName, tierName,
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice, hiddenOdds, HIDDEN,
@@ -141,6 +141,8 @@ export function lenderArv(G, h, levels = h.levels) {
   return value(h, levelsAfter(levels, bestPlan(h, levels, G.market)), G.market, { hidden: false });
 }
 
+// The terms of an offer. capped: the price is over what the hard-money lender lends on for now (lenderLimit), so the
+// offer can't go with hard money; the loan it would have been is still worked out, for the offer sheet to show.
 export function offerTerms(G, listing, amount, financing, inspection) {
   const h = listing.house;
   const fee = INSPECTIONS[inspection].fee;
@@ -154,31 +156,57 @@ export function offerTerms(G, listing, amount, financing, inspection) {
   const need = cashAtClosing + fee;
   // Hard-money lenders want to see about three months of payments left in the bank after closing, at today's rate.
   const reserve = loan ? round(13 * sumObj(weeklyHolding(h, amount, loan, hmRate(G.market))), 1000) : 0;
-  return { amount, loan, points, closing, fee, cashAtClosing, need, reserve, ok: need + reserve <= G.cash, left: G.cash - need };
+  const capped = financing === 'hard' && !lends(G, amount) ? lenderLimit(G).cap : 0;
+  return { amount, financing, loan, points, closing, fee, cashAtClosing, need, reserve, capped, ok: !capped && need + reserve <= G.cash, left: G.cash - need };
+}
+// Why an offer's terms don't work, in a sentence (for terms that aren't ok).
+export const termsNo = (G, t) => (t.capped ? `${lenderLine(G)} Pay cash, or offer ${money(t.capped)} or less.`
+  : t.left < 0 ? 'You don\'t have the cash to close on that.' : 'The lender won\'t fund it without more cash in reserve.');
+
+// ---------- The lender's ladder ----------
+// The hard-money lender lends on houses priced up to a limit until you've sold enough at a profit (data.js LENDER):
+// a small bankroll starts on smaller houses, and the lender's steps are worth reaching. Counted from the flips, so a
+// run saved before the ladder has it as far as its flips go.
+export const atProfit = f => f.profit > 2000;
+export const soldAtProfit = G => G.flips.filter(atProfit).length;
+// The limit for now: the price it lends up to, and how many sales at a profit lift it (null once it lends on anything).
+export function lenderLimit(G) {
+  const n = soldAtProfit(G), i = LENDER.sold.findIndex(k => n < k);
+  return i < 0 ? null : { cap: LENDER.caps[i], sold: LENDER.sold[i], have: n };
+}
+export const lends = (G, amount) => { const l = lenderLimit(G); return !l || amount <= l.cap; };
+// How a listing is paid for when nothing says otherwise: hard money, or cash over the lender's limit.
+export const payWith = (G, amount) => (lends(G, amount) ? 'hard' : 'cash');
+const COUNT = ['none', 'one', 'two', 'three', 'four', 'five', 'six'];
+// 'Your lender: houses up to $225,000 until you've sold two at a profit.' (Nothing once it lends on anything.)
+export function lenderLine(G) {
+  const l = lenderLimit(G);
+  return l ? `Your lender: houses up to ${money(l.cap)} until you've sold ${COUNT[l.sold] || l.sold} at a profit.` : '';
 }
 
 // The least a listing can be bought for, the cheapest way in: hard money, the inspection waived (which a seller counts
-// as worth 1.5% of the price), at the lowest price its seller would take. Returns that offer's terms; ok says whether
-// your cash covers it.
+// as worth 1.5% of the price), at the lowest price its seller would take; over the lender's limit, cash (which a seller
+// counts as worth another 1.5%). Returns that offer's terms; ok says whether your cash covers it.
 export function cheapestBuy(G, l) {
   const reserve = l.kind === 'hot' ? l.reserve : l.reserve * (1 + 0.012 * (l.lowballs || 0));
-  return offerTerms(G, l, Math.ceil(reserve / (1 + SELLER_EDGE) / 100) * 100, 'hard', 'none');
+  const hard = offerTerms(G, l, Math.ceil(reserve / (1 + SELLER_EDGE) / 100) * 100, 'hard', 'none');
+  return hard.capped ? offerTerms(G, l, Math.ceil(reserve / (1 + 2 * SELLER_EDGE) / 100) * 100, 'cash', 'none') : hard;
 }
 export const withinReach = (G, l) => cheapestBuy(G, l).ok;
 // The offer the offer sheet starts at: 94% of asking, or 3% over on a hot listing, whose sellers take the best of several
 // sealed offers, always above asking (to the $500).
 export const startingOffer = l => Math.round(l.asking * (l.kind === 'hot' ? 1.03 : 0.94) / 500) * 500;
 // What it takes to close on a listing, as its card says it: the offer sheet's own terms at its starting offer, with hard
-// money and the inspection waived. need is the cash it takes at closing, and reserve what the lender wants left over
-// after it; ok, whether you have both.
-export const closeTerms = (G, l) => offerTerms(G, l, startingOffer(l), 'hard', 'none');
+// money (cash over the lender's limit) and the inspection waived. need is the cash it takes at closing, and reserve what
+// the lender wants left over after it; ok, whether you have both.
+export const closeTerms = (G, l) => offerTerms(G, l, startingOffer(l), payWith(G, startingOffer(l)), 'none');
 
 export function makeOffer(G, listingId, amount, financing, inspection) {
   return withRng(G, rng => {
     const l = G.listings.find(x => x.id === listingId);
     if (!l || G.deal) return { status: 'error', text: 'That house isn\'t available.' };
     const t = offerTerms(G, l, amount, financing, inspection);
-    if (!t.ok) return { status: 'error', text: t.left < 0 ? 'You don\'t have the cash to close on that.' : 'The lender won\'t fund it without more cash in reserve.' };
+    if (!t.ok) return { status: 'error', text: termsNo(G, t) };
     const eff = amount * (1 + (financing === 'cash' ? SELLER_EDGE : 0) + (inspection === 'none' ? SELLER_EDGE : 0));
     if (l.kind === 'hot') {
       if (eff >= l.reserve) return accept(G, l, amount, financing, inspection, rng);
@@ -221,7 +249,8 @@ export function takeCounter(G, listingId) {
     const l = G.listings.find(x => x.id === listingId);
     if (!l?.counter) return { status: 'error' };
     const { amount, financing, inspection } = l.counter;
-    if (!offerTerms(G, l, amount, financing, inspection).ok) return { status: 'error', text: 'You don\'t have the cash to close at that price.' };
+    const t = offerTerms(G, l, amount, financing, inspection);
+    if (!t.ok) return { status: 'error', text: t.capped ? termsNo(G, t) : 'You don\'t have the cash to close at that price.' };
     return accept(G, l, amount, financing, inspection, rng);
   });
 }

@@ -11,6 +11,9 @@ import * as V from '../js/views.js';
 const total = lines => lines.reduce((s, l) => s + l.amount, 0);
 // A ledger adds up when its lines come to the cash that moved (each line is rounded, hence the slack).
 const adds = s => Math.abs(total(s.lines) - s.profit) <= s.lines.length + 2;
+// The lender's ladder climbed (four sales at a profit), for a test about something else that buys a big house with hard
+// money.
+const lifted = G => { G.flips.push(...Array.from({ length: 4 }, (_, i) => ({ address: `${i} Test St`, profit: 10000, sold: 200000, lines: [] }))); return G; };
 
 test('the value curve rewards meeting expectations and barely rewards going past them', () => {
   for (let d = -5; d < 3; d += 0.25) assert.ok(M.curve(d + 0.25) >= M.curve(d), `curve not rising at ${d}`);
@@ -1276,7 +1279,7 @@ test('no address is used twice in a run', () => {
 });
 
 test('a second lowball is turned down again, and the seller can still be asked', () => {
-  const G = S.newGame(5);
+  const G = lifted(S.newGame(5));
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
   const low = Math.round(l.asking * 0.5 / 500) * 500;
   assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, `The seller turned down ${S.money(low)} flat.`);
@@ -1344,7 +1347,7 @@ test('a listing remembers the offer you made', () => {
 // A seller whose reserve has crept over the asking price (lowballs firm it up; a price cut drops the reserve less than
 // the asking) caps the counter at the asking price, which can be under the offer: then it takes the offer instead.
 test('a seller never counters below the offer it was sent', () => {
-  const G = S.newGame(5);
+  const G = lifted(S.newGame(5));
   G.cash = 2e6;
   const l = G.listings.find(x => x.kind !== 'hot');
   l.reserve = l.asking * 1.03;
@@ -1355,7 +1358,7 @@ test('a seller never counters below the offer it was sent', () => {
   // And across a year of ordinary listings, offered at the offer sheet's Asking chip (the asking, to the $500).
   let checked = 0;
   for (let s = 0; s < 20; s++) {
-    const g = S.newGame(70000 + s);
+    const g = lifted(S.newGame(70000 + s));
     g.cash = 2e6;
     for (let m = 0; m < 12; m++) {
       S.waitMonth(g);
@@ -1465,7 +1468,7 @@ test('the offer sheet and How it works say the loan runs a year, and what winter
 // the job then runs out of cash partway. The offer sheet says so above the verdict, and with hard money only when the
 // lender's share of the work (what startWork holds back) leaves more for your cash than you'd have.
 test('paying cash that leaves less than the plan\'s work says so on the offer sheet', () => {
-  const G = S.newGame(37);
+  const G = lifted(S.newGame(37));
   G.cash = 500000;
   const l = G.listings.slice().sort((a, b) => b.asking - a.asking)[0];
   const plan = Object.fromEntries(AREA_IDS.map(a => [a, M.tierUseful(l.house.levels, a, 3) ? 3 : 0]));
@@ -1916,11 +1919,13 @@ test('each listing says what it takes to close, and which are out of reach', () 
       const l = of(G, c), t = S.closeTerms(G, l), raw = t.need + t.reserve, line = c.match(/<div class="meta close">(.*?)<\/div>/)[1];
       if (t.ok) {
         near++;
-        assert.ok(c.startsWith('" data-act') && line === `About ${S.money(Math.min(Math.round(raw / 500) * 500, Math.floor(G.cash / 500) * 500))} to close`, line);
+        // Over the lender's limit (a house priced over $225,000 on a new run), it's cash.
+        const need = S.money(Math.min(Math.round(raw / 500) * 500, Math.floor(G.cash / 500) * 500));
+        assert.ok(c.startsWith('" data-act') && line === (t.financing === 'cash' ? `<b>Cash only:</b> about ${need} to close` : `About ${need} to close`), line);
         assert.ok(raw <= G.cash);
       } else {
         far++;
-        assert.ok(c.startsWith(' far"') && line === `<b>Out of reach:</b> ${S.money(Math.ceil(raw / 500) * 500)} to close`, line);
+        assert.ok(c.startsWith(' far"') && line === `<b>Out of reach:</b> ${S.money(Math.ceil(raw / 500) * 500)} to close${t.financing === 'cash' ? ', cash only' : ''}`, line);
         assert.ok(Math.ceil(raw / 500) * 500 > G.cash);
       }
     }
@@ -1946,7 +1951,7 @@ test('each listing says what it takes to close, and which are out of reach', () 
 // how much ('Cut $6,000'); an older cut keeps the plain Reduced tag, and the key under the first tagged card explains
 // them. A run's first month has nothing new. A listing cut in a save from before the cut was kept says Reduced.
 test('after a month turns, new listings and this month\'s price cuts are marked', () => {
-  const tags = G => Object.fromEntries(V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').split('<button class="card"').slice(1).map(c => [+c.match(/data-id="(\d+)"/)[1], (c.match(/<span class="tag (\w+)">([^<]*)<\/span>/) || []).slice(1).join(':')]));
+  const tags = G => Object.fromEntries(V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').split('<button class="card').slice(1).map(c => [+c.match(/data-id="(\d+)"/)[1], (c.match(/<span class="tag (\w+)">([^<]*)<\/span>/) || []).slice(1).join(':')]));
   let checked = 0;
   for (let seed = 1; seed <= 60 && checked < 3; seed++) {
     const G = S.newGame(seed);
@@ -3476,7 +3481,7 @@ test('decision sheets say what each choice costs, in words', () => {
   const sub = (h, c) => h.match(new RegExp(`data-c="${c}"><span>[^<]*</span><small>([^<]*)</small>`))?.[1];
 
   // A budget crew walks off partway: each answer says what the new crew adds, and that's what it charges.
-  const G = S.newGame(21);
+  const G = lifted(S.newGame(21));
   G.cash = 1e6;
   const l = G.listings.slice().sort((a, b) => b.asking - a.asking).find(x => x.kind !== 'hot');
   l.draft = { plan: M.bestPlan(l.house, l.house.levels, G.market), contractor: 'budget' };
@@ -3625,4 +3630,40 @@ test('the agent\'s number chip is marked when the price is the agent\'s number',
   S.listHouse(F, S.agentRange(F, d).mid);
   const chips = [...V.deal(F, { screen: 'deal', tab: 'inside', open: { price: true } }).map(p => p[1]).join('').matchAll(/data-act="lp-set" data-v="\d+" aria-pressed="(\w+)">([^<]+)</g)];
   assert.deepEqual(chips.map(m => m[1] === 'true' && m[2]).filter(Boolean), ['Agent\'s number'], 'the agent\'s number chip isn\'t the one marked');
+});
+
+// The hard-money lender starts small: houses priced up to $225,000 until you've sold two at a profit, up to $425,000
+// until four, then anything; cash buys anything. A bigger house's card says it's cash only, the offer sheet starts on
+// cash for it and says why hard money won't do, and what's within reach counts cash for it.
+test('the lender lends on bigger houses as you sell at a profit', () => {
+  const G = S.newGame(11);
+  const flip = profit => ({ profit, sold: 200000, lines: [] });
+  assert.deepEqual(S.lenderLimit(G), { cap: 225000, sold: 2, have: 0 });
+  assert.equal(S.lenderLine(G), 'Your lender: houses up to $225,000 until you\'ve sold two at a profit.');
+  const big = G.listings.find(l => l.asking > 240000 && l.kind !== 'hot');
+  assert.ok(big, 'setup: no house over the limit');
+  G.cash = 2e6;
+  const t = S.offerTerms(G, big, 230000, 'hard', 'none');
+  assert.ok(!t.ok && t.capped === 225000 && t.loan > 0, 'hard money lent over the limit');
+  assert.equal(S.makeOffer(JSON.parse(JSON.stringify(G)), big.id, 230000, 'hard', 'none').text, 'Your lender: houses up to $225,000 until you\'ve sold two at a profit. Pay cash, or offer $225,000 or less.');
+  assert.ok(S.offerTerms(G, big, 230000, 'cash', 'none').ok, 'cash can\'t buy over the limit');
+  assert.ok(S.offerTerms(G, big, 225000, 'hard', 'none').ok, 'hard money refused at the limit');
+  // What it takes to close, and the cheapest way in, are cash for it.
+  assert.equal(S.closeTerms(G, big).financing, 'cash');
+  assert.equal(S.cheapestBuy(G, big).financing, 'cash');
+  const card = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').split('<button class="card').find(c => c.includes(`data-id="${big.id}"`));
+  assert.match(card, /<b>Cash only:<\/b> about \$[\d,]+ to close/);
+  const sheet = V.sheetHTML(V.offerSheet(G, { listing: big.id, offer: { amount: 230000, financing: 'hard', inspection: 'none', result: null } }));
+  assert.ok(sheet.includes('over your lender\'s $225,000 limit') && sheet.includes('Pay cash, or offer $225,000 or less.') && /send-offer" disabled/.test(sheet), 'the offer sheet doesn\'t say why');
+  assert.ok(V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').includes('Your lender: houses up to $225,000 until you\'ve sold two at a profit.'));
+  // A flip that broke even doesn't count; two that made money lift the limit, and four lift it altogether.
+  G.flips.push(flip(5000), flip(1500), flip(-8000));
+  assert.equal(S.lenderLimit(G).cap, 225000);
+  G.flips.push(flip(40000));
+  assert.deepEqual(S.lenderLimit(G), { cap: 425000, sold: 4, have: 2 });
+  assert.equal(S.lenderLine(G), 'Your lender: houses up to $425,000 until you\'ve sold four at a profit.');
+  G.flips.push(flip(3000), flip(90000));
+  assert.equal(S.lenderLimit(G), null);
+  assert.ok(S.offerTerms(G, big, 230000, 'hard', 'none').ok && S.lenderLine(G) === '');
+  assert.ok(!V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').includes('Your lender:'), 'the line stays once it lends on anything');
 });

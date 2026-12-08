@@ -183,6 +183,9 @@ g.hot:focus { outline: none; }
 .tag.stale { background: var(--soft); color: var(--muted); }
 .tag.new { background: var(--info); color: var(--on-color); }
 .first-run { margin: -2px 16px 12px; font-size: .95rem; }
+/* What the hard-money lender lends on for now, under For sale and on the offer sheet. */
+.wait .lender-line { margin: 0 0 12px; }
+.sheet .lender-line { margin: 2px 0 8px; }
 .cards .tag-legend { margin: -4px 4px 0; }
 .hot-note { margin: 8px 0 0; color: var(--down); font-weight: 600; }
 /* The last offer you made on a listing, on its page and the offer sheet. */

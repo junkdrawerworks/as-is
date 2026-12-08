@@ -5,6 +5,10 @@ export const START_CASH = 110000;
 export const GOAL = 1000000;
 export const START_DATE = Date.UTC(2027, 2, 1); // the first Monday of March 2027
 export const BROKE_BELOW = 20000; // with no house and less than this, no lender will touch you
+// The hard-money lender starts small and lends on bigger houses as you prove yourself: on houses priced up to caps[0]
+// until you've sold sold[0] at a profit (over $2,000 made, the ledger's Flipped or Thin), up to caps[1] until sold[1],
+// then on anything. Cash still buys anything.
+export const LENDER = { caps: [225000, 425000], sold: [2, 4] };
 
 // Four neighborhoods. ppsf: what an updated house sells for per square foot when the market index is 1.
 // expect: the finish level buyers here compare against (3 clean, 4 updated, 5 high-end).

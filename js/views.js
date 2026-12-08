@@ -210,10 +210,12 @@ export function town(G, ui) {
   const none = !d && !list.some(l => S.withinReach(G, l));
   const far = l => !d && (none || !S.closeTerms(G, l).ok);
   const later = S.rentalsOf(G).length ? 'Listings turn over every month, and your rentals run while you wait.' : null;
+  // What the hard-money lender lends on for now, under the houses (a bigger one's card says it's cash only).
+  const lender = S.lenderLine(G);
   out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
     ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
     <div class="cards">${list.map(l => card(G, l, far(l)) + (l === firstTagged ? legend : '')).join('')}</div>
-    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.'
+    <div class="wait">${lender ? `<p class="lender-line">${lender}</p>` : ''}<button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.'
       : none ? `Nothing here you can close on with ${$(G.cash)}. ${later || 'Listings turn over every month.'}`
         : later ? `Nothing worth buying? ${later}` : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
     ${G.passed.length ? `<details class="passed" data-details="passed"${ui.open?.passed ? ' open' : ''}><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
@@ -298,7 +300,7 @@ function card(G, l, far = false) {
   const tag = tagHTML(G, l);
   // To the $500, never under what it takes when it's out of reach, nor over your cash when it isn't (with no house on
   // the go), so the number agrees with the words beside the cash in the top bar.
-  const t = S.closeTerms(G, l), raw = t.need + t.reserve;
+  const t = S.closeTerms(G, l), raw = t.need + t.reserve, cash = t.financing === 'cash';
   const need = $(far ? Math.ceil(raw / 500) * 500 : G.deal ? round(raw, 500) : Math.min(round(raw, 500), Math.floor(G.cash / 500) * 500));
   return `<button class="card${far ? ' far' : ''}" data-act="listing" data-id="${l.id}">
     <div class="thumb">${exterior(h, h.levels, { label: h.address, fill: true })}</div>
@@ -308,7 +310,7 @@ function card(G, l, far = false) {
       <div class="meta">${facts(h)}</div>
       <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.offered ? offeredLine(l, true) : l.remark)}</i></div>
       ${planned(l) ? planLine(G, l) : ''}
-      <div class="meta close">${far ? `<b>Out of reach:</b> ${need} to close` : `About ${need} to close`}</div>
+      <div class="meta close">${far ? `<b>Out of reach:</b> ${need} to close${cash ? ', cash only' : ''}` : cash ? `<b>Cash only:</b> about ${need} to close` : `About ${need} to close`}</div>
     </div>
   </button>`;
 }
@@ -334,7 +336,7 @@ function offeredLine(l, short = false) {
 // 'Your plan: $28,000 of work · makes about $45,000 at asking' (on the card and the listing's bar), or with the work
 // as 'Work $28,000' (on the plan's own bar, where it's all plan).
 function planWords(G, l, work = c => `Your plan: ${$(c)} of work`) {
-  const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, 'hard'), o = outlook(p, l.asking);
+  const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)), o = outlook(p, l.asking);
   // A figure that rounds to nothing is 'about breaks even', not 'makes about $0'.
   if (!round(p.profit, 1000)) return `${work(p.cost)} · <b class="thin">about breaks even</b> at asking`;
   return `${work(p.cost)} · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}`;
@@ -391,7 +393,7 @@ export function listing(G, ui) {
   const draft = planned(l) ? l.draft : null;
   let numbers = '<p class="muted">Plan the work to see what it could sell for and what you\'d make.</p>';
   if (draft) {
-    const p = S.projections(G, h, h.levels, draft.plan, draft.contractor, l.asking, 'hard');
+    const p = S.projections(G, h, h.levels, draft.plan, draft.contractor, l.asking, S.payWith(G, l.asking));
     numbers = projBox(p, l.asking, 'at the asking price');
   }
   out.push(['facts', `<div class="page">
@@ -465,7 +467,7 @@ export function planTarget(G, ui) {
     const l = G.listings.find(x => x.id === ui.listing);
     if (!l) return null;
     const draft = l.draft || { plan: Object.fromEntries(AREA_IDS.map(a => [a, 0])), contractor: 'gc' };
-    return { draft: true, house: l.house, levels: l.house.levels, plan: draft.plan, contractor: draft.contractor, price: l.asking, financing: 'hard', obj: draft, listing: l };
+    return { draft: true, house: l.house, levels: l.house.levels, plan: draft.plan, contractor: draft.contractor, price: l.asking, financing: S.payWith(G, l.asking), obj: draft, listing: l };
   }
   const d = G.deal;
   if (!d) return null;
@@ -669,7 +671,7 @@ export function offerSheet(G, ui) {
   const makes = proj && !round(proj.profit, 1000) ? 'About breaks even at this price'
     : proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? ', a thin margin' : ''}`
     : 'Plan the work first to see what it makes';
-  const left = terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
+  const left = terms.capped ? `<b class="down">over your lender's ${$(terms.capped)} limit</b>` : terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
     : short ? `<b class="down">leaves ${$(terms.left)} for ${$(fromCash)} of work</b>` : `leaves ${$(terms.left)}`;
   const r = o.result;
   const parts = [
@@ -694,13 +696,13 @@ export function offerSheet(G, ui) {
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
-      ['financing', `<h4>Paying with</h4>
+      ['financing', `<h4>Paying with</h4>${S.lenderLimit(G) ? `<p class="small lender-line${terms.capped ? ' down' : ''}">${S.lenderLine(G)}</p>` : ''}
       <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at ${pctRate(hmRate(G.market))} + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', `No interest, and worth about ${+(S.SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. Ties up your money.`]].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
       ['inspection', `<h4>Inspection</h4>
       <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
       ${terms.reserve ? `<p class="small muted">The lender wants to see ${$(terms.reserve)} left over after closing, about three months of payments.</p>` : ''}
-      ${!terms.ok ? `<p class="warn">${terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 && !short ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
+      ${!terms.ok ? `<p class="warn">${terms.capped ? `Your lender won't lend on a house priced over ${$(terms.capped)} yet. Pay cash, or offer ${$(terms.capped)} or less.` : terms.left < 0 ? 'You don\'t have the cash to close at that price.' : `That leaves ${$(terms.left)}, under the lender's ${$(terms.reserve)} reserve.`}</p>` : terms.left < 15000 && !short ? '<p class="warn">That leaves almost nothing for carrying costs and surprises.</p>' : ''}`],
       ['actions', `<div class="actions pin"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="send-offer"${terms.ok ? '' : ' disabled'}>Send the offer</button></div>`],
     );
   }
