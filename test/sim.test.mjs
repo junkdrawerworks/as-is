@@ -1166,7 +1166,8 @@ test('listings say things written for their house, and never the same thing twic
   for (const k of ['motivated', 'normal', 'hot']) assert.ok(D.REMARKS[k].filter(r => !r.when).length >= 8, `${k}: fewer than eight remarks fit any house, so a full board could repeat one`);
   const all = Object.values(D.REMARKS).flat().map(r => r.t);
   assert.equal(new Set(all).size, all.length, 'two kinds of listing share a remark');
-  const fits = l => [l.kind, 'normal'].some(k => D.REMARKS[k].some(r => (!r.when || r.when(l.house)) && M.remarkText(r.t, l.house) === l.remark));
+  // (A hot listing still for sale a month later is an ordinary one that says it's still for sale.)
+  const fits = l => [l.kind, 'normal', ...(l.kind === 'normal' ? ['cooled'] : [])].some(k => D.REMARKS[k].some(r => (!r.when || r.when(l.house)) && M.remarkText(r.t, l.house) === l.remark));
   let boards = 0, specific = 0, n = 0;
   for (let s = 1; s <= 6; s++) {
     playRun(s * 7919, { style: 'casual', maxWeeks: 624, keepGoing: true, stop: G => {
@@ -1193,6 +1194,33 @@ test('listings say things written for their house, and never the same thing twic
   assert.ok(fresh.length >= 3, 'no new listings');
   for (const l of fresh) assert.notEqual(l.remark, 'Won\'t last.');
   assert.equal(new Set(fresh.map(l => l.remark)).size, fresh.length);
+});
+
+// A hot listing still for sale a month later said 'Won't last.' and took only one sealed offer over asking, however
+// long it sat. When the month turns it's an ordinary listing now: no Hot tag, a seller who takes an offer near asking,
+// and a remark that says it's still for sale.
+test('a hot listing that lasts a month turns into an ordinary one', async () => {
+  const D = await import('../js/data.js');
+  let found = 0;
+  for (let seed = 1; seed <= 200 && found < 5; seed++) {
+    const G = S.newGame(seed), hot = G.listings.filter(l => l.kind === 'hot');
+    if (!hot.length) continue;
+    S.waitMonth(G);
+    for (const l of hot.filter(x => G.listings.includes(x))) {
+      assert.equal(l.kind, 'normal');
+      assert.ok(l.reserve <= l.asking, `the seller still wants ${Math.round(l.reserve / l.asking * 100)}% of asking`);
+      assert.ok(D.REMARKS.cooled.concat(D.REMARKS.normal).some(r => M.remarkText(r.t, l.house) === l.remark) && !D.REMARKS.hot.some(r => M.remarkText(r.t, l.house) === l.remark), l.remark);
+      const card = V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').match(new RegExp(`data-id="${l.id}"[\\s\\S]*?</button>`))[0];
+      assert.ok(!card.includes('tag hot'), 'it still has a Hot tag');
+      // Asking now buys it (or draws a counter), where a sealed offer at asking would have lost it.
+      G.cash = 5e6;
+      const r = S.makeOffer(G, l.id, l.asking, 'cash', 'general');
+      assert.ok(['accepted', 'countered'].includes(r.status), r.text);
+      found++;
+      break;
+    }
+  }
+  assert.ok(found >= 5, `only ${found} hot listings lasted a month`);
 });
 
 test('a second lowball is turned down again, and the seller can still be asked', () => {
