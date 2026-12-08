@@ -4490,12 +4490,18 @@ test('the guided first flip says what to do after a turn-down or on a hot house'
   assert.equal(line(G, ui), `4 Offer ${S.money(r)} or less: the 70% rule.`);
   const low = Math.round(l.reserve * 0.8 / 1000) * 1000;
   assert.equal(S.makeOffer(G, l.id, low, S.payWith(G, low), 'general').status, 'rejected', 'setup: not turned down');
-  const no = '4 Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.';
+  const no = '4 Turned down. Go up, or try another house: every lowball makes the seller firmer.';
   assert.equal(line(G, ui), no);
   assert.equal(line(G, { ...ui, screen: 'plan' }), no);
   assert.equal(line(G, ui, { amount: low }), no, 'the amount turned down was the next step');
   assert.equal(line(G, ui, { amount: low - 1000 }), no);
   assert.equal(line(G, ui, { amount: low + 1000 }), '5 Pick an inspection, then send it.', 'going up wasn\'t the next step');
+  // Going up to a price where the plan loses money isn't the next step either: it says so.
+  const keep = l.draft;
+  l.draft = { ...keep, plan: Object.fromEntries(AREA_IDS.map(a => [a, 3])) };
+  assert.ok(S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', low + 1000, S.payWith(G, low + 1000)).profit < 0, 'setup: the dear plan makes money');
+  assert.equal(line(G, ui, { amount: low + 1000 }), '4 At this price the plan loses money. Try another house.', 'a losing price after a turn-down was the next step');
+  l.draft = keep;
   assert.ok(V.sheetHTML(V.offerSheet(G, { ...ui, offer: { amount: low, financing: S.payWith(G, low), inspection: 'general', result: null } })).includes('<b>4 of 7</b> Turned down. Go up'), 'the offer sheet after Try again doesn\'t say it');
 });
 

@@ -1049,7 +1049,7 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.ok(await p.isVisible(`.sheet .result >> text=The seller turned down ${money(found.line)} flat.`), 'the seller didn\'t turn it down');
   await p.tap('.sheet [data-act="offer-again"]');
   const coachLine = () => p.$eval('.sheet .coach p', e => e.textContent);
-  assert.equal(await coachLine(), '4 of 7 Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.', 'after a turn-down the coach said to send the same amount again');
+  assert.equal(await coachLine(), '4 of 7 Turned down. Go up, or try another house: every lowball makes the seller firmer.', 'after a turn-down the coach said to send the same amount again');
   await p.tap('.sheet [data-act="amt"][data-d="5000"]');
   assert.equal(await coachLine(), '5 of 7 Pick an inspection, then send it.', 'going up wasn\'t the next step');
   await p.tap('.sheet [data-act="close"]');

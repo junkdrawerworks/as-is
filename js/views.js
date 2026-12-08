@@ -132,11 +132,14 @@ export function coachStep(G, ui, offer = null) {
   // A hot one whose rule is under asking won't be won at the rule: it goes to the best sealed offer, usually over asking.
   if (l.kind === 'hot' && line < l.asking) return [4, `Hot: it goes to the best sealed offer, usually over asking. The 70% rule says ${$(line)}, so try a house that isn't Hot.`];
   // Turned down (and the asking still over what was offered): go up or go elsewhere. An amount already turned down,
-  // or less, isn't the next step; more is.
+  // or less, isn't the next step; more is, as long as the plan still makes money there.
   const no = l.offered?.status === 'rejected' && l.offered.amount < l.asking ? l.offered.amount : null;
   if (no != null) {
-    if (offer && offer.amount > no && offer.amount <= l.asking) return [5, 'Pick an inspection, then send it.'];
-    return [4, 'Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.'];
+    if (offer && offer.amount > no && offer.amount <= l.asking) {
+      const at = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, offer.amount, offer.financing || S.payWith(G, offer.amount));
+      return at.profit < 0 ? [4, 'At this price the plan loses money. Try another house.'] : [5, 'Pick an inspection, then send it.'];
+    }
+    return [4, 'Turned down. Go up, or try another house: every lowball makes the seller firmer.'];
   }
   if (offer && offer.amount <= (over ? l.asking : line)) return [5, 'Pick an inspection, then send it.'];
   if (over) return [4, `Offer under asking: the 70% rule allows ${$(line)}.`];
