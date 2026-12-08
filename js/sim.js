@@ -183,11 +183,25 @@ export function makeOffer(G, listingId, amount, financing, inspection) {
       // over the asking): the seller takes the offer.
       if (counter <= amount) return accept(G, l, amount, financing, inspection, rng);
       l.counter = { amount: counter, financing, inspection };
+      l.offered = offered(G, l, amount, 'countered', counter);
       return { status: 'countered', amount: counter, text: `The seller countered at ${money(counter)}.` };
     }
     l.lowballs++;
-    return { status: 'rejected', text: l.lowballs > 1 ? 'The seller turned it down again. Every lowball makes them firmer.' : 'The seller turned it down flat.' };
+    const again = l.offered?.status === 'rejected' && l.offered.amount === amount;
+    l.offered = offered(G, l, amount, 'rejected');
+    return { status: 'rejected', text: l.lowballs > 1 ? `The seller turned down ${money(amount)} ${again ? 'again' : 'too'}. Every lowball makes them firmer.` : `The seller turned down ${money(amount)} flat.` };
   });
+}
+
+// The last offer you made on a listing and what came of it, kept on the listing (l.offered; one from a save before it
+// was kept has none) for its card, its page and the offer sheet: the amount, the week, its share of the asking price
+// then, and turned down or countered (with the counter). walked: you walked away from the counter.
+const offered = (G, l, amount, status, counter) => ({ amount, week: G.week, pct: Math.round(100 * amount / l.asking), status, ...(counter ? { counter } : {}) });
+export function walkCounter(G, listingId) {
+  const l = G.listings.find(x => x.id === listingId);
+  if (!l) return;
+  delete l.counter;
+  if (l.offered?.status === 'countered') l.offered.walked = true;
 }
 
 export function takeCounter(G, listingId) {

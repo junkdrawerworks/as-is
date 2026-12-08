@@ -393,7 +393,7 @@ const actions = {
     afterOffer(r);
   },
   'take-counter': () => afterOffer(S.takeCounter(G, ui.listing)),
-  'walk-counter': () => { const l = G.listings.find(x => x.id === ui.listing); if (l) delete l.counter; ui.offer = null; commit(); },
+  'walk-counter': () => { S.walkCounter(G, ui.listing); ui.offer = null; commit(); },
   // Walking away can end the run: then the end card says so, not a note about the fee.
   // Going ahead (or a credit agreed) closes at once: the toast says so, with the address.
   'insp-choice': el => {

@@ -274,10 +274,23 @@ function card(G, l) {
       <div class="price">${$(l.asking)} ${tag}</div>
       <div class="addr">${esc(h.address)} <span>${hd.name}</span></div>
       <div class="meta">${facts(h)}</div>
-      <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.remark)}</i></div>
+      <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.offered ? offeredLine(l) : l.remark)}</i></div>
       ${planned(l) ? planLine(G, l) : ''}
     </div>
   </button>`;
+}
+
+// The last offer you made on a listing and what came of it, on its card (in the remark's place), its page and the
+// offer sheet: 'You offered $74,000 (70% of asking) in Mar 2027. Turned down.' A seller who turns down offer after
+// offer is getting firmer, so the line says how many. A counter says whether it still stands.
+const NTH = ['', '', 'again', 'a third time', 'a fourth time'];
+function offeredLine(l) {
+  const o = l.offered;
+  if (!o) return '';
+  const n = l.lowballs || 1;
+  const what = o.status === 'countered' ? `The seller countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`
+    : `Turned down${n > 1 ? ` ${NTH[n] || `for the ${n}th time`}` : ''}.`;
+  return `You offered ${$(o.amount)} (${o.pct}% of asking) in ${when(o.week)}. ${what}`;
 }
 
 // What the plan costs and what it would make at the asking price, worded and coloured as the offer sheet does it:
@@ -348,6 +361,7 @@ export function listing(G, ui) {
     <div class="ask"><div><small>Asking</small><b>${$(l.asking)}</b><span>${$(ppsf)}/sq ft · ${plural(l.dom, 'day')} on market</span></div>${l.kind === 'hot' ? '<span class="tag hot">Hot</span>' : l.reduced ? '<span class="tag cut">Reduced</span>' : ''}</div>
     ${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}
     <blockquote>${esc(l.remark)}</blockquote>
+    ${l.offered ? `<p class="small offered">${offeredLine(l)}</p>` : ''}
     ${h.features.length ? `<ul class="feats">${h.features.map(([t, v]) => `<li class="${v > 0 ? 'up' : 'down'}">${esc(t)}</li>`).join('')}</ul>` : ''}
     <h3 class="h">What you can see${draft ? ' <small>and your plan</small>' : ''}</h3>
     ${condition(h, h.levels, draft ? levelsAfter(h.levels, draft.plan) : null)}
@@ -356,7 +370,7 @@ export function listing(G, ui) {
     <p class="small">${hd.blurb} Buyers here expect <b>${expectText(h.hood)}</b>.</p>
     ${comps(G, h.hood)}
     <h3 class="h">The numbers</h3>${numbers}
-    ${l.counter && l.counter.amount <= l.asking ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>.</p>` : ''}
+    ${l.counter && l.counter.amount <= l.asking && !l.offered ? `<p class="countered">The seller countered at <b>${$(l.counter.amount)}</b>.</p>` : ''}
   </div>`]);
   out.push(['act', actBar(G.deal ? ONE_HOUSE : draft ? planWords(G, l) : 'Plan the work to see what you\'d make.',
     `<button class="btn" data-act="plan">${draft ? 'Change the plan' : 'Plan the work'}</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
@@ -609,7 +623,7 @@ export function offerSheet(G, ui) {
   const r = o.result;
   const parts = [
     ['head', `<div class="sheet-head"><h3>Offer on ${esc(l.house.address)}</h3>${closeX}</div>
-    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market</p>${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}`],
+    <p class="small muted">Asking ${$(l.asking)} · ${plural(l.dom, 'day')} on market</p>${l.kind === 'hot' ? `<p class="small hot-note">${HOT}</p>` : ''}${l.offered && !r ? `<p class="small offered">${offeredLine(l)}</p>` : ''}`],
   ];
   if (r?.status === 'countered') {
     parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">Their number, take it or leave it.</p></div>

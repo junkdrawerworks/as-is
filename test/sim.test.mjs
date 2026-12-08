@@ -1264,10 +1264,60 @@ test('a second lowball is turned down again, and the seller can still be asked',
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);
   const low = Math.round(l.asking * 0.5 / 500) * 500;
-  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, 'The seller turned it down flat.');
-  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, 'The seller turned it down again. Every lowball makes them firmer.');
+  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, `The seller turned down ${S.money(low)} flat.`);
+  assert.equal(S.makeOffer(G, l.id, low, 'hard', 'general').text, `The seller turned down ${S.money(low)} again. Every lowball makes them firmer.`);
+  assert.equal(S.makeOffer(G, l.id, low + 1000, 'hard', 'general').text, `The seller turned down ${S.money(low + 1000)} too. Every lowball makes them firmer.`);
   const r = S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
   assert.ok(['accepted', 'countered'].includes(r.status), `a fair offer after two lowballs was ${r.status}`);
+});
+
+// A lowball left no trace, though each one quietly makes the seller firmer. A listing keeps the last offer you made and
+// what came of it, and its card (in the remark's place), its page and the offer sheet say it: 'You offered $74,000
+// (70% of asking) in Mar 2027. Turned down.' A counter says whether it still stands. Saved and opened, it's still there.
+test('a listing remembers the offer you made', () => {
+  const G = S.newGame(5);
+  const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.6 / 500) * 500, 'hard', 'general').ok);
+  const low = Math.round(l.asking * 0.6 / 500) * 500, pct = Math.round(100 * low / l.asking);
+  const card = () => V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').match(new RegExp(`data-id="${l.id}"[\\s\\S]*?</button>`))[0];
+  const page = () => V.listing(G, { listing: l.id, tab: 'inside', open: {} }).map(p => p[1]).join('');
+  const sheet = (result = null) => V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: { amount: l.asking, financing: 'hard', inspection: 'general', result } }));
+  assert.ok(card().includes(`<i>${l.remark}</i>`) && !page().includes('You offered') && !sheet().includes('You offered'));
+  S.makeOffer(G, l.id, low, 'hard', 'general');
+  const said = `You offered ${S.money(low)} (${pct}% of asking) in Mar 2027. Turned down.`;
+  assert.deepEqual(l.offered, { amount: low, week: 0, pct, status: 'rejected' });
+  assert.ok(card().includes(`on market · <i>${said}</i>`), 'the card doesn\'t say what you offered');
+  assert.ok(page().includes(`<p class="small offered">${said}</p>`), 'the listing doesn\'t say what you offered');
+  assert.ok(sheet().includes(`<p class="small offered">${said}</p>`), 'the offer sheet doesn\'t say what you offered');
+  // Not over the answer it just gave, which says the number itself.
+  assert.ok(!sheet({ status: 'rejected', text: 'x' }).includes('You offered'));
+  S.makeOffer(G, l.id, low, 'hard', 'general');
+  assert.ok(page().includes(`You offered ${S.money(low)} (${pct}% of asking) in Mar 2027. Turned down again.</p>`));
+  // Saved and opened again, it's still there.
+  const L = S.loadSave(JSON.stringify(G));
+  assert.deepEqual(L.listings.find(x => x.id === l.id).offered, l.offered);
+  // A counter: while it stands, then walked away from, then lapsed with the month.
+  for (let seed = 1; seed <= 300; seed++) {
+    const H = S.newGame(seed);
+    for (const x of H.listings.filter(y => y.kind !== 'hot')) for (const k of [0.9, 0.92, 0.94, 0.96]) {
+      const amount = Math.round(x.asking * k / 500) * 500;
+      if (!S.offerTerms(H, x, amount, 'hard', 'general').ok) continue;
+      const r = S.makeOffer(JSON.parse(JSON.stringify(H)), x.id, amount, 'hard', 'general');
+      if (r.status !== 'countered') continue;
+      const p = () => V.listing(H, { listing: x.id, tab: 'inside', open: {} }).map(q => q[1]).join('');
+      const head = `You offered ${S.money(amount)} (${Math.round(100 * amount / x.asking)}% of asking) in Mar 2027. The seller countered at ${S.money(r.amount)}`;
+      const J = JSON.parse(JSON.stringify(H));
+      S.makeOffer(H, x.id, amount, 'hard', 'general');
+      assert.ok(p().includes(`${head}.</p>`) && !p().includes('class="countered"'), 'a standing counter isn\'t said once');
+      S.walkCounter(H, x.id);
+      assert.ok(p().includes(`${head}, and you walked away.</p>`));
+      S.makeOffer(J, x.id, amount, 'hard', 'general');
+      J.cash = 5e6; S.waitMonth(J);
+      const y = J.listings.find(z => z.id === x.id);
+      if (y) assert.ok(V.listing(J, { listing: x.id, tab: 'inside', open: {} }).map(q => q[1]).join('').includes(`${head}, which lapsed when the month turned.</p>`));
+      return;
+    }
+  }
+  assert.fail('no listing found that counters');
 });
 
 // A seller whose reserve has crept over the asking price (lowballs firm it up; a price cut drops the reserve less than
@@ -1310,13 +1360,15 @@ test('a seller\'s counter lapses when the month turns', () => {
     const [l, amount] = tries.find(([x, a]) => counters(x, a)) || [];
     if (!l) continue;
     assert.equal(S.makeOffer(G, l.id, amount, 'hard', 'general').status, 'countered');
-    const shown = () => V.listing(G, { listing: l.id, tab: 'outside' }).map(p => p[1]).join('').includes('The seller countered at');
+    // (Standing, it says the seller countered; lapsed, the listing remembers the counter and says it lapsed.)
+    const page = () => V.listing(G, { listing: l.id, tab: 'outside' }).map(p => p[1]).join('');
+    const shown = () => /The seller countered at \$[\d,]+\.</.test(page());
     for (let w = 1; w < 4; w++) { S.tick(G); assert.ok(l.counter && shown(), `week ${w}: the counter went before the month turned`); }
     S.tick(G);
     assert.equal(G.week % 4, 0);
     if (!G.listings.includes(l)) continue; // sold to another buyer as the month turned
     assert.equal(l.counter, undefined, `seed ${seed}: the counter outlived the month`);
-    assert.ok(!shown(), 'the listing still says the seller countered');
+    assert.ok(!shown() && page().includes(`The seller countered at ${S.money(l.offered.counter)}, which lapsed when the month turned.`), 'the listing still says the seller countered');
     assert.equal(S.takeCounter(G, l.id).status, 'error');
     lapsed++;
   }
