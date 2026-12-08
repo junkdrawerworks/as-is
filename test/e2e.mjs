@@ -503,7 +503,7 @@ const noSale = JSON.parse(listedSave);
 delete noSale.deal.sale;
 for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}'], ['a listed house with no listing', JSON.stringify(noSale)]]) {
   const { c, p, errors } = await fresh({ 'as-is.v1': text });
-  assert.ok(await p.isVisible('.title >> text=Your saved run couldn\'t be opened. It\'s kept in this browser in case a later version can read it.'), `${what}: the title doesn't say the save couldn't be opened`);
+  assert.ok(await p.isVisible('.title >> text=Your saved run couldn\'t be opened. It\'s kept in this browser in case a later version can read it, and Copy the saved run, below, makes a code of it.'), `${what}: the title doesn't say the save couldn't be opened`);
   assert.equal(await stored(p, 'as-is.v1.unreadable'), text, `${what}: the save's text wasn't kept`);
   await p.tap('[data-act="new"]');
   await p.tap('[data-act="start-run"][data-mode="standard"]');
@@ -769,6 +769,63 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.ok(await q.$eval('.share-link input', i => document.activeElement === i && i.selectionEnd - i.selectionStart === i.value.length), 'the link shown isn\'t selected to copy');
   assert.deepEqual(errors, [], 'errors on the page');
   await c2.close();
+  await c.close();
+}
+
+// Copy a run to another device: Copy this run puts a code on the clipboard; in another browser, Open a run takes it,
+// checks it (a cut-off code or other text says so), asks on the page before it replaces a run in progress, and opens
+// it as it was, with the run it replaced in Past runs. Opened in its own browser, it says it's the same run. With no
+// clipboard the code is shown to copy, and a saved run that couldn't be opened can be copied too.
+{
+  const clip = { ...phone, permissions: ['clipboard-read', 'clipboard-write'] };
+  const a = await browser.newContext(clip), b = await browser.newContext(clip);
+  const p = await a.newPage(), q = await b.newPage(), errors = [];
+  for (const x of [p, q]) { x.on('pageerror', e => errors.push(e.message)); await x.goto(base); }
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="copy-run"]');
+  await until(async () => /^Copied: a code for this run, \d+ KB\./.test(await p.$eval('#toast', t => t.textContent)), 5000, 'Copy this run didn\'t say it copied');
+  const code = await p.evaluate(() => navigator.clipboard.readText()), saved = await stored(p, 'as-is.v1');
+  assert.match(code, /^asis1z\.[A-Za-z0-9_-]+$/, 'the clipboard has no code');
+  // The other browser has a run of its own going.
+  await q.evaluate(() => { const A = window.__asis; A.G = A.S.newGame(7, { mode: 'easy' }); A.G.cash = 400000; A.ui.screen = 'town'; A.commit(); });
+  assert.equal(await sellIt(q), 'closed');
+  await q.tap('[data-act="finish"]');
+  await q.tap('[data-act="title"]');
+  await q.tap('[data-act="open-run"]');
+  for (const [bad, said] of [[code.slice(0, -30), 'That isn\'t a whole code.'], ['{"v":9}', 'That\'s a run this version can\'t open']]) {
+    await q.fill('[data-input="code"]', bad);
+    await q.tap('[data-act="carry-read"]');
+    await until(() => q.isVisible(`.carry .warn >> text=${said}`), 5000, `a bad code didn't say: ${said}`);
+  }
+  await q.fill('[data-input="code"]', code);
+  await q.tap('[data-act="carry-read"]');
+  await until(() => q.isVisible('.carry >> text=Open this run? As-Is ·'), 5000, 'a good code didn\'t ask before replacing the run');
+  assert.ok(await q.isVisible('.carry >> text=Your run in progress ends here.'), 'it doesn\'t say the run in progress ends');
+  await q.tap('[data-act="carry-open"]');
+  assert.equal(await stored(q, 'as-is.v1'), saved, 'the run opened isn\'t the one copied');
+  assert.deepEqual(await q.evaluate(() => [window.__asis.G.seed, window.__asis.ui.screen]), [SEED, 'town'], 'the run copied didn\'t open on its listings');
+  assert.match(await q.$eval('#toast', t => t.textContent), /^Opened: As-Is · \$[\d,]+ in cash, \w+ \d{4} · 1 flip\.$/);
+  assert.deepEqual((await runsIn(q)).map(r => [r.seed, r.result]), [[7, 'quit']], 'the run it replaced isn\'t in Past runs');
+  // Back in its own browser, the same run says so.
+  await p.tap('[data-act="open-run"]');
+  await p.fill('[data-input="code"]', code);
+  await p.tap('[data-act="carry-read"]');
+  await until(() => p.isVisible('.carry >> text=It\'s the run in this browser'), 5000, 'the same run isn\'t said to be the same');
+  await p.tap('[data-act="carry-cancel"]');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await a.close(); await b.close();
+  // No clipboard: the code is shown, selected. A saved run that couldn't be opened copies as itself.
+  const later = '{"v":2,"note":"a run from a later version"}';
+  const { c, p: r, errors: e2 } = await fresh({ 'as-is.v1': later }, () => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('No', 'NotAllowedError')); navigator.clipboard.write = () => Promise.reject(new DOMException('No', 'NotAllowedError')); });
+  await r.tap('[data-act="copy-run"] >> text=Copy the saved run');
+  await until(() => r.isVisible('.code-shown textarea'), 5000, 'with no clipboard, the code wasn\'t shown');
+  const shown = await r.$eval('.code-shown textarea', t => [t.value, document.activeElement === t && t.selectionEnd - t.selectionStart === t.value.length]);
+  assert.ok(shown[1], 'the code shown isn\'t selected');
+  assert.equal(await r.evaluate(code => window.__asis.S.readCode(code), shown[0]), later, 'the saved run that couldn\'t be opened didn\'t copy as itself');
+  assert.deepEqual(e2, [], 'errors on the page');
   await c.close();
 }
 

@@ -116,6 +116,13 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 /* A town someone shared, on the title; a link to copy by hand. */
 .title .shared { margin-bottom: 18px; }
 .title .shared p.small { font-weight: 400; margin-top: 6px; color: var(--muted); }
+/* Copy a run to another device, and open one: two small buttons under the menu, a box to paste a code in. */
+.carry-btns { display: flex; gap: 10px; margin-top: 10px; }
+.carry-btns .btn { flex: 1; min-width: 0; font-size: .9rem; }
+.title .carry { margin-top: 10px; }
+.title .carry p.small { font-weight: 400; margin-top: 6px; color: var(--muted); }
+.carry textarea, .code-shown textarea { width: 100%; min-width: 0; padding: 8px 10px; font: .8rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); resize: vertical; word-break: break-all; }
+.code-shown { text-align: left; margin-top: 10px; }
 .share-link input { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: .85rem; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 .title h3 { margin-top: 26px; text-align: left; }
 .title .best { text-align: left; margin: 6px 0 0; font-size: .9rem; }

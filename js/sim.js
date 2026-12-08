@@ -1979,6 +1979,33 @@ export function loadSave(text) {
   return G;
 }
 
+// A run as a code, to copy to another device (a run lives in one browser; an icon on an iPhone's home screen doesn't
+// share Safari's): 'asis1z.' and the save gzipped, or 'asis1j.' and the save as it is where the browser can't gzip,
+// in base64 that a message or a note leaves alone (A-Z, a-z, 0-9, - and _). readCode gives back the save's text, or
+// null for anything that isn't a code (spaces and line breaks a message adds are ignored); a save pasted as stored
+// reads as itself. Whether this version can play it is loadSave's to say.
+const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+export async function runCode(text) {
+  const bytes = new TextEncoder().encode(text);
+  if (typeof CompressionStream === 'function') {
+    try { return `asis1z.${b64(await through(bytes, new CompressionStream('gzip')))}`; } catch { /* as it is */ }
+  }
+  return `asis1j.${b64(bytes)}`;
+}
+export async function readCode(code) {
+  const raw = String(code ?? '').trim();
+  if (raw.startsWith('{')) return raw;
+  const m = /^asis1([zj])\.([A-Za-z0-9_-]+)$/.exec(raw.replace(/\s+/g, ''));
+  if (!m) return null;
+  try {
+    let bytes = unb64(m[2]);
+    if (m[1] === 'z') bytes = await through(bytes, new DecompressionStream('gzip'));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch { return null; }
+}
+
 // What the run owes right now, and to whom, for the top bar: on the house on the go, the hard-money loan as drawn so
 // far (a mortgage once it's been rented out) and any private loan; on the rentals, their mortgages and private loans;
 // and while the work runs, what's left of the lender's money for it (work: { left, of }, when it's paying for any).

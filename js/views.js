@@ -141,7 +141,7 @@ export function title(G, ui, runs, records = []) {
       <div class="actions"><button class="btn" data-act="shared-no">Not now</button><button class="btn primary" data-act="replay" data-town="${ui.shared.town}" data-mode="${ui.shared.mode}" data-sure="1">Play this town</button></div></div>` : ''}
     ${slider(exterior(demo, lv(1), { label: 'A rundown bungalow' }), exterior(demo, lv(4), { label: 'The same bungalow, fixed up', phase: 'listed' }), 'Before', 'After', 38)}
     <p class="lede">You start with cash and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell, or go a year with nothing for sale you can finance, and you're out.</p>
-    ${ui.unreadable && !G ? `<p class="small muted notice">Your saved run couldn't be opened.${ui.unreadable.kept ? ' It\'s kept in this browser in case a later version can read it.' : ''}</p>` : ''}
+    ${ui.unreadable && !G ? `<p class="small muted notice">Your saved run couldn't be opened.${ui.unreadable.kept ? ' It\'s kept in this browser in case a later version can read it, and Copy the saved run, below, makes a code of it.' : ''}</p>` : ''}
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
@@ -150,12 +150,36 @@ export function title(G, ui, runs, records = []) {
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
+    ${carry(G, ui)}
     ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}${MODES[best.mode] ? `, ${MODES[best.mode].name}` : ''}</p>` : ''}
       <ul class="runs">${runs.slice(0, 8).map(r => {
         const now = live && r.seed === G.seed, line = runLine(r, now);
         return `<li class="opens"><button ${now ? 'data-act="go" data-to="record"' : `data-act="past" data-seed="${r.seed}"`}><span>${line}</span>${NEXT}</button></li>`;
       }).join('')}</ul>` : ''}
   </div>`]];
+}
+
+// Copy a run to another device, as a code, and open one copied from another (sim.js runCode). ui.carry, while opening
+// one: the code pasted (text), what was wrong with it (error), and the run it holds once read (next), to ask before it
+// replaces a run in progress. ui.codeShown: the code, to copy by hand when the clipboard won't take it. A saved run
+// that couldn't be opened can be copied too, for a version that can read it.
+export const runSummary = R => `${MODES[R.mode] ? `${MODES[R.mode].name} · ` : ''}${$(R.cash)} in cash, ${when(R.week)} · ${plural(R.flips.length, 'flip')}${R.over ? ' · ended' : R.won ? ` · made ${$(GOAL, { short: true })}` : ''}`;
+function carry(G, ui) {
+  const c = ui.carry, kept = !G && ui.unreadable?.kept;
+  if (c?.next) {
+    const same = G && G.seed === c.next.seed;
+    return `<div class="confirm carry"><p>Open this run? ${runSummary(c.next)}.</p>
+      ${same ? `<p class="small">It's the run in this browser, as the copy has it: it replaces the one here (${runSummary(G)}).</p>` : hasRun(G) ? `<p class="small">Your run in progress ends here. ${keptLine(G)}</p>` : ''}
+      <div class="actions"><button class="btn" data-act="carry-cancel">Cancel</button><button class="btn primary" data-act="carry-open">Open it</button></div></div>`;
+  }
+  if (c) {
+    return `<div class="confirm carry"><label class="field"><span>Paste the code from Copy this run on the other device</span>
+      <textarea data-input="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="The run's code">${esc(c.text || '')}</textarea></label>
+      ${c.error ? `<p class="warn small">${esc(c.error)}</p>` : ''}
+      <div class="actions"><button class="btn" data-act="carry-cancel">Cancel</button><button class="btn primary" data-act="carry-read">Open it</button></div></div>`;
+  }
+  return `<div class="carry-btns">${G || kept ? `<button class="btn ghost" data-act="copy-run">${G ? 'Copy this run' : 'Copy the saved run'}</button>` : ''}<button class="btn ghost" data-act="open-run">Open a run</button></div>
+    ${ui.codeShown ? `<label class="field code-shown"><span>The clipboard wasn't available: copy the code from here</span><textarea readonly data-input="shown" rows="4" aria-label="This run's code">${esc(ui.codeShown)}</textarea></label>` : ''}`;
 }
 
 // How hard a new run is: three plain choices on one screen, each starting the run. Easier is marked as the place to

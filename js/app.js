@@ -73,7 +73,7 @@ function patch(box, parts, tag = 'section') {
     const el = box.querySelector(`:scope > [data-k="${k}"]`);
     // Never replace a field while someone is typing in it: only the bits marked data-live (a percentage, a button
     // that carries the typed number) follow along, and the rest of the part is redrawn once the field is left.
-    const typing = document.activeElement?.matches?.('input[data-input]') && el.contains(document.activeElement);
+    const typing = document.activeElement?.matches?.('input[data-input], textarea[data-input="code"]') && el.contains(document.activeElement);
     if (typing) { live(el, html); continue; }
     last.set(k, html);
     el.innerHTML = html;
@@ -387,7 +387,7 @@ function typed() {
   if (k === 'listPrice') ui.listPrice = asPrice(el.value);
 }
 const actions = {
-  title: () => { stop(); ui.confirmTown = false; ui.shareLink = null; ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
+  title: () => { stop(); Object.assign(ui, { confirmTown: false, shareLink: null, carry: null, codeShown: null }); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
   new: () => { if (V.hasRun(G) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } chooseMode(); },
   'keep-run': () => { ui.confirmNew = false; ui.confirmTown = false; render(); },
@@ -400,6 +400,30 @@ const actions = {
     if (G.town === +el.dataset.town) toast('The same town: the same first houses for sale and the same recent sales.');
   },
   'shared-no': () => { ui.shared = null; render(); },
+  // This run as a code on the clipboard (or shown to copy by hand); a saved run that couldn't be opened, the same way.
+  'copy-run': async () => {
+    const text = G ? JSON.stringify(G) : store.raw(UNREADABLE);
+    if (!text) return;
+    ui.codeShown = null;
+    const code = S.runCode(text);
+    if (await copy(code)) { toast(`Copied: a code for this run, ${Math.max(1, Math.round((await code).length / 1024))} KB. On the other device, tap Open a run on this menu and paste it.`); render(); return; }
+    ui.codeShown = await code; render();
+    const box = main.querySelector('.code-shown textarea');
+    if (box) { box.focus(); box.select(); }
+  },
+  'open-run': () => { ui.carry = { text: '' }; ui.codeShown = null; render(); main.querySelector('[data-input="code"]')?.focus(); },
+  'carry-cancel': () => { ui.carry = null; render(); },
+  // The code read and checked; a run that can be played opens, or with a run in progress, is asked about first.
+  'carry-read': async () => {
+    const text = main.querySelector('[data-input="code"]')?.value ?? ui.carry?.text ?? '';
+    const save = await S.readCode(text), next = save && S.loadSave(save);
+    if (!ui.carry) return;
+    ui.carry.text = text;
+    if (!next) { ui.carry.error = save ? 'That\'s a run this version can\'t open: from a newer version, or damaged.' : 'That isn\'t a whole code. Copy it again on the other device, and paste all of it.'; render(); return; }
+    if (V.hasRun(G) || G?.seed === next.seed) { Object.assign(ui.carry, { next, save, error: null }); render(); return; }
+    openCopy(next, save);
+  },
+  'carry-open': () => { if (ui.carry?.next) openCopy(ui.carry.next, ui.carry.save); },
   // Shared through the phone's share sheet, else copied; failing both, the link is shown to copy by hand.
   'share-town': async el => {
     const url = townLink(+el.dataset.town, el.dataset.mode);
@@ -565,6 +589,30 @@ const actions = {
   'past-flip': el => { ui.flip = +el.dataset.i; ui.screen = 'past-ledger'; render(); window.scrollTo(0, 0); },
 };
 
+// A run copied from another device takes the place of the one here (which, unless it's the same run, ends like a run
+// started over), and is saved.
+function openCopy(next, text) {
+  if (caughtUp()) return;
+  if (V.hasRun(G) && G.seed !== next.seed) recordRun('quit');
+  stop();
+  G = S.loadSave(text);
+  Object.assign(ui, { carry: null, codeShown: null, shared: null, confirmNew: false, listing: null, area: null, offer: null, screen: G.over ? 'record' : G.deal ? 'deal' : 'town' });
+  commit();
+  toast(`Opened: ${V.runSummary(G)}.`);
+  window.scrollTo(0, 0);
+}
+// Text onto the clipboard (a promise of it: the clipboard is asked at once, while the tap still counts, and given the
+// text when it's ready). Returns whether it went.
+async function copy(textP) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': textP.then(t => new Blob([t], { type: 'text/plain' })) })]);
+      return true;
+    }
+  } catch { /* writeText, then */ }
+  try { await navigator.clipboard.writeText(await textP); return true; } catch { return false; }
+}
+
 // Milestones reached, in a toast: 'Milestone: your first flip that made money.'
 const milestones = list => `${list.length > 1 ? 'Milestones' : 'Milestone'}: ${list.map(t => (t[0] === '$' ? t : t[0].toLowerCase() + t.slice(1))).join('; ')}.`;
 function afterOffer(r) {
@@ -599,6 +647,7 @@ document.addEventListener('toggle', e => { const k = e.target.dataset?.details; 
 // has to still be there.
 document.addEventListener('input', e => {
   const k = e.target.dataset?.input;
+  if (k === 'code' && ui.carry) ui.carry.text = e.target.value;
   if (k === 'amount' && ui.offer) { ui.offer.amount = asAmount(e.target.value); render(); }
   if (k === 'listPrice') { ui.listPrice = asPrice(e.target.value); ui.open.price = true; render(); }
 });

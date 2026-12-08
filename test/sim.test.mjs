@@ -2496,6 +2496,28 @@ test('Start over and the end card say what happens to the ledgers', () => {
   assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers stay in your record, and under Past runs once you start a new one.'));
 });
 
+// A run copies to another device as a code: gzipped where the browser can, plain where it can't, either read back as the
+// save it was, whatever spaces and line breaks a message app adds; a save pasted as stored reads too, and anything else
+// (a cut-off code, other text) reads as nothing.
+test('a run copies as a code and reads back as the same save', async () => {
+  const G = playRun(41, { style: 'sensible', maxWeeks: 200, mode: 'standard' }), text = JSON.stringify(G);
+  const code = await S.runCode(text);
+  assert.match(code, /^asis1z\.[A-Za-z0-9_-]+$/);
+  assert.ok(code.length < text.length / 3, `the code is ${code.length} for a ${text.length} save`);
+  assert.equal(await S.readCode(code), text);
+  assert.equal(await S.readCode(`  ${code.replace(/(.{70})/g, '$1\n')} \n`), text, 'line breaks broke the code');
+  assert.deepEqual(S.loadSave(await S.readCode(code)), S.loadSave(text));
+  const CS = globalThis.CompressionStream;
+  try {
+    delete globalThis.CompressionStream;
+    const plain = await S.runCode(text);
+    assert.match(plain, /^asis1j\./);
+    assert.equal(await S.readCode(plain), text);
+  } finally { globalThis.CompressionStream = CS; }
+  assert.equal(await S.readCode(text), text, 'a save pasted as stored');
+  for (const bad of [code.slice(0, -40), 'asis1z.', 'hello', '', null, 'asis2z.abc', `asis1j.${'!'.repeat(8)}`]) assert.equal(await S.readCode(bad), null, `read ${String(bad).slice(0, 20)}`);
+});
+
 // Play the same town again: a run started in another run's town has the same first houses for sale and the same recent
 // sales, in the same mode, and its towns drift apart only as the choices differ. It keeps a seed of its own, so Past runs
 // and the records keep the two apart, and its line and record keep the town, to play it again from there too.
