@@ -89,6 +89,10 @@ export function header(G, ui) {
 const STEPS = 7;
 // Whether the guided first flip is on now.
 const guided = G => !!G && ['on', 'sales'].includes(G.coach) && !G.flips.length;
+// Until the first sale (or the first house rented out), the screens show less: the market's own tile without rates and
+// prices, the licensed crew with a line to change it, hard money with a line to change it, selling as-is and staging
+// folded away. After it, everything shows.
+const early = G => !S.flipsSoFar(G).length && !S.rentalsOf(G).length;
 export function coachStep(G, ui, offer = null) {
   if (!guided(G)) return null;
   const d = G.deal;
@@ -258,7 +262,7 @@ export function help(G) {
     <p><b>The market.</b> It moves in stretches of one to three years, each with a headline when it turns: steady, a boom (prices climb fast, more hot listings and bidding wars), cooling (prices slip, more motivated sellers and price cuts) and now and then a bust. Mortgage rates move buyers, and the hard-money rate moves with them.</p>
     <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
     <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
-    <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember you: three jobs with Northgate and they start a week sooner, Dale is sloppy less often once you've made him redo work, and after a $100,000 job Halvorsen fits you in two weeks sooner. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
+    <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember the work you've done together. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, or you'd rather keep it, rent it out once a tenant can live in it: it runs on its own, rent in and repairs out each week, while you buy the next house, and once the year's lease is up you can sell it the usual way. Or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
     <h3 class="h">Words you'll see</h3>
@@ -317,13 +321,15 @@ export function town(G, ui) {
   const d = G.deal;
   const out = [];
   const sn = seasonOf(m);
-  out.push(['market', `<div class="market">
+  // (Until the first sale, the market's own tile only: rates and prices since you started come once there's a sale.)
+  const few = early(G);
+  out.push(['market', `<div class="market${few ? ' one' : ''}">
     <div><small>Market</small><b>${sn.name}</b>${m.season ? `<span>since ${when(m.season.since)}</span>` : ''}</div>
-    <div><small>Mortgage rates</small><b>${m.rate.toFixed(2)}%</b></div>
+    ${few ? '' : `<div><small>Mortgage rates</small><b>${m.rate.toFixed(2)}%</b></div>
     <div><small>Prices</small>${(() => {
       const pct = (m.index - 1) * 100, flat = Math.abs(pct) < 0.05;
       return `<b class="${flat ? 'muted' : pct > 0 ? 'up' : 'down'}">${flat ? '' : pct > 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%</b><span>since you started</span>`;
-    })()}</div>
+    })()}</div>`}
   </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}
   ${marketMore(G, ui)}`]);
   // Months in a row with nothing for sale within reach, from the third: a year of them ends the run.
@@ -416,8 +422,8 @@ const thisMonth = (G, w) => w != null && G.week >= 4 && w === G.week - (G.week %
 const tagOf = (G, l) => (l.kind === 'hot' ? 'hot' : thisMonth(G, l.week) ? 'new' : l.cut && thisMonth(G, l.cut.week) ? 'cutnow' : l.reduced ? 'cut' : l.dom > 90 ? 'stale' : '');
 const TAG_NAME = { hot: 'Hot', new: 'New', cut: 'Reduced', stale: 'Stale' };
 const TAGS = {
-  hot: 'Hot: several buyers, one sealed round.', new: 'New: on the list since the month turned.', cutnow: 'Cut: the seller lowered the price this month.',
-  cut: 'Reduced: the seller cut the price in an earlier month.', stale: 'Stale: 90+ days on the market.',
+  hot: 'Hot: several buyers, one sealed round, usually over asking.', new: 'New: on the list since the month turned.', cutnow: 'Cut: the seller lowered the price this month.',
+  cut: 'Reduced: the seller cut the price in an earlier month.', stale: 'Stale: 90+ days on the market; the seller takes less.',
 };
 // This month's cut says its amount ('Cut $6,000') and the key under the cards says it's this month, so the tag stays
 // beside the price on a phone ('Cut $6,000 this month' took a line of its own).
@@ -575,7 +581,7 @@ function projBox(p, price, label) {
   </div>
   <div class="terms costs">
     <div><span>Buying and the loan<small>closing costs and points</small></span><b>${$(p.buyCost)}</b></div>
-    <div><span>Holding it<small>about ${$(week)} a week × ${plural(p.holdWeeks, 'week')}${p.fhaWait ? ', with the wait for FHA buyers' : ''}</small></span><b>${$(week * p.holdWeeks)}</b></div>
+    <div><span>Holding it<small>about ${$(week)} a week × ${plural(p.holdWeeks, 'week')}${p.fhaWait ? `, with the ${S.FHA_WAIT} days before FHA buyers can sign` : ''}</small></span><b>${$(week * p.holdWeeks)}</b></div>
     <div><span>Selling it<small>commission and closing costs, ${Math.round((COMMISSION + SELL_CLOSING) * 100)}%</small></span><b>${$(p.sellCost)}</b></div>
     ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
   </div>
@@ -634,28 +640,43 @@ export function plan(G, ui) {
     ${quick ? `<div class="quick-plan"><button class="btn" data-act="plan-expected">Plan it the way buyers here expect</button><p class="small muted">Each room to what buyers here expect and Repair on anything failing${t.deal && AREA_IDS.some(a => needsFor(t.deal, a)) ? ', and what the problems found need' : ''}. Every tile stays yours to change.</p></div>` : ''}
     ${GROUPS.map(([g, list]) => `<h3 class="h">${g}</h3><div class="rows">${list.map(a => planRow(t, a)).join('')}</div>`).join('')}
     <h3 class="h">Who does the work</h3>
-    <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => {
-      // How long this plan takes with this crew, start to finish (a faster crew isn't always done sooner: it starts later).
-      const start = S.crewStart(G, id), wk = estimateWeeks(h, levels, pl, id, start);
-      return `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
-      <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
-      <em>${crewPrice(h, levels, pl, id)} · starts in ${plural(start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
-      ${crewMemo(G, id)}
-    </button>`;
-    }).join('')}</div>
+    ${crews(G, ui, t)}
   </div>`]);
   const p = S.projections(G, h, levels, pl, t.contractor, t.price, t.financing);
   const empty = !AREA_IDS.some(a => pl[a]);
-  out.push(['sum', `<div class="page">${t.draft ? (empty ? '<p class="muted">Choose what to do with at least one part of the house to see what it could sell for and what you\'d make.</p>' : projBox(p, t.price, 'at the asking price')) : dealProj(G, t.deal, p)}</div>`]);
+  // On your house until the first sale, selling it as-is is folded under the numbers (the bar has Start the work).
+  const fold = !t.draft && early(G);
+  out.push(['sum', `<div class="page">${t.draft ? (empty ? '<p class="muted">Choose what to do with at least one part of the house to see what it could sell for and what you\'d make.</p>' : projBox(p, t.price, 'at the asking price')) : dealProj(G, t.deal, p)}
+    ${fold ? `<details class="alt" data-details="asis-plan"${ui.open?.['asis-plan'] ? ' open' : ''}><summary>Or sell it as-is</summary><p>An investor buys it as it stands: fast and cheap to close, at a discount.</p><button class="btn" data-act="asis">Get an investor's offer</button></details>` : ''}</div>`]);
   if (t.draft) {
     out.push(['act', actBar(G.deal ? ONE_HOUSE : empty ? 'Nothing planned yet.' : planWords(G, t.listing, c => `Work ${$(c)}`),
       `<button class="btn" data-act="listing" data-id="${t.listing.id}">Done</button><button class="btn primary" data-act="offer"${G.deal ? ' disabled' : ''}>Make an offer</button>`)]);
   } else {
     const n = S.ownedNet(G, p);
     out.push(['act', actBar(`Work ${$(p.cost)} · ${!round(n, 1000) ? '<b class="thin">about breaks even</b>' : `<b class="${n < 0 ? 'down' : 'up'}">you'd ${n < 0 ? 'lose' : 'make'} about ${$(round(Math.abs(n), 1000))}</b>`}`,
-      `<button class="btn ghost" data-act="asis">Sell it as-is</button><button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
+      `${fold ? '' : '<button class="btn ghost" data-act="asis">Sell it as-is</button>'}<button class="btn primary" data-act="start">${p.cost ? 'Start the work' : 'Skip the work and list it'}</button>`)]);
   }
   return out;
+}
+
+// The crews, a card each. Until the first sale, the one chosen (the licensed contractor, unless you've changed it),
+// with the others folded under 'Change crew'.
+function crews(G, ui, t) {
+  const { house: h, levels, plan: pl } = t;
+  const card = id => {
+    const c = CONTRACTORS[id];
+    // How long this plan takes with this crew, start to finish (a faster crew isn't always done sooner: it starts later).
+    const start = S.crewStart(G, id), wk = estimateWeeks(h, levels, pl, id, start);
+    return `<button class="crew${t.contractor === id ? ' on' : ''}" data-act="crew" data-c="${id}" aria-pressed="${t.contractor === id}">
+      <b>${c.name}</b><span>${c.short}</span><p>${c.blurb}</p>
+      <em>${crewPrice(h, levels, pl, id)} · starts in ${plural(start, 'week')}${wk ? ` · about ${plural(wk, 'week')} with this plan` : ''}</em>
+      ${crewMemo(G, id)}
+    </button>`;
+  };
+  const ids = Object.keys(CONTRACTORS);
+  if (!early(G)) return `<div class="crews">${ids.map(card).join('')}</div>`;
+  return `<div class="crews">${card(t.contractor)}</div>
+    <details class="fold crews-more" data-details="crews"${ui.open?.crews ? ' open' : ''}><summary>Change crew</summary><div class="crews">${ids.filter(id => id !== t.contractor).map(card).join('')}</div></details>`;
 }
 
 // What a crew charges against standard prices, on its card. A crew that subs out permitted work at licensed rates
@@ -880,8 +901,13 @@ export function offerSheet(G, ui) {
         <div><span>Left in the bank</span><b class="${terms.left < 0 ? 'down' : ''}">${$(terms.left)}</b></div>
         ${plan != null ? `<div><span>Your plan's work</span><b>${$(plan)}</b></div>` : ''}
       </div>`],
-      ['financing', `<h4>Paying with</h4>${S.lenderLimit(G) ? `<p class="small lender-line${terms.capped ? ' down' : ''}">${S.lenderLine(G)}</p>` : ''}
-      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at ${pctRate(hmRate(G.market))} + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', `No interest, and worth about ${+(S.SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. Ties up your money.`]].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>`],
+      ['financing', (() => {
+        const choices = `${S.lenderLimit(G) ? `<p class="small lender-line${terms.capped ? ' down' : ''}">${S.lenderLine(G)}</p>` : ''}
+      <div class="pick">${[['hard', 'Hard money', `Lender covers ${$(terms.loan || S.offerTerms(G, l, o.amount, 'hard', 'none').loan)} at ${pctRate(hmRate(G.market))} + 1.5 points for a year (each extra quarter costs a point), and most of the work.`], ['cash', 'All cash', `No interest, and worth about ${+(S.SELLER_EDGE * 100).toFixed(1)}% of the price to a seller. Ties up your money.`]].map(([k, n, b]) => `<button class="${o.financing === k ? 'on' : ''}" data-act="fin" data-f="${k}" aria-pressed="${o.financing === k}"><b>${n}</b><span>${b}</span></button>`).join('')}</div>
+      <p class="small muted">Points: the lender's fee up front, 1% of the loan each.</p>`;
+        // Until the first sale, one line to change it (open while the lender won't lend at this price).
+        return early(G) && !terms.capped ? `<details class="fold pay" data-details="paying"${ui.open?.paying ? ' open' : ''}><summary>Paying with: <b>${o.financing === 'cash' ? 'All cash' : 'Hard money'}</b> · <span class="chg">change</span></summary>${choices}</details>` : `<h4>Paying with</h4>${choices}`;
+      })()],
       ['inspection', `<h4>Inspection</h4>
       <div class="pick">${Object.entries(S.INSPECTIONS).map(([k, i]) => `<button class="${o.inspection === k ? 'on' : ''}" data-act="insp" data-i="${k}" aria-pressed="${o.inspection === k}"><b>${i.name}${i.fee ? ` · ${$(i.fee)}` : ''}</b><span>${i.blurb}</span></button>`).join('')}</div>`],
       ['verdict', `${short}${proj ? verdict(proj, o.amount) : '<p class="small muted">Plan the work first to see what you would make at this price.</p>'}
@@ -983,7 +1009,11 @@ function ready(G, d, ui) {
     ${comps(G, d.house.hood)}
     ${priceField(price, a.mid)}
     ${saleLine(G, d, price, ui.stage)}
-    <label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.stagingCost(d.house).upfront)} up front and ${$(S.stagingCost(d.house).weekly)} a week for this house. Buyers pay a little more and show up a little faster.</span></label>
+    ${(() => {
+      // Until the first sale, staging is folded under More.
+      const toggle = `<label class="toggle"><input type="checkbox" data-input="stage" ${ui.stage ? 'checked' : ''}><span><b>Stage it</b> · ${$(S.stagingCost(d.house).upfront)} up front and ${$(S.stagingCost(d.house).weekly)} a week for this house. Buyers pay a little more and show up a little faster.</span></label>`;
+      return early(G) ? `<details class="fold" data-details="stage"${ui.open?.stage || ui.stage ? ' open' : ''}><summary>More</summary>${toggle}</details>` : toggle;
+    })()}
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out</b> at about ${$(rt.rent)} a month. It joins your rentals and runs on its own while you buy the next house; you can sell it once the year's lease is up. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>

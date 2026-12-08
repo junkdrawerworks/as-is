@@ -1120,7 +1120,11 @@ test('town, listing and record copy reads cleanly', async () => {
   assert.ok(town.includes('1 day</small>'), 'a one-day sale says days');
   assert.ok(!/\b1 days\b|1 days/.test(town), '1 days');
   assert.ok(town.includes(' sq ft') && /tops out near \$/.test(town), 'facts can break mid-phrase');
-  assert.ok(!/<small>Prices since/.test(town) && /<small>Prices<\/small>/.test(town), 'the market label still runs to three lines on a phone');
+  // Until the first sale the market card is its own tile alone; after it, rates and prices since you started, each label
+  // short enough for two lines on a phone.
+  assert.ok(town.includes('<div class="market one">') && !town.includes('Mortgage rates') && !town.includes('<small>Prices'), 'rates and prices on the listings before the first sale');
+  const sold = V.town({ ...G, flips: [{ address: '1 Test St', hood: hid, weeks: 20, profit: 1000, sold: 100000 }] }, { screen: 'town', open: {} }).map(p => p[1]).join('');
+  assert.ok(!/<small>Prices since/.test(sold) && /<small>Prices<\/small>/.test(sold) && sold.includes('<small>Mortgage rates</small>'), 'the market label still runs to three lines on a phone');
   // The run being played, after a win, is still going; a finished one ended.
   G.flips = Array(3).fill({ address: '1 Test St', hood: 'maple', weeks: 20, profit: 90000, how: 'sold' }); G.week = 250; G.cash = 1178833; G.won = { week: 250, flips: 3, cash: 1178833 };
   const runs = S.recordRun([], G, 'won', 1);
@@ -1574,7 +1578,7 @@ test('the plan\'s numbers box splits its costs into lines that add up, and waits
   const html = V.plan(G, ui).map(p => p[1]).join('');
   const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, 'hard');
   const week = Math.round(p.perWeek);
-  assert.ok(html.includes(`about ${S.money(week)} a week × ${p.holdWeeks} weeks${p.fhaWait ? ', with the wait for FHA buyers' : ''}</small></span><b>${S.money(week * p.holdWeeks)}</b>`), 'the holding line doesn\'t multiply out');
+  assert.ok(html.includes(`about ${S.money(week)} a week × ${p.holdWeeks} weeks${p.fhaWait ? ', with the 90 days before FHA buyers can sign' : ''}</small></span><b>${S.money(week * p.holdWeeks)}</b>`), 'the holding line doesn\'t multiply out');
   for (const [name, v] of [['Buying and the loan', p.buyCost], ['Selling it', p.sellCost]]) assert.ok(html.includes(`${name}<small>`) && html.includes(`<b>${S.money(v)}</b>`), `no ${name} line`);
   assert.ok(Math.abs(p.buyCost + p.holdCost + p.sellCost + p.credits - p.costs) < 1, 'the parts don\'t make up the costs');
   assert.ok(!html.includes('Carrying and selling'));
@@ -1789,7 +1793,8 @@ test('crews remember you: Northgate after three jobs, Dale after a redo, Halvors
   }
   assert.equal(H.deal.phase, 'ready');
   assert.deepEqual([S.crewHistory(H, 'premium').jobs, S.crewHistory(H, 'premium').big, S.crewStart(H, 'premium')], [1, 1, 3]);
-  assert.match(V.help()[0][1], /Crews remember you: three jobs with Northgate and they start a week sooner/);
+  // How it works says it in one line (each crew's card says what it remembers, once there's something to remember).
+  assert.match(V.help()[0][1], /Crews remember the work you've done together\./);
   // A run saved before crews remembered anything loads and plays as before.
   const old = JSON.parse(JSON.stringify(H)); delete old.crews;
   const loaded = S.loadSave(JSON.stringify(old));
@@ -1910,7 +1915,7 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(html.includes('/sq ft fixed up') && !html.includes('/sq ft updated'));
   assert.equal((html.match(/class="chev"/g) || []).length, 4, 'every neighborhood card should have a chevron');
   G.listings[0].kind = 'hot';
-  assert.ok(V.town(G, {}).map(p => p[1]).join('').includes('Hot: several buyers, one sealed round.'), 'no key to the tags');
+  assert.ok(V.town(G, {}).map(p => p[1]).join('').includes('Hot: several buyers, one sealed round, usually over asking.'), 'no key to the tags');
   // After the first offer (here one the seller turned down), the first line goes.
   G.listings[1].lowballs = 1;
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
@@ -2727,6 +2732,7 @@ test('what the work was worth rounds the same way on every row, and the market r
   for (const t of ['+$22K', '+$9.8K', '−$0.4K']) assert.ok(html.includes(`>${t}</em>`), `no ${t}`);
   assert.ok(html.includes('against what it added in the agent\'s estimate'));
   const fresh = S.newGame(3);
+  fresh.flips.push(sum);
   assert.match(V.town(fresh, {})[0][1], /<b class="muted">0\.0%<\/b>/);
   fresh.market.index = 1.012;
   assert.match(V.town(fresh, {})[0][1], /<b class="up">\+1\.2%<\/b>/);
@@ -3343,7 +3349,7 @@ test('the sale-time estimates count the FHA buyers\' 90-day wait', () => {
     assert.ok(p.holdWeeks > p.weeks + 6 && p.fhaWait > 0, `seed ${seed}: a ${p.weeks}-week job's sale doesn't count the wait`);
     l.draft = { plan, contractor: 'gc' };
     const box = V.listing(G, { listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('');
-    assert.ok(box.includes(`× ${p.holdWeeks} weeks, with the wait for FHA buyers</small>`), `seed ${seed}: the holding line doesn't say it counts the wait`);
+    assert.ok(box.includes(`× ${p.holdWeeks} weeks, with the 90 days before FHA buyers can sign</small>`), `seed ${seed}: the holding line doesn't say it counts the wait`);
     checked++;
   }
   assert.equal(checked, 3);
@@ -4679,4 +4685,59 @@ test('a sale whose ledger is still up counts in the record, and ending the run k
   assert.equal(kept.flips.length, n + 1);
   assert.equal(kept.flips[n].address, sum.address);
   assert.equal(S.recordRun([], G, 'quit', 0)[0].flips, n + 1);
+});
+
+// Until the first sale (or the first house rented out), the screens show less, with each thing a tap away: the market's
+// own tile without rates and prices, the licensed crew with a line to change it, hard money with a line to change it
+// (open when the lender won't lend at the price), selling as-is folded under your house's plan instead of beside Start
+// the work, and staging under More. The tags and the plan say what Stale, Hot, points and the FHA wait mean. After the
+// first sale everything shows as before.
+test('until the first sale the screens show less, each thing a tap away', () => {
+  const G = S.newGame(20261206, { mode: 'easy' });
+  const l = G.listings.filter(x => x.kind !== 'hot').sort((a, b) => a.asking - b.asking)[0];
+  l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), paint: 1 }, contractor: 'gc' };
+  const html = parts => parts.map(x => x[1]).join('');
+  const town = () => html(V.town(G, { screen: 'town', open: {} }));
+  const plan = () => html(V.plan(G, { screen: 'plan', listing: l.id, tab: 'inside', open: {} }));
+  const sheet = (amount = l.asking) => V.sheetHTML(V.offerSheet(G, { screen: 'listing', listing: l.id, open: {}, offer: { amount, financing: S.payWith(G, amount), inspection: 'general', result: null } }));
+  const sold = { address: '1 Test St', hood: 'maple', weeks: 20, profit: 9000, sold: 150000, lines: [] };
+  const later = fn => { G.flips.push(sold); try { return fn(); } finally { G.flips.pop(); } };
+  // The market.
+  assert.ok(town().includes('<div class="market one">') && !town().includes('Mortgage rates'));
+  assert.ok(later(town).includes('<small>Mortgage rates</small>') && !later(town).includes('market one'));
+  // The crews: the one chosen, the others folded.
+  const crewCards = h => (h.match(/<button class="crew/g) || []).length;
+  assert.ok(plan().includes('<summary>Change crew</summary>') && /<div class="crews"><button class="crew on" data-act="crew" data-c="gc"/.test(plan()));
+  assert.equal(crewCards(plan().split('<summary>Change crew</summary>')[0]), 1, 'more than one crew before Change crew');
+  assert.equal(crewCards(plan()), 3, 'a crew went missing');
+  assert.ok(!later(plan).includes('Change crew') && crewCards(later(plan)) === 3);
+  // Paying with: one line, open to change; the lender's limit opens it.
+  assert.ok(sheet().includes('<summary>Paying with: <b>Hard money</b> · <span class="chg">change</span></summary>') && !sheet().includes('<h4>Paying with</h4>'));
+  assert.ok(sheet().includes('Points: the lender\'s fee up front, 1% of the loan each.'));
+  assert.ok(later(sheet).includes('<h4>Paying with</h4>') && !later(sheet).includes('<summary>Paying with'));
+  const cap = S.lenderLimit(G).cap + 10000;
+  assert.ok(V.sheetHTML(V.offerSheet(G, { screen: 'listing', listing: l.id, open: {}, offer: { amount: cap, financing: 'hard', inspection: 'general', result: null } })).includes('<h4>Paying with</h4>'), 'over the lender\'s limit, Paying with is folded');
+  // Your house's plan: Start the work alone in the bar, selling as-is folded under the numbers.
+  G.cash = 1e6;
+  S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'cash', 'none');
+  const own = () => V.plan(G, { screen: 'deal', tab: 'inside', open: {} });
+  const bar = () => own().find(x => x[0] === 'act')[1];
+  assert.ok(!bar().includes('data-act="asis"') && bar().includes('data-act="start"'));
+  assert.ok(html(own()).includes('<summary>Or sell it as-is</summary>') && html(own()).includes('data-act="asis"'));
+  assert.ok(later(bar).includes('data-act="asis"') && !later(() => html(own())).includes('Or sell it as-is'));
+  // The ready screen: staging under More (open once ticked).
+  S.startWork(G);
+  for (let i = 0; i < 300 && G.deal.phase !== 'ready'; i++) { if (G.deal.pending) S.resolve(G, { sloppy: 'keep', walkoff: 'gc', crisis: 'borrow', issue: 'fix' }[G.deal.pending.kind] || 'ok'); else S.tick(G); }
+  const ready = (ui = {}) => html(V.deal(G, { screen: 'deal', tab: 'inside', open: {}, ...ui }));
+  assert.ok(/<details class="fold" data-details="stage"><summary>More<\/summary><label class="toggle">/.test(ready()));
+  assert.ok(/<details class="fold" data-details="stage" open><summary>More<\/summary>/.test(ready({ stage: true })));
+  assert.ok(!later(ready).includes('<summary>More</summary>') && later(ready).includes('data-input="stage"'));
+  // The words.
+  for (const [kind, line] of [['hot', 'Hot: several buyers, one sealed round, usually over asking.'], ['stale', 'Stale: 90+ days on the market; the seller takes less.']]) {
+    const H = S.newGame(20261206, { mode: 'easy' });
+    H.listings[0].kind = kind === 'hot' ? 'hot' : 'normal';
+    if (kind === 'stale') { H.listings.forEach(x => { x.kind = 'normal'; }); H.listings[0].dom = 120; }
+    assert.ok(html(V.town(H, { screen: 'town', open: {} })).includes(line), `no ${kind} in the key`);
+  }
+  assert.ok(!V.help()[0][1].includes('Halvorsen fits you in'), 'How it works still lists each crew\'s perks');
 });

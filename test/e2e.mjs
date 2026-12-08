@@ -287,6 +287,9 @@ for (let i = 0; i < 400; i++) {
     await page.tap('[data-details="later"] summary');
     await page.tap('[data-act="rent"]');
     assert.ok(await page.evaluate(() => window.__asis.ui.confirmRent), 'Rent it out did not ask first');
+    // (Before the first sale, staging is folded under More.)
+    assert.ok(!await page.isVisible('[data-input="stage"]'), 'Stage it shows before the first sale');
+    await page.tap('[data-details="stage"] summary');
     await page.tap('[data-input="stage"]');
     // Type a list price, then one tap on 'List it' lists it at that price; its label followed the typing.
     const price = await page.evaluate(() => { const { G, S } = window.__asis; return S.agentRange(G, G.deal).mid + 2000; });
@@ -519,7 +522,7 @@ for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}']
   const { c, p, errors } = await fresh({ 'as-is.v1': listedSave });
   const logged = [];
   p.on('console', m => { if (m.type() === 'error') logged.push(m.text()); });
-  await p.evaluate(() => { const A = window.__asis; delete A.G.market.rate; A.ui.screen = 'town'; A.render(); });
+  await p.evaluate(() => { const A = window.__asis; A.G.news = null; A.ui.screen = 'town'; A.render(); });
   assert.ok(await p.isVisible('.broken >> text=Something on this screen didn\'t draw. Your run is saved as it was.'), 'no panel for a screen that failed to draw');
   assert.ok(logged.length === 1, `the drawing error wasn't logged once (${logged.length})`);
   await p.tap('.broken [data-act="title"]');
