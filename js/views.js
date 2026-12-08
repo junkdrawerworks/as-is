@@ -83,26 +83,32 @@ export function header(G, ui) {
 // ---------- The guided first flip ----------
 // Until the first sale, a line at the top of each screen on what to do next, step by step (G.coach: 'on', 'sales' once
 // a neighborhood's sales have been read, 'offer' where it's offered and not taken, 'off' once dismissed; a run from
-// before it has none). One line, with a way to dismiss it. offer: the offer sheet's (its amount, against the 70% line).
+// before it has none). One line, with a way to dismiss it. offer: the offer sheet's (its amount, against the 70% rule).
 const STEPS = 7;
 export function coachStep(G, ui, offer = null) {
   if (!G || !['on', 'sales'].includes(G.coach) || G.flips.length) return null;
   const d = G.deal;
   if (d) {
     if (!['deal', 'plan'].includes(ui.screen) || ui.listing) return null;
+    // (The inspection's report is still step 5: its sheet asks what to do before there's any work to start.)
+    if (d.pending?.kind === 'inspection') return [5, 'Read what the inspector found, then choose.'];
     if (['inspection', 'closing', 'plan'].includes(d.phase)) return [6, 'Tap Start the work, below.'];
     if (d.phase === 'reno') return [6, 'Keep going runs the weeks.'];
     if (d.phase === 'ready') return [7, `List it at the agent's ${$(S.agentRange(G, d).mid)}.`];
     if (['listed', 'contract'].includes(d.phase)) return [7, 'Take an offer near your price.'];
     return null;
   }
-  if (ui.screen === 'town') return G.coach === 'sales' ? [2, 'Open a house you can afford.'] : [1, 'Read a neighborhood\'s sales below.'];
+  if (ui.screen === 'town') return G.coach === 'sales' ? [2, 'Open a house you can afford.'] : [1, 'Read a neighborhood\'s sales, under the houses.'];
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
   if (!planned(l)) return [3, 'Plan it: each room\'s Expected tile.'];
   const h = l.house, line = round(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)).max70, 1000);
-  if (offer && offer.amount <= line) return [5, 'Pick an inspection, then send it.'];
-  return [4, `Offer ${$(line)} or less: the 70% line.`];
+  // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
+  // comes out over its asking price isn't offered more than it asks.
+  const over = l.kind !== 'hot' && line >= l.asking;
+  if (offer && offer.amount <= (over ? l.asking : line)) return [5, 'Pick an inspection, then send it.'];
+  if (over) return [4, `Offer under asking: the 70% rule allows ${$(line)}.`];
+  return [4, `Offer ${$(line)} or less: the 70% rule.`];
 }
 // The line itself: at the top of the screen with a way to dismiss it, or on the offer sheet (sheet), under its heading.
 export function coach(G, ui, offer = null) {

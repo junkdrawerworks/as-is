@@ -3759,15 +3759,15 @@ test('starting a run asks how hard, and past runs say which', () => {
 });
 
 // Until the first sale, a line at the top of each screen says what to do next, step by step: read a neighborhood's
-// sales, open a house, plan the work, offer at or under the 70% line, choose an inspection, start the work, list near
-// the agent's number. On in Easier, offered in the others, gone once dismissed or once a house sells; a run from before
+// sales, open a house, plan the work, offer at or under the 70% rule's number (under asking where that's more),
+// choose an inspection (and read what it found), start the work, list near the agent's number. On in Easier, offered in the others, gone once dismissed or once a house sells; a run from before
 // it has none, and keeps the line on what to do first.
 test('the guided first flip says what to do next until the first sale', () => {
   const html = (G, ui) => [V.coach(G, ui)].join('');
   const E = S.newGame(20261206, { mode: 'easy' }), A = S.newGame(20261206, { mode: 'standard' }), O = S.newGame(20261206);
   assert.deepEqual([E.coach, A.coach, 'coach' in O], ['on', 'offer', false]);
   const town = { screen: 'town', open: {} };
-  assert.match(html(E, town), /<b>1 of 7<\/b> Read a neighborhood's sales below\./);
+  assert.match(html(E, town), /<b>1 of 7<\/b> Read a neighborhood's sales, under the houses\./);
   assert.match(html(A, town), /First flip\? Get it step by step\.[^]*data-act="coach-on"/);
   assert.equal(html(O, town), '');
   const townPage = G => V.town(G, town).map(p => p[1]).join('');
@@ -3779,16 +3779,29 @@ test('the guided first flip says what to do next until the first sale', () => {
   assert.match(html(E, at), /<b>3 of 7<\/b> Plan it: each room's Expected tile\./);
   l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1 }, contractor: 'gc' };
   const line = M.round(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)).max70, 1000);
-  assert.ok(html(E, at).includes(`<b>4 of 7</b> Offer ${S.money(line)} or less: the 70% line.`));
+  assert.ok(line < l.asking, 'setup: the 70% rule over asking');
+  assert.ok(html(E, at).includes(`<b>4 of 7</b> Offer ${S.money(line)} or less: the 70% rule.`));
   assert.ok(html(E, { ...at, screen: 'plan' }).includes('4 of 7'));
-  // On the offer sheet, under its heading: the 70% line until the amount is at or under it, then the inspection.
+  // On the offer sheet, under its heading: the 70% rule until the amount is at or under it, then the inspection.
   const sheet = amount => V.sheetHTML(V.offerSheet(E, { ...at, offer: { amount, financing: 'hard', inspection: 'general', result: null } }));
   assert.ok(sheet(line + 5000).includes('<b>4 of 7</b>') && sheet(line).includes('<b>5 of 7</b> Pick an inspection, then send it.'));
   assert.ok(!/<div class="coach">[^]*?data-act="coach-off"/.test(sheet(line)), 'the sheet\'s line has its own dismiss');
+  // Where the rule comes out over the asking price, it says to offer under asking, and an offer over asking isn't the
+  // next step (the rule doesn't depend on the price; the asking is moved under it here).
+  const asked = l.asking;
+  l.asking = line - 4100;
+  assert.ok(html(E, at).includes(`<b>4 of 7</b> Offer under asking: the 70% rule allows ${S.money(line)}.`), html(E, at));
+  assert.ok(sheet(line).includes('<b>4 of 7</b>') && sheet(l.asking).includes('<b>5 of 7</b>'), 'an offer over asking was the next step');
+  l.asking = asked;
   // Bought: start the work, run the weeks, list at the agent's number.
   E.cash = 1e6;
-  S.makeOffer(E, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
   const deal = { screen: 'deal', tab: 'inside', open: {} };
+  // With an inspection, its report comes first: still step 5, not the work.
+  const I = JSON.parse(JSON.stringify(E));
+  S.makeOffer(I, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
+  assert.equal(I.deal?.pending?.kind, 'inspection', 'setup: no inspection report');
+  assert.match(html(I, deal), /<b>5 of 7<\/b> Read what the inspector found, then choose\./);
+  S.makeOffer(E, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
   assert.match(html(E, deal), /<b>6 of 7<\/b> Tap Start the work, below\./);
   assert.equal(html(E, town), '', 'with a house on the go, the listings say nothing');
   S.startWork(E);
