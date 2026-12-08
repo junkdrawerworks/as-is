@@ -1293,7 +1293,7 @@ test('the plan\'s numbers box splits its costs into lines that add up, and waits
   const html = V.plan(G, ui).map(p => p[1]).join('');
   const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, 'hard');
   const week = Math.round(p.perWeek);
-  assert.ok(html.includes(`about ${S.money(week)} a week × ${p.holdWeeks} weeks</small></span><b>${S.money(week * p.holdWeeks)}</b>`), 'the holding line doesn\'t multiply out');
+  assert.ok(html.includes(`about ${S.money(week)} a week × ${p.holdWeeks} weeks${p.fhaWait ? ', with the wait for FHA buyers' : ''}</small></span><b>${S.money(week * p.holdWeeks)}</b>`), 'the holding line doesn\'t multiply out');
   for (const [name, v] of [['Buying and the loan', p.buyCost], ['Selling it', p.sellCost]]) assert.ok(html.includes(`${name}<small>`) && html.includes(`<b>${S.money(v)}</b>`), `no ${name} line`);
   assert.ok(Math.abs(p.buyCost + p.holdCost + p.sellCost + p.credits - p.costs) < 1, 'the parts don\'t make up the costs');
   assert.ok(!html.includes('Carrying and selling'));
@@ -1612,7 +1612,7 @@ test('the list price and the new price say what the flip would come to', () => {
   const G = boughtAndBuilt(11);
   const d = G.deal, mid = S.agentRange(G, d).mid;
   const html = V.deal(G, { screen: 'deal', tab: 'inside', open: {} }).map(p => p[1]).join('');
-  const net = S.flipNetAt(G, mid, S.expectedCredits(d), S.sellWeeks(d.house));
+  const net = S.flipNetAt(G, mid, S.expectedCredits(d), S.sellWeeks(d.house, G.week - d.ownedWeek));
   assert.ok(html.includes(`At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${S.money(Math.round(Math.abs(net) / 500) * 500)}</b> on this flip`), 'the ready screen doesn\'t say what the list price makes');
   S.listHouse(G, mid, false);
   assert.ok(V.deal(G, { screen: 'deal', tab: 'inside', open: { price: true }, listPrice: mid - 5000 }).map(p => p[1]).join('').includes('data-live="rp-net">At this price you\'d'), 'the new price doesn\'t say what it makes');
@@ -2687,6 +2687,44 @@ test('no FHA buyer signs in the first 90 days after you bought the house, and th
   assert.match(V.help()[0][1], /keeps them from signing in the first 90 days after you buy a house/);
 });
 
+// The time a sale takes, in the ready screen's line and in what a plan would make, counts that wait: where FHA buyers
+// shop and the house would list before they can sign, the weeks (and so the holding costs) are longer, by the weeks the
+// rule adds on average, and the ready screen says why. Up the ridge, where no FHA buyers shop, or once the 90 days are
+// past, nothing changes.
+test('the sale-time estimates count the FHA buyers\' 90-day wait', () => {
+  const rail = { hood: 'railside' };
+  assert.equal(S.sellWeeks(rail), 6);
+  assert.ok(S.sellWeeks(rail, 0) >= 8, `listed the week it was bought, a Railside sale takes ${S.sellWeeks(rail, 0)} weeks`);
+  for (const w of [0, 4, 8]) assert.ok(S.sellWeeks(rail, w) >= S.sellWeeks(rail, w + 4), 'listing later waits longer');
+  assert.equal(S.sellWeeks(rail, 12), 6, 'the wait counts past week 12');
+  assert.ok(S.sellWeeks({ hood: 'maple' }, 0) > S.sellWeeks({ hood: 'maple' }));
+  assert.equal(S.sellWeeks({ hood: 'ridgeline' }, 0), S.sellWeeks({ hood: 'ridgeline' }));
+  // A plan's holding weeks: the work, then the sale counted from when the work is done.
+  let checked = 0;
+  for (let seed = 1; seed <= 30 && checked < 3; seed++) {
+    const G = S.newGame(seed), l = G.listings.find(x => x.house.hood === 'railside');
+    if (!l) continue;
+    const plan = { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), paint: M.tierUseful(l.house.levels, 'paint', 1) ? 1 : 2 };
+    const p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, 'hard');
+    assert.equal(p.holdWeeks, p.weeks + S.sellWeeks(l.house, p.weeks));
+    assert.ok(p.holdWeeks > p.weeks + 6 && p.fhaWait > 0, `seed ${seed}: a ${p.weeks}-week job's sale doesn't count the wait`);
+    l.draft = { plan, contractor: 'gc' };
+    const box = V.listing(G, { listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('');
+    assert.ok(box.includes(`× ${p.holdWeeks} weeks, with the wait for FHA buyers</small>`), `seed ${seed}: the holding line doesn't say it counts the wait`);
+    checked++;
+  }
+  assert.equal(checked, 3);
+  // The ready screen, the week the work is done: the weeks it says count the wait, and it says until when.
+  let G = null;
+  for (let seed = 1; seed <= 60 && !G; seed++) { const g = boughtAndBuilt(seed * 13 + 1); if (g && g.deal.house.hood === 'railside' && g.week - g.deal.ownedWeek < 6) G = g; }
+  const d = G.deal, line = () => V.deal(G, { screen: 'deal', tab: 'inside', open: {} }).map(x => x[1]).join('').match(/data-live="lp-net">([^<]*<b[^>]*>[^<]*<\/b>)?([^<]*)</)[2];
+  const weeks = S.sellWeeks(d.house, G.week - d.ownedWeek);
+  const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(S.dateOf(S.fhaFrom(d)));
+  assert.ok(weeks > 6 && line().includes(`if it sells and closes in about ${weeks} weeks (FHA buyers can't sign until ${when})`), line());
+  d.ownedWeek = G.week - 13;
+  assert.ok(line().includes('if it sells and closes in about 6 weeks') && !line().includes('FHA'), line());
+});
+
 test('an offer says what kind of buyer made it, with the right article', () => {
   assert.deepEqual(['fha', 'conventional', 'cash'].map(S.buyerLabel), ['an FHA-loan buyer', 'a conventional-loan buyer', 'a cash buyer']);
   let seen = 0;
@@ -3145,7 +3183,7 @@ test('decision sheets say what each choice costs, in words', () => {
   const even = Math.round(hi);
   R.deal.pending = { kind: 'offer', type: 'cash', amount: even, concession: 0, multiple: false, max: even, weeks: 3 };
   assert.equal(sub(sheet(R), 'accept'), 'about break even on this flip');
-  const ready = boughtAndBuilt(3), w = S.sellWeeks(ready.deal.house), c2 = S.expectedCredits(ready.deal);
+  const ready = boughtAndBuilt(3), w = S.sellWeeks(ready.deal.house, ready.week - ready.deal.ownedWeek), c2 = S.expectedCredits(ready.deal);
   lo = 1000; hi = 5e6;
   for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (S.flipNetAt(ready, mid, c2, w) < 0) lo = mid; else hi = mid; }
   const line = html(V.deal(ready, { screen: 'deal', tab: 'inside', listPrice: Math.round(hi), open: {} }));

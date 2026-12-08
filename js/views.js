@@ -384,7 +384,7 @@ function projBox(p, price, label) {
   </div>
   <div class="terms costs">
     <div><span>Buying and the loan<small>closing costs and points</small></span><b>${$(p.buyCost)}</b></div>
-    <div><span>Holding it<small>about ${$(week)} a week × ${plural(p.holdWeeks, 'week')}</small></span><b>${$(week * p.holdWeeks)}</b></div>
+    <div><span>Holding it<small>about ${$(week)} a week × ${plural(p.holdWeeks, 'week')}${p.fhaWait ? ', with the wait for FHA buyers' : ''}</small></span><b>${$(week * p.holdWeeks)}</b></div>
     <div><span>Selling it<small>commission and closing costs, ${Math.round((COMMISSION + SELL_CLOSING) * 100)}%</small></span><b>${$(p.sellCost)}</b></div>
     ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
   </div>
@@ -765,11 +765,13 @@ function rentLine(rt) {
 
 // What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after
 // the credits a buyer's inspector will want for what's known. It follows the typing (data-live).
+// Before you've owned it 91 days, where FHA buyers shop, the weeks count the wait for them (sellWeeks) and say so.
 function saleLine(G, d, price, stage) {
-  const weeks = S.sellWeeks(d.house), credits = S.expectedCredits(d);
+  const weeks = S.sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week)), credits = S.expectedCredits(d);
+  const wait = weeks > S.sellWeeks(d.house) ? ` (FHA buyers can't sign until ${day(S.fhaFrom(d))})` : '';
   const sc = S.stagingCost(d.house), net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? sc.upfront + sc.weekly * weeks : 0);
   const result = !round(net, 500) ? 'At this price the flip about breaks even' : `At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip`;
-  return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">${result}, if it sells and closes in about ${plural(weeks, 'week')}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
+  return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">${result}, if it sells and closes in about ${plural(weeks, 'week')}${wait}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;
 }
 // A choice's result, for the selling decisions: 'about +$1,200', or 'a loss of about $3,400'.
 const gain = n => (!round(n, 100) ? 'about break even' : n > 0 ? `about +${$(round(n, 100))}` : `a loss of about ${$(round(-n, 100))}`);

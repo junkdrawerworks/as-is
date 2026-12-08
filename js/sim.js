@@ -794,7 +794,8 @@ export const listedValue = (G, d) => saleValue(G, d) * staleShare(d.sale.weeks);
 // closing to the day the new contract is signed (24 CFR 203.37a(b)(2)). The first week an FHA buyer can sign: 13 weeks
 // (91 days) after you closed.
 export const FHA_WAIT = 90;
-export const fhaFrom = d => d.ownedWeek + Math.floor(FHA_WAIT / 7) + 1;
+const FHA_WEEKS = Math.floor(FHA_WAIT / 7) + 1;
+export const fhaFrom = d => d.ownedWeek + FHA_WEEKS;
 
 function listedWeek(G, d, rng) {
   const s = d.sale, hood = HOODS[d.house.hood];
@@ -1081,8 +1082,27 @@ const forcedArea = (d, iid, levels = d.levels) => {
   return is?.needs && levels[is.area] < TIER_TARGET[is.needs] ? is.area : null;
 };
 
-// About how long a house takes to sell and close here, once it's listed near the agent's number.
-export const sellWeeks = h => Math.round(7 / HOODS[h.hood].heat);
+// About how long a house takes to sell and close here, once it's listed near the agent's number: 7 weeks, less where
+// buyers are keen and more where they aren't. listAt: how many weeks after you bought it the house goes on the market.
+// Where FHA buyers shop and that's before they can sign (fhaFrom), the wait is counted too (fhaDelay).
+export const sellWeeks = (h, listAt = Infinity) => Math.round(7 / HOODS[h.hood].heat + fhaDelay(h, listAt));
+// The weeks the FHA rule adds to a sale, on average, for a house listed listAt weeks after you bought it: offers come
+// at about the rate a house at the agent's number draws them (listedWeek, at a price that matches what buyers would
+// pay), but until the first week an FHA buyer can sign, an offer that would have been theirs doesn't come, and the
+// buyers who can sign take their usual weeks to close (cash 3, conventional 5, FHA 6).
+const CLOSE_WEEKS = { cash: 3, conventional: 5, fha: 6 };
+export function fhaDelay(h, listAt) {
+  const hood = HOODS[h.hood], f = hood.buyers.fha || 0;
+  // Listed in week listAt, it can draw an offer from the week after; an FHA buyer's can come from week FHA_WEEKS on.
+  const blocked = FHA_WEEKS - 1 - listAt;
+  if (!f || !(blocked > 0)) return 0;
+  const q = 1 - Math.exp(-0.42 * hood.heat * Math.exp(-14 * 0.015)), q1 = q * (1 - f);
+  const close = Object.entries(hood.buyers).reduce((s, [t, w]) => s + w * CLOSE_WEEKS[t], 0);
+  const closeNoFha = (close - f * CLOSE_WEEKS.fha) / (1 - f);
+  let left = 1, sum = 0;
+  for (let t = 1; t <= blocked; t++) { sum += left * q1 * (t + closeNoFha); left *= 1 - q1; }
+  return sum + left * (blocked + 1 / q + close) - (1 / q + close);
+}
 
 // A house you own, before the work starts: what the plan would leave you with if it sold at the agent's middle
 // number, counting what's already in (the down payment, closing costs, points, the weeks so far). Read-only.
@@ -1828,15 +1848,18 @@ export function projections(G, house, levels, plan, contractor, price, financing
   const loan = financing === 'hard' ? Math.min(HM.ltv * price, HM.arvCap * lenderArv(G, house, levels)) : 0;
   const reno = financing === 'hard' ? Math.min(cost, Math.max(0, HM.arvCap * arv - loan)) : 0;
   const hold = weeklyHolding(house, price, loan + reno * 0.6, hmRate(G.market));
-  const sellWeeks = Math.round(7 / HOODS[house.hood].heat);
-  const holdWeeks = weeks + sellWeeks;
+  // The sale, from the week the work is done: for the house you own, counting the weeks you've had it, since the FHA
+  // rule counts from when you bought it.
+  const owned = G.deal?.owned && G.deal.house === house ? G.week - (G.deal.ownedWeek ?? G.week) : 0;
+  const sold = sellWeeks(house, owned + weeks), fhaWait = sold - sellWeeks(house);
+  const holdWeeks = weeks + sold;
   // What it costs besides the price and the work, in the parts the plan screen shows: buying and the loan's points,
   // holding it week by week, selling, and the credits a buyer will want for failing systems left alone.
   const buyCost = price * BUY_CLOSING + (loan + reno) * HM.points, holdCost = sumObj(hold) * holdWeeks;
   const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan));
   const costs = buyCost + holdCost + sellCost + credits;
   const profit = arv - price - cost - costs;
-  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
+  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, fhaWait, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
 }
 function expectedCreditsSafe(h, lv) {
   let c = 0;
