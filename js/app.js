@@ -543,7 +543,8 @@ const actions = {
     const d = G.deal, kind = d?.pending?.kind, last = d?.log[d.log.length - 1];
     S.resolve(G, el.dataset.c);
     if (G.deal?.phase === 'ready') { ui.listPrice = null; }
-    const said = d && G.deal === d && d.phase !== 'closed' && !d.pending && !['done', 'news'].includes(kind) ? d.log.slice(d.log.lastIndexOf(last) + 1).pop() : null;
+    // (A rental the cash ran out on and you borrowed against is back on your rentals: the toast says so over the listings.)
+    const said = d && (G.deal === d || S.rentalsOf(G).includes(d)) && d.phase !== 'closed' && !d.pending && !['done', 'news'].includes(kind) ? d.log.slice(d.log.lastIndexOf(last) + 1).pop() : null;
     if (commit() && said) toast(said.text);
   },
   lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.open.price = true; render(); },
@@ -593,8 +594,9 @@ const actions = {
     const kept = () => S.rentalsOf(G).reduce((s, r) => s + r.ledger.rent - r.ledger.rentCosts, 0), keptFrom = kept();
     const ups = S.rentalsOf(G).filter(r => !S.leaseUp(r));
     const marks = S.waitMonth(G) || [];
-    // Out of cash, a rental came back to be sold: its house, with the decision.
-    if (G.deal) { ui.screen = 'deal'; ui.listing = null; if (commit()) toast(`Out of cash: ${G.deal.house.address} has to be sold.`); window.scrollTo(0, 0); return; }
+    // Out of cash, the rental worth the most comes up, with the decision: borrow against it, its tenant still in, or sell
+    // it (or, once the private lender has lent on it, it has to be sold).
+    if (G.deal) { ui.screen = 'deal'; ui.listing = null; if (commit()) toast(G.deal.phase === 'renting' ? `Out of cash: borrow against ${G.deal.house.address}, or sell it.` : `Out of cash: ${G.deal.house.address} has to be sold.`); window.scrollTo(0, 0); return; }
     const now = new Map(G.listings.map(l => [l.id, l.asking]));
     const sold = [...was.keys()].filter(id => !now.has(id)).length, added = [...now.keys()].filter(id => !was.has(id)).length;
     const cut = [...now].filter(([id, a]) => was.has(id) && a < was.get(id)).length;

@@ -1122,11 +1122,13 @@ function contract(G, d) {
   </div>`;
 }
 
+// A house rented out (a rental the cash ran out on, while its choice is up; or, in a save from before rentals ran on
+// their own, the house on the go): past its first year, the weeks left in this year's lease.
 function renting(G, d) {
   const r = d.rental;
   return `<div class="page"><div class="stats">
     <div><small>Rent</small><b>${$(r.rent)}</b><span>a month</span></div>
-    <div><small>Lease</small><b>${52 - r.weeks} wk</b><span>left, then you sell it</span></div>
+    <div><small>Lease</small><b>${52 - (r.weeks % 52)} wk</b><span>${r.weeks < 52 ? 'left, then you sell it' : 'left this year'}</span></div>
     <div><small>Collected</small><b>${$(d.ledger.rent, { short: true })}</b><span>${$(d.ledger.rentCosts, { short: true })} out</span></div>
   </div></div>`;
 }
@@ -1205,11 +1207,20 @@ export function decision(G, ui) {
       head = 'You\'re out of cash';
       // The bills that ran it out, for where the house is: interest only on a loan.
       const bills = d.phase === 'reno' ? [d.loan && 'interest', 'taxes', 'the crew'] : d.phase === 'renting' ? [d.loan && 'the mortgage', 'taxes', 'insurance', 'upkeep'] : [d.loan && 'interest', 'taxes', 'insurance', 'utilities'];
-      // A rental brought back this week because the cash ran out with no house on the go: say why it's here.
+      const terms = `15% and 3 points: ${$(round(p.amount * 0.03, 10))} now, then about ${$(p.amount * 0.15 / 52)} a week`;
+      // The cash ran out with no house on the go, and this is the rental worth the most to you, its tenant still in:
+      // borrowing keeps it rented; selling brings it back to be sold.
+      if (p.rental) {
+        body = `<p>You're ${$(-G.cash)} short with no house on the go, and this is the rental worth the most to you. Borrow, and the tenant stays: the loan and its interest go on this rental's ledger. Or sell it: the tenant moves out and it comes back to be sold.</p>`;
+        opts = opt('borrow', `Borrow ${$(p.amount)} from a private lender`, `${terms} · the tenant stays`, true) + opt('sell', 'Sell it', 'the tenant moves out: borrow to list it, or sell it as-is');
+        break;
+      }
+      // A rental brought back this week to be sold because the cash ran out with no house on the go: say why it's here
+      // (and, once the private lender has lent on it, that it sells as-is).
       const back = d.phase === 'ready' && d.log.some(e => e.w === G.week && /^Out of cash, so this one has to be sold/.test(e.text));
-      body = back ? `<p>You're ${$(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. Borrow to carry it while you list it, or sell it as-is.</p>`
+      body = back ? `<p>You're ${$(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. ${p.canBorrow ? 'Borrow to carry it while you list it, or sell it as-is.' : 'The private lender has already lent on it, so it sells as-is.'}</p>`
         : `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>`;
-      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, `15% and 3 points: ${$(round(p.amount * 0.03, 10))} now, then about ${$(p.amount * 0.15 / 52)} a week`, true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow);
+      opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, terms, true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow);
       break;
     }
     case 'wholesale': head = 'An investor\'s offer';

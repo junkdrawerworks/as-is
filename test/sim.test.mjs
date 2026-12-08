@@ -2335,14 +2335,17 @@ test('past three rentals, the rest fold under them on the listings', () => {
   assert.ok(V.town(G, { open: {}, confirmSell: 904 }).find(p => p[0] === 'rentals')[1].includes('data-details="rentals" open'));
 });
 
-// Out of cash with no house on the go, a run that keeps a rental isn't over: the rental worth the most to you comes
-// back to be sold, with the usual choice (borrow, or sell it as-is). With some cash but under what a lender wants, the
-// run goes on too, since a rental can be sold.
-test('out of cash with only rentals, the one worth the most comes back to be sold', () => {
-  let n = 0;
-  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+// Out of cash with no house on the go, a run that keeps a rental isn't over: the rental worth the most to you comes up
+// with its tenant still in. Borrow, and it goes on renting, the loan's points and interest on its own ledger. Sell, and
+// the tenant moves out and it comes back to be sold, with the usual choice (borrow to list it, or sell it as-is). Once
+// the private lender has lent on it, it has to be sold, as the house on the go does. With some cash but under what a
+// lender wants, the run goes on too, since a rental can be sold.
+test('out of cash with only rentals, the one worth the most can borrow and keep its tenant, or be sold', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  const sheet = G => text(V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })));
+  const rented = seed => {
     const G = boughtAndBuilt(seed * 31 + 7);
-    if (!G || !S.rentTerms(G).ok) continue;
+    if (!G || !S.rentTerms(G).ok) return null;
     const d = G.deal;
     S.rentOut(G);
     G.cash = 5000;
@@ -2351,19 +2354,89 @@ test('out of cash with only rentals, the one worth the most comes back to be sol
     G.cash = -3000;
     S.waitMonth(G);
     assert.ok(!G.over, 'a run with a rental went broke');
-    assert.equal(G.deal, d, 'the rental didn\'t come back');
+    assert.equal(G.deal, d, 'the rental didn\'t come up');
+    return { G, d };
+  };
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+    const r = rented(seed);
+    if (!r) continue;
+    let { G, d } = r;
+    // The tenant is still in, and the choice is borrow or sell.
+    assert.equal(d.phase, 'renting');
+    assert.ok(d.pending?.kind === 'crisis' && d.pending.rental && d.pending.canBorrow);
+    assert.ok(!S.rentalsOf(G).includes(d));
+    const said = sheet(G);
+    assert.ok(said.includes(`You're ${S.money(-G.cash)} short with no house on the go, and this is the rental worth the most to you. Borrow, and the tenant stays`) && said.includes('the tenant stays') && said.includes('Sell it'), said);
+    // A reload with the choice up keeps it.
+    const back = S.loadSave(JSON.stringify(G));
+    assert.ok(back && back.deal.phase === 'renting' && back.deal.pending.rental);
+    // Borrow: it's back on your rentals, still rented, with the loan and its points on its own ledger.
+    const amount = d.pending.amount, cash = G.cash, empty = d.rental.vacantUntil, points = d.ledger.points;
+    S.resolve(G, 'borrow');
+    assert.equal(G.deal, null, 'the rental is still the house on the go');
+    assert.ok(S.rentalsOf(G).includes(d) && d.phase === 'renting' && d.rental.vacantUntil === empty && d.rental.end == null, 'the tenant didn\'t stay');
+    assert.equal(d.loan.priv, amount);
+    assert.equal(Math.round(d.ledger.points - points), M.round(amount * 0.03, 10));
+    assert.ok(Math.abs(G.cash - (cash + amount - M.round(amount * 0.03, 10))) < 1);
+    assert.ok(/The tenant stays\.$/.test(d.log[d.log.length - 1].text));
+    // It keeps renting, the private loan's interest in its costs.
+    const costs = d.ledger.rentCosts, priv = d.ledger.privCost;
+    S.waitMonth(G);
+    assert.ok(d.ledger.rentCosts - costs >= 4 * amount * 0.15 / 52 - 1 && d.ledger.privCost > priv, 'the private loan\'s interest isn\'t on the rental');
+    assert.ok(Math.abs(S.rentalMonth(d).costs - S.rentalMonth({ ...d, loan: { ...d.loan, priv: 0 } }).costs - amount * 0.15 / 12) < 1);
+    // Short again, the private lender has lent on it: it has to be sold, as-is.
+    G.cash = -2000;
+    S.waitMonth(G);
+    assert.equal(G.deal, d);
     assert.equal(d.phase, 'ready');
-    assert.equal(d.pending?.kind, 'crisis');
-    assert.ok(/Out of cash, so this one has to be sold/.test(d.log.map(e => e.text).join(' ')));
-    // The sheet says why this house is back, not that its own bills ran the cash out.
-    const sheet = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })).replace(/<[^>]+>/g, '');
-    assert.ok(sheet.includes(`You're ${S.money(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out.`) && !sheet.includes('The bills don\'t stop'), sheet);
+    assert.ok(d.pending?.kind === 'crisis' && !d.pending.rental && !d.pending.canBorrow);
+    assert.ok(sheet(G).includes('so the rental worth the most to you comes back to be sold, and its tenant has moved out. The private lender has already lent on it, so it sells as-is.'), sheet(G));
     S.resolve(G, 'sell');
     const s = sell(G);
     assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
+    assert.ok(s.lessons.some(l => /^You ran out of cash while it was rented out/.test(l)), s.lessons.join(' | '));
+    // Sell from the start: the tenant moves out and it comes back to be sold, with the usual choice.
+    ({ G, d } = rented(seed));
+    S.resolve(G, 'sell');
+    assert.equal(G.deal, d);
+    assert.equal(d.phase, 'ready');
+    assert.ok(d.pending?.kind === 'crisis' && !d.pending.rental && d.pending.canBorrow);
+    assert.ok(/Out of cash, so this one has to be sold/.test(d.log.map(e => e.text).join(' ')));
+    // The sheet says why this house is back, not that its own bills ran the cash out.
+    const why = sheet(G);
+    assert.ok(why.includes(`You're ${S.money(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. Borrow to carry it while you list it, or sell it as-is.`) && !why.includes('The bills don\'t stop'), why);
+    S.resolve(G, 'sell');
+    const s2 = sell(G);
+    assert.ok(s2 && s2.how === 'wholesale' && adds(s2), 'the forced sale\'s ledger');
     n++;
   }
   assert.ok(n >= 3, `only ${n} runs`);
+});
+
+// A rental borrowed on keeps renting and sells the usual way later: its ledger adds up, the private loan paid off at
+// the sale.
+test('a rental borrowed on and kept sells later with a ledger that adds up', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 2; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    S.rentOut(G);
+    G.cash = -3000;
+    S.waitMonth(G);
+    if (G.deal !== d || !d.pending?.rental) continue;
+    S.resolve(G, 'borrow');
+    G.cash += 400000;
+    for (let i = 0; i < 20 && !S.leaseUp(d); i++) S.waitMonth(G);
+    assert.ok(S.sellRental(G, d.listingId), 'the rental can\'t be sold once its lease is up');
+    const cash = G.cash, s = sell(G);
+    assert.ok(s && s.how === 'sold' && adds(s), 'the ledger doesn\'t add up');
+    assert.ok(s.lines.some(l => l.label === 'Loan points and fees'));
+    assert.ok(G.cash - cash < s.lines.find(l => l.strong).amount - d.loan.priv - d.loan.purchase + 1, 'the private loan wasn\'t paid off at the sale');
+    n++;
+  }
+  assert.equal(n, 2, 'setup');
 });
 
 test('past runs read as one line each, and money says $1M', () => {
