@@ -609,10 +609,13 @@ function toast(text) {
 }
 // Smooth scrolling, or at once with reduced motion.
 function motion() { return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
+// Where what's pinned at the top ends: the whole top bar, or on a phone only its cash line (the top bar's box is gone
+// there, and its parts lay out on their own).
+const pinnedBottom = () => (getComputedStyle(top).display === 'contents' ? top.querySelector('.pin') : top)?.getBoundingClientRect().bottom || 0;
 // Scrolls so an element sits just under the sticky top bar.
 function underTop(el) {
   if (!el) return;
-  window.scrollTo({ top: Math.max(0, scrollY + el.getBoundingClientRect().top - top.getBoundingClientRect().height - 8), behavior: motion() });
+  window.scrollTo({ top: Math.max(0, scrollY + el.getBoundingClientRect().top - pinnedBottom() - 8), behavior: motion() });
 }
 
 // ---------- Start ----------
@@ -630,4 +633,4 @@ if (!document.documentElement.hasAttribute('data-single') && 'serviceWorker' in 
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 // For tests and screenshots.
-window.__asis = { get G() { return G; }, set G(v) { G = v; render(); }, ui, render, S, AREA_IDS, commit };
+window.__asis = { get G() { return G; }, set G(v) { G = v; render(); }, ui, render, S, AREA_IDS, commit, pinnedBottom };

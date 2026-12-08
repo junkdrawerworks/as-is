@@ -210,6 +210,9 @@ if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal?.owned), 'the offer did not buy the house');
 // With the inspection waived it closes at once, and says so.
 assert.match(await page.$eval('#toast', t => t.textContent), /^Accepted at \$[\d,]+ and closed\. You own it\.$/);
+// The top bar says the cash and what's owed side by side, and to whom.
+assert.match(await page.$eval('.pin .owe', e => e.textContent), /^Owe\$\d+K$/);
+assert.match(await page.$eval('.owing', e => e.textContent), /^Hard money \$\d+K on /);
 
 // Once it's yours, the plan is still open: a row opens the sheet with its tiers, and a choice shows in the list.
 await page.click('.row[data-area="baths"]');
@@ -250,7 +253,7 @@ const tags = sel => page.$$eval(`${sel} .ba-tag`, els => els.map(e => e.textCont
 const inView = sel => page.evaluate(s => {
   const r = document.querySelector(s)?.getBoundingClientRect(), pin = document.querySelector('main > section[data-k="clock"], main > section[data-k="act"]');
   const floor = pin ? Math.min(innerHeight, pin.getBoundingClientRect().top) : innerHeight;
-  return !!r && r.top >= document.getElementById('top').getBoundingClientRect().bottom - 1 && r.top + Math.min(r.height, 40) <= floor;
+  return !!r && r.top >= window.__asis.pinnedBottom() - 1 && r.top + Math.min(r.height, 40) <= floor;
 }, sel);
 for (let i = 0; i < 400; i++) {
   const state = await page.evaluate(() => { const d = window.__asis.G.deal; return d ? `${d.phase}:${d.pending?.kind || ''}` : 'none'; });
@@ -322,7 +325,7 @@ for (let i = 0; i < 400; i++) {
 assert.ok(await page.isVisible('.verdict .stamp'), 'no ledger at the end of the flip');
 assert.ok(doneChecked, 'the job ended without the work-done sheet');
 assert.ok(await page.$('.verdict.land'), 'the stamp should come down on a ledger that just closed');
-await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= document.getElementById('top').getBoundingClientRect().bottom && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
+await until(() => page.evaluate(() => { const r = document.querySelector('.verdict').getBoundingClientRect(); return r.top >= window.__asis.pinnedBottom() && r.bottom <= innerHeight; }), 3000, 'the ledger opened with its verdict off the screen');
 const ledger = await page.evaluate(() => { const s = window.__asis.G.deal.summary; return { sum: s.lines.reduce((t, l) => t + l.amount, 0), profit: s.profit }; });
 assert.ok(Math.abs(ledger.sum - ledger.profit) < 30, `the ledger adds to ${ledger.sum} but the cash moved ${ledger.profit}`);
 // The ledger's before and after opens on the inside, where this flip's work was, and goes outside and back.
@@ -854,7 +857,7 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   // Squeezed means wrapped in a narrow box: one line, or at least 250 px wide.
   assert.ok((where.width >= 250 || where.height <= 44) && !where.over && where.onScreen, `the toast is squeezed, over the cash or off the screen (${JSON.stringify(where)}: ${said})`);
   await until(() => p.evaluate(() => {
-    const h = document.querySelector('section[data-k="listings"] h2').getBoundingClientRect().top, bar = document.getElementById('top').getBoundingClientRect().bottom;
+    const h = document.querySelector('section[data-k="listings"] h2').getBoundingClientRect().top, bar = window.__asis.pinnedBottom();
     return h >= bar - 1 && h < bar + 40;
   }), 3000, 'after waiting a month the listings weren\'t brought up under the top bar');
   // Changing the price.
@@ -954,7 +957,7 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   // The job's first note (when the crew starts) is in the bar: a tap goes to the notes.
   await p.tap('.ticker[data-act="notes"]');
   await until(() => p.evaluate(() => {
-    const h = document.getElementById('notes').getBoundingClientRect(), bar = document.getElementById('top').getBoundingClientRect().bottom;
+    const h = document.getElementById('notes').getBoundingClientRect(), bar = window.__asis.pinnedBottom();
     return h.top >= bar - 1 && h.bottom <= document.querySelector('main > section[data-k="clock"]').getBoundingClientRect().top && (h.top < bar + 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1);
   }), 3000, 'a tap on the week\'s news didn\'t go to the notes');
   await p.evaluate(() => scrollTo(0, 0));

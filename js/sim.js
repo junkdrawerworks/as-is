@@ -1893,6 +1893,17 @@ export function loadSave(text) {
   return G;
 }
 
+// What the run owes right now, and to whom, for the top bar: on the house on the go, the hard-money loan as drawn so
+// far (a mortgage once it's been rented out) and any private loan; on the rentals, their mortgages and private loans;
+// and while the work runs, what's left of the lender's money for it (work: { left, of }, when it's paying for any).
+export function owedNow(G) {
+  const d = G.deal, live = d?.loan && d.phase !== 'closed' ? d.loan : null;
+  const loan = live ? live.purchase + live.reno : 0, priv = live ? live.priv : 0;
+  const rentals = rentalsOf(G).reduce((s, r) => s + (r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0), 0);
+  const work = d?.phase === 'reno' && live?.holdback ? { left: Math.max(0, live.holdback - live.reno), of: live.holdback } : null;
+  return { loan, mortgage: !!live?.refi, priv, rentals, work, total: loan + priv + rentals };
+}
+
 // What a run is worth now: its cash, plus a house it owns at the agent's middle number (or the investor's price, once
 // that sale is agreed) less what's owed on it, and each rental the same way.
 export function worth(G) {

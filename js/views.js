@@ -52,17 +52,26 @@ const ICON = {
 };
 
 // ---------- Top bar ----------
+// Cash in hand and everything owed, side by side (pinned on a phone, with the goal under them), then who it's owed to:
+// the hard-money loan as drawn on the house on the go (a mortgage once it's been rented), a private loan, the rentals'
+// mortgages, and while the work runs, what's left of the lender's money for it. Then the tabs.
 export function header(G, ui) {
   if (!G || ui.screen === 'title' || ui.screen === 'modes') return '';
   const pct = Math.max(0, Math.min(100, (G.cash / GOAL) * 100));
-  const d = G.deal;
-  const owed = d?.loan && d.phase !== 'closed' ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
-  return `<div class="bar">
+  const d = G.deal, o = S.owedNow(G), short = n => $(n, { short: true });
+  const owing = [
+    o.loan && `${o.mortgage ? 'Mortgage' : 'Hard money'} <b>${short(o.loan)}</b> on ${esc(d.house.address)}`,
+    o.priv && `Private loan <b>${short(o.priv)}</b>`,
+    o.rentals && `Rental mortgages <b>${short(o.rentals)}</b>`,
+    o.work && (o.work.left > 0 ? `Lender's work money left <b>${short(o.work.left)}</b> of ${short(o.work.of)}` : 'The lender\'s work money is spent: the rest comes from your cash'),
+  ].filter(Boolean);
+  return `<div class="pin"><div class="bar">
     <button class="brand" data-act="title" aria-label="As-Is menu">As-Is</button>
     <div class="when">${when(G.week)}</div>
-    <div class="cash${G.cash < 0 ? ' neg' : ''}"><small>Cash</small><b>${$(G.cash)}</b>${owed ? `<small class="owed">Owed ${$(owed, { short: true })}</small>` : ''}</div>
+    <div class="money"><div class="cash${G.cash < 0 ? ' neg' : ''}"><small>Cash</small><b>${$(G.cash)}</b></div>${o.total ? `<div class="owe"><small>Owe</small><b>${short(o.total)}</b></div>` : ''}</div>
   </div>
-  <div class="goal" title="${Math.round(pct)}% of the way to ${$(GOAL)}"><i style="width:${pct.toFixed(1)}%"></i></div>
+  <div class="goal" title="${Math.round(pct)}% of the way to ${$(GOAL)}"><i style="width:${pct.toFixed(1)}%"></i></div></div>
+  ${owing.length ? `<p class="owing">${owing.join(' · ')}</p>` : ''}
   <nav class="tabs">
     ${d ? `<button data-act="go" data-to="deal" class="${['deal', 'plan'].includes(ui.screen) && !ui.listing ? 'on' : ''}">Your house</button>` : ''}
     <button data-act="go" data-to="town" class="${['town', 'listing'].includes(ui.screen) || (ui.screen === 'plan' && ui.listing) ? 'on' : ''}">For sale</button>
@@ -1166,10 +1175,12 @@ export function record(G) {
       ${fees >= 50 ? `<li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>` : ''}
       <li class="total"><span>${G.deal ? 'Cash before the house you\'re working on' : 'Cash now'}</span><b>${$(before)}</b></li>
     </ul>` : '';
-  // Rentals, one line each: how long it's been rented, what it clears a month now, and what it has cleared so far.
+  // Rentals, one line each: how long it's been rented, what it clears a month now, what it's worth (the agent's number)
+  // and what's owed on it, and what it has cleared so far.
   const rentList = rent.length ? `<h3 class="h">Your rentals</h3><ul class="flips rent-rows">${rent.map(r => {
     const m = S.rentalMonth(r), sofar = round(r.ledger.rent - r.ledger.rentCosts, 10), net = round(m.net, 10);
-    return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
+    const owe = r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0;
+    return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month · worth ${$(S.agentRange(G, r).mid, { short: true })}${owe ? `, owe ${$(owe, { short: true })}` : ''}</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
   }).join('')}</ul>` : '';
   return [['rec', `<div class="page">
     <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}</p></div>

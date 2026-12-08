@@ -52,16 +52,24 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .bar { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px 6px; }
 .brand { border: 0; background: none; font: 800 1.3rem var(--display); letter-spacing: -.02em; cursor: pointer; display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 8px; margin: -10px -8px; }
 .when { font-size: .85rem; color: var(--muted); }
-.cash { margin-left: auto; text-align: right; display: grid; line-height: 1.1; }
-.cash small { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.cash b { font: 700 1.15rem var(--display); }
+.money { margin-left: auto; display: flex; gap: 14px; }
+.cash, .owe { text-align: right; display: grid; line-height: 1.1; }
+.cash small, .owe small { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.cash b, .owe b { font: 700 1.15rem var(--display); white-space: nowrap; }
 .cash.neg b { color: var(--down); }
-.cash .owed { text-transform: none; letter-spacing: 0; }
+/* Who it's owed to, under the goal. */
+.owing { max-width: 640px; margin: -2px auto 2px; padding: 0 16px; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+.owing b { color: var(--ink); font-weight: 650; }
 .goal { max-width: 608px; margin: 0 auto 6px; height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; }
 .goal i { display: block; height: 100%; background: var(--up); border-radius: 2px; transition: width .4s; }
 .tabs { max-width: 640px; margin: 0 auto; display: flex; gap: 4px; padding: 0 12px; }
 .tabs button { flex: 1; min-height: 44px; border: 0; background: none; padding: 8px 4px 9px; font-weight: 600; font-size: .9rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
 .tabs button.on { color: var(--ink); border-color: var(--accent); }
+@media (max-width: 360px) {
+  .bar { gap: 10px; }
+  .money { gap: 10px; }
+  .cash b, .owe b { font-size: 1.05rem; }
+}
 
 /* ---------- Buttons ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 10px 16px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font-weight: 650; cursor: pointer; text-align: center; }

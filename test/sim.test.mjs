@@ -3803,3 +3803,37 @@ test('the guided first flip says what to do next until the first sale', () => {
   A.coach = 'off';
   assert.equal(html(A, town), '');
 });
+
+// The top bar says, on every screen, the cash in hand and everything owed, side by side, and then who it's owed to: the
+// hard-money loan as drawn on the house on the go, a private loan, the rentals' mortgages, and while the work runs, what's
+// left of the lender's money for it.
+test('the top bar says what you have, what you owe and to whom', () => {
+  const bar = G => V.header(G, { screen: 'town' });
+  const G = S.newGame(20261206, { mode: 'standard' });
+  assert.ok(bar(G).includes('<small>Cash</small><b>$110,000</b>') && !bar(G).includes('Owe') && !bar(G).includes('class="owing"'), 'owing nothing, the bar should say only the cash');
+  const l = G.listings.slice().sort((a, b) => a.asking - b.asking)[1];
+  l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 2, baths: 2, paint: 1 }, contractor: 'gc' };
+  S.makeOffer(G, l.id, Math.round(l.asking * 0.98 / 500) * 500 + 20000, 'hard', 'none');
+  const d = G.deal;
+  assert.ok(d?.loan, 'setup: no hard money');
+  let o = S.owedNow(G);
+  assert.deepEqual([o.loan, o.priv, o.rentals, o.work, o.total], [d.loan.purchase, 0, 0, null, d.loan.purchase]);
+  assert.ok(bar(G).includes(`<small>Owe</small><b>${S.money(d.loan.purchase, { short: true })}</b>`) && bar(G).includes(`Hard money <b>${S.money(d.loan.purchase, { short: true })}</b> on ${d.house.address}`));
+  // While the work runs, what's drawn grows, and the lender's money left for the work shrinks.
+  S.startWork(G);
+  assert.ok(d.loan.holdback > 0, 'setup: the lender pays for none of the work');
+  for (let i = 0; i < 40 && !(d.loan.reno > 0); i++) { if (d.pending) S.resolve(G, d.pending.kind === 'issue' ? 'fix' : 'ok'); else S.tick(G); }
+  o = S.owedNow(G);
+  assert.deepEqual(o.work, { left: d.loan.holdback - d.loan.reno, of: d.loan.holdback });
+  assert.equal(o.loan, d.loan.purchase + d.loan.reno);
+  if (o.work.left > 0) assert.ok(bar(G).includes(`Lender's work money left <b>${S.money(o.work.left, { short: true })}</b> of ${S.money(o.work.of, { short: true })}`), bar(G));
+  d.loan.reno = d.loan.holdback;
+  assert.ok(bar(G).includes('The lender\'s work money is spent: the rest comes from your cash'));
+  // A private loan and the rentals' mortgages are said too, and counted in what's owed.
+  d.loan.priv = 20000;
+  G.rentals = [{ loan: { purchase: 150000, reno: 0, priv: 0 } }, { loan: { purchase: 90000, reno: 0, priv: 10000 } }, { loan: null }];
+  o = S.owedNow(G);
+  assert.equal(o.rentals, 250000);
+  assert.equal(o.total, d.loan.purchase + d.loan.reno + 20000 + 250000);
+  assert.ok(bar(G).includes('Private loan <b>$20K</b>') && bar(G).includes('Rental mortgages <b>$250K</b>') && bar(G).includes(`<small>Owe</small><b>${S.money(o.total, { short: true })}</b>`));
+});
