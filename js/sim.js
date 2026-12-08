@@ -719,9 +719,11 @@ export function saleValue(G, d, hidden = true) {
   return v;
 }
 
-// The agent's number: what comps say, without the things only buyers notice.
+// The agent's number: what comps say, without the things only buyers notice. On a house that has sat, it comes down
+// as buyers' does, 0.4% a week from the sixth week on the market until it levels off where theirs does (staleShare,
+// below). The ledger keeps the number from the day it was listed (d.sale.agentMid).
 export function agentRange(G, d) {
-  const v = saleValue(G, d, false);
+  const v = saleValue(G, d, false) * (d.sale && ['listed', 'contract'].includes(d.phase) ? staleShare(d.sale.weeks) : 1);
   return { lo: round(v * 0.96, 5000), mid: round(v, 1000), hi: round(v * 1.04, 5000) };
 }
 

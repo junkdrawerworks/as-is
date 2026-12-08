@@ -603,6 +603,29 @@ test('what buyers pay for a stale listing levels off at 80% of the house\'s wort
   for (const w of [55, 56, 104, 255, 400]) assert.ok(Math.abs(at(w) - 0.8) < 1e-9, `week ${w}: ${at(w)}`);
 });
 
+// The agent's range follows buyers down on a house that sits: from the sixth week on the market, the range on the
+// listed screen and its Agent's number chip come down by the same 0.4% a week, and stop where buyers stop. The ledger
+// keeps the agent's number from the day it was listed.
+test('the agent\'s range comes down as a listing sits, and stops where buyers stop', () => {
+  const G = JSON.parse(readFileSync(new URL('./fixtures/listed.json', import.meta.url), 'utf8'));
+  const d = G.deal, v = S.saleValue(G, d, false), listedMid = d.sale.agentMid;
+  const at = w => { d.sale.weeks = w; return S.agentRange(G, d); };
+  const screen = () => V.deal(G, { screen: 'deal', tab: 'outside', open: {} }).map(p => p[1]).join('');
+  assert.deepEqual(at(5), { lo: M.round(v * 0.96, 5000), mid: M.round(v, 1000), hi: M.round(v * 1.04, 5000) });
+  for (const [w, k] of [[6, 0.996], [30, 0.9], [55, 0.8], [104, 0.8], [300, 0.8]]) {
+    const a = at(w);
+    assert.equal(a.mid, M.round(v * k, 1000), `week ${w}`);
+    assert.equal(a.lo, M.round(v * k * 0.96, 5000), `week ${w}`);
+    const html = screen();
+    assert.ok(html.includes(`The agent's range today: ${S.money(a.lo)}–${S.money(a.hi)}.`), `week ${w}: the listed screen's range`);
+    assert.ok(html.includes(`data-v="${M.round(a.mid, 1000) - 100}"`), `week ${w}: the Agent's number chip`);
+  }
+  assert.equal(d.sale.agentMid, listedMid, 'the ledger\'s agent number moved');
+  // Before it's listed, the range is the comps' alone.
+  d.phase = 'ready'; d.sale.weeks = 80;
+  assert.equal(S.agentRange(G, d).mid, M.round(v, 1000));
+});
+
 test('a problem that shows itself while the house is listed says what happened, and that the fix is paid now', () => {
   // The sensible player's run on seed 15 has its sewer line back up while the first house is listed.
   const G = playRun(15 * 7919, { stop: g => g.deal?.pending?.kind === 'issue' && g.deal.pending.late });
