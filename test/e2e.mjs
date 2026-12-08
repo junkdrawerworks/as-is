@@ -937,43 +937,44 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
-// The guided first flip in Easier, on a phone, the way a newcomer plays it: the coach's 70% number is the one the plan
-// and the offer sheet say, and an offer at it reads green, within the rule. When the seller turns it down, the coach
+// The guided first flip in Easier, on a phone, the way a newcomer plays it: one button plans it the way buyers expect,
+// the coach's 70% number is the one the plan and the offer sheet say, and an offer at it reads green, within the rule. When the seller turns it down, the coach
 // says to go up or try another house. (A house whose seller turns that number down flat, found from the start of a
 // run in Easier.)
 {
   const { c, p, errors } = await fresh();
   const found = await p.evaluate(async () => {
-    const A = window.__asis, S = A.S, V = await import('./js/views.js'), M = await import('./js/model.js'), D = await import('./js/data.js');
-    // test/bot.mjs's newcomer plan: each finish to the tile marked Expected, each failing system repaired.
-    const newcomerPlan = h => {
-      const plan = Object.fromEntries(D.AREA_IDS.map(a => [a, 0])), lv = h.levels, expect = D.HOODS[h.hood].expect;
-      for (const a of D.FINISHES) { const n = [0, 1, 2, 3].find(t => M.tierUseful(lv, a, t) && (t ? Math.max(lv[a], D.TIER_TARGET[t]) : lv[a]) >= expect - 1e-9); if (n) plan[a] = n; }
-      for (const a of D.SYSTEMS) if (lv[a] <= 1 && M.tierUseful(lv, a, 1)) plan[a] = 1;
-      return plan;
-    };
+    const A = window.__asis, S = A.S, V = await import('./js/views.js');
     for (let seed = 1; seed < 300; seed++) {
       const G = S.newGame(seed, { mode: 'easy' });
       for (const l of G.listings.filter(x => x.kind !== 'hot').sort((a, b) => a.asking - b.asking)) {
-        const plan = newcomerPlan(l.house), p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
+        const plan = S.expectedPlan(l.house), p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
         if (line >= l.asking || p.profit < 0 || !S.offerTerms(G, l, line, S.payWith(G, line), 'general').ok) continue;
         const T = JSON.parse(JSON.stringify(G));
         T.listings.find(x => x.id === l.id).draft = { plan, contractor: 'gc' };
         if (S.makeOffer(T, l.id, line, S.payWith(T, line), 'general').status !== 'rejected') continue;
         G.coach = 'sales';
-        G.listings.find(x => x.id === l.id).draft = { plan, contractor: 'gc' };
         A.G = G; A.ui.screen = 'town'; A.commit();
-        return { id: l.id, line };
+        return { id: l.id, line, plan };
       }
     }
     return null;
   });
   assert.ok(found, 'no house in Easier whose seller turns down the 70% rule\'s number');
   const money = n => `$${n.toLocaleString('en-US')}`;
+  const coachSays = () => p.$eval('.coach p', e => e.textContent);
+  // Planning it is one button on the plan screen, as the coach says, and every tile is still there to change.
   await p.tap(`.card[data-id="${found.id}"]`);
-  assert.equal(await p.$eval('.coach p', e => e.textContent), `4 of 7 Offer ${money(found.line)} or less: the 70% rule.`, 'the coach doesn\'t say the 70% rule\'s number');
+  assert.equal(await coachSays(), '3 of 7 Tap Plan the work, then Plan it the way buyers here expect.');
   await p.tap('.actions [data-act="plan"]');
+  assert.equal(await coachSays(), '3 of 7 Tap Plan it the way buyers here expect, then look it over.');
+  await p.tap('[data-act="plan-expected"]');
+  assert.deepEqual(await p.evaluate(id => window.__asis.G.listings.find(x => x.id === id).draft?.plan, found.id), found.plan, 'the button didn\'t fill in the plan buyers expect');
+  assert.equal(await coachSays(), `4 of 7 Offer ${money(found.line)} or less: the 70% rule.`, 'the coach doesn\'t say the 70% rule\'s number');
   assert.ok(await p.isVisible(`.page >> text=For this plan that's ${money(found.line)}`), 'the plan says another number');
+  await p.tap('.row[data-area="kitchen"]');
+  assert.ok((await p.$$('.sheet .tier:not([disabled])')).length >= 2, 'the tiles can\'t be changed after the button');
+  await p.tap('.sheet [data-act="close"]');
   await p.tap('.actions [data-act="offer"]');
   await p.fill('[data-input="amount"]', String(found.line));
   await p.locator('[data-input="amount"]').blur();

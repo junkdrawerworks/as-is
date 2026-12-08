@@ -1,19 +1,12 @@
 // A simple player, for tests and for balancing: plays whole runs and reports how they went.
 import * as S from '../js/sim.js';
-import { bestPlan, tierUseful } from '../js/model.js';
-import { AREA_IDS, FINISHES, SYSTEMS, HOODS, TIER_TARGET } from '../js/data.js';
+import { bestPlan } from '../js/model.js';
+import { AREA_IDS } from '../js/data.js';
 
-// A first-time player's plan, the way the screens lead one: each finish taken to the tile marked Expected (the first that
-// reaches what the neighborhood's buyers expect), each failing system (Failing or Failed) repaired, everything else left.
-export function newcomerPlan(h) {
-  const plan = Object.fromEntries(AREA_IDS.map(a => [a, 0])), expect = HOODS[h.hood].expect, lv = h.levels;
-  for (const a of FINISHES) {
-    const n = [0, 1, 2, 3].find(t => tierUseful(lv, a, t) && (t ? Math.max(lv[a], TIER_TARGET[t]) : lv[a]) >= expect - 1e-9);
-    if (n) plan[a] = n;
-  }
-  for (const a of SYSTEMS) if (lv[a] <= 1 && tierUseful(lv, a, 1)) plan[a] = 1;
-  return plan;
-}
+// A first-time player's plan, the way the screens lead one (and the one the plan screen's 'Plan it the way buyers here
+// expect' fills in): each finish taken to the tile marked Expected, each failing system (Failing or Failed) repaired,
+// everything else left. It's the game's own (sim.js expectedPlan), so the page and the bot plan alike.
+export const newcomerPlan = h => S.expectedPlan(h);
 
 // opts.game plays on from a saved run instead of a new one; opts.stop(G) ends the run early when it returns true.
 // opts.mode: how hard (data.js MODES), for a new run.

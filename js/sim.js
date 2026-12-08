@@ -369,6 +369,27 @@ function proceed(G, d, rng) {
 }
 
 // ---------- Planning ----------
+// The plan the screens lead a first-time player to, and the one 'Plan it the way buyers here expect' fills in: each
+// finish taken to the tile marked Expected (the first that reaches what the neighborhood's buyers expect), each failing
+// system (Failing or Failed) repaired, the tile marked Passes inspection, and everything else left. With the house you
+// own (d), a problem found whose fix needs more (knob-and-tube needs a rewire) gets the tile marked Fixes it. Read-only.
+// The newcomer in test/bot.mjs plays it.
+export function expectedPlan(h, levels = h.levels, d = null) {
+  const plan = Object.fromEntries(AREA_IDS.map(a => [a, 0])), expect = HOODS[h.hood].expect, lv = levels;
+  for (const a of FINISHES) {
+    const n = [0, 1, 2, 3].find(t => tierUseful(lv, a, t) && (t ? Math.max(lv[a], TIER_TARGET[t]) : lv[a]) >= expect - 1e-9);
+    if (n) plan[a] = n;
+  }
+  for (const a of SYSTEMS) if (lv[a] <= 1 && tierUseful(lv, a, 1)) plan[a] = 1;
+  if (d && !d.workers) {
+    for (const [iid, st] of Object.entries(d.issues || {})) {
+      const is = ISSUES[iid];
+      if (st.state === 'known' && !st.decided && is?.needs && tierUseful(lv, is.area, is.needs) && plan[is.area] < is.needs) plan[is.area] = is.needs;
+    }
+  }
+  return plan;
+}
+
 export function setTier(G, target, area, tier) {
   const plan = target.plan;
   const levels = target.levels || target.house.levels;

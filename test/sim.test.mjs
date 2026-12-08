@@ -4055,7 +4055,8 @@ test('the guided first flip says what to do next until the first sale', () => {
   assert.match(html(E, town), /<b>2 of 7<\/b> Open a house you can afford\./);
   const l = E.listings.slice().sort((a, b) => a.asking - b.asking)[0];
   const at = { screen: 'listing', listing: l.id, tab: 'inside', open: {} };
-  assert.match(html(E, at), /<b>3 of 7<\/b> Plan the work: the Expected tile in each room, and Repair on anything Failing\./);
+  assert.match(html(E, at), /<b>3 of 7<\/b> Tap Plan the work, then Plan it the way buyers here expect\./);
+  assert.match(html(E, { ...at, screen: 'plan' }), /<b>3 of 7<\/b> Tap Plan it the way buyers here expect, then look it over\./);
   l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1 }, contractor: 'gc' };
   const line = V.ruleLine(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)));
   assert.ok(line < l.asking, 'setup: the 70% rule over asking');
@@ -4626,4 +4627,35 @@ test('a failing system marks the tile that passes inspection, and a problem foun
   assert.ok(rows().includes('<span class="row-note">Repair won\'t fix the cracked heat exchanger: that takes Replace.</span>'), 'the plan doesn\'t say Repair won\'t fix it');
   D.deal.plan.hvac = 2;
   assert.ok(!rows().includes('row-note'), 'Replace still said it won\'t fix it');
+});
+
+// In Easier and during the guided first flip, the plan screen has one button that fills in the plan buyers here expect:
+// each finish to the tile marked Expected, Repair on anything Failing or Failed, and on your own house the tile a
+// problem found needs. It's the plan the newcomer bot plays (one function for both), and every tile stays adjustable.
+test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easier and the guided first flip', async () => {
+  const { newcomerPlan } = await import('./bot.mjs');
+  const E = S.newGame(20261206, { mode: 'easy' }), A = S.newGame(20261206, { mode: 'standard' });
+  const button = (G, l) => V.plan(G, { screen: 'plan', listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('').includes('data-act="plan-expected"');
+  assert.ok(button(E, E.listings[0]), 'no button in Easier');
+  assert.ok(!button(A, A.listings[0]), 'a button in As-Is with the steps not taken');
+  A.coach = 'sales';
+  assert.ok(button(A, A.listings[0]), 'no button during the guided first flip');
+  A.flips.push({ profit: 1 });
+  assert.ok(!button(A, A.listings[0]), 'still a button in As-Is after the first sale');
+  // The plan: what the tiles marked Expected and Passes inspection say, for every listing of a few runs, and the bot's.
+  for (let seed = 1; seed <= 10; seed++) {
+    const G = S.newGame(seed * 101, { mode: 'easy' });
+    for (const l of G.listings) {
+      const plan = S.expectedPlan(l.house), lv = l.house.levels;
+      assert.deepEqual(newcomerPlan(l.house), plan, 'the bot plans another way');
+      for (const a of AREA_IDS) {
+        const html = V.sheetHTML(V.areaSheet(G, { screen: 'plan', listing: l.id, area: a, tab: 'inside', open: {} }));
+        const tagged = html.match(/data-t="(\d)"[^>]*>\s*<i class="exp[^"]*">(Expected|Passes inspection)<\/i>/);
+        const want = tagged ? +tagged[1] : 0;
+        // (A finish already where buyers expect it, its Expected on Leave it, is left.)
+        assert.equal(plan[a], want, `${l.house.address}, ${a}: planned ${plan[a]}, the tile marked is ${want}`);
+      }
+      assert.ok(Object.values(plan).every((t, i) => !t || M.tierUseful(lv, AREA_IDS[i], t)));
+    }
+  }
 });

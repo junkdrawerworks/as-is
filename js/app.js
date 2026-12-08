@@ -476,6 +476,15 @@ const actions = {
     ui.preview = null;
     commit();
   },
+  // The plan buyers here expect, filled in (sim.js expectedPlan), every tile still adjustable.
+  'plan-expected': () => {
+    const t = V.planTarget(G, ui);
+    if (!t) return;
+    if (t.listing) t.listing.draft ||= t.obj;
+    const plan = S.expectedPlan(t.house, t.levels, t.deal);
+    for (const a of AREA_IDS) S.setTier(G, { plan: t.plan, levels: t.levels, house: t.house }, a, plan[a]);
+    commit();
+  },
   crew: el => { const t = V.planTarget(G, ui); if (!t) return; if (t.listing) t.listing.draft ||= t.obj; t.obj.contractor = el.dataset.c; commit(); },
   close: () => { ui.area = null; ui.offer = null; ui.preview = null; render(); },
   plan: () => { ui.screen = 'plan'; ui.view = 'after'; render(); window.scrollTo(0, 0); },

@@ -87,8 +87,10 @@ export function header(G, ui) {
 // It has a plan B: a hot house is for elsewhere, an offer turned down means going up or trying another house, and a
 // hot house lost is said on the listings.
 const STEPS = 7;
+// Whether the guided first flip is on now.
+const guided = G => !!G && ['on', 'sales'].includes(G.coach) && !G.flips.length;
 export function coachStep(G, ui, offer = null) {
-  if (!G || !['on', 'sales'].includes(G.coach) || G.flips.length) return null;
+  if (!guided(G)) return null;
   const d = G.deal;
   if (d) {
     if (!['deal', 'plan'].includes(ui.screen) || ui.listing) return null;
@@ -113,7 +115,9 @@ export function coachStep(G, ui, offer = null) {
   }
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
-  if (!planned(l)) return [3, 'Plan the work: the Expected tile in each room, and Repair on anything Failing.'];
+  // The plan screen's one button fills in the plan buyers here expect (the Expected tile in each room, Repair on anything
+  // Failing), to look over.
+  if (!planned(l)) return [3, ui.screen === 'plan' ? 'Tap Plan it the way buyers here expect, then look it over.' : 'Tap Plan the work, then Plan it the way buyers here expect.'];
   const h = l.house, line = ruleLine(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)));
   // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
   // comes out over its asking price isn't offered more than it asks.
@@ -622,8 +626,12 @@ export function plan(G, ui) {
     ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
     <p class="caption">Tap a room, the roof or anything in the basement to choose what to do with it.</p></div>`]);
   const hd = HOODS[h.hood];
+  // In Easier, and during the guided first flip, one button fills in the plan buyers here expect (sim.js
+  // expectedPlan), every tile still yours to change.
+  const quick = G.mode === 'easy' || guided(G);
   out.push(['list', `<div class="page">
     <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; above it they barely pay more.</p>
+    ${quick ? `<div class="quick-plan"><button class="btn" data-act="plan-expected">Plan it the way buyers here expect</button><p class="small muted">Each room to what buyers here expect and Repair on anything failing${t.deal && AREA_IDS.some(a => needsFor(t.deal, a)) ? ', and what the problems found need' : ''}. Every tile stays yours to change.</p></div>` : ''}
     ${GROUPS.map(([g, list]) => `<h3 class="h">${g}</h3><div class="rows">${list.map(a => planRow(t, a)).join('')}</div>`).join('')}
     <h3 class="h">Who does the work</h3>
     <div class="crews">${Object.entries(CONTRACTORS).map(([id, c]) => {

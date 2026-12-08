@@ -322,6 +322,10 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(--card)); border-left: 4px solid var(--thin); padding: 8px 12px; border-radius: 6px; font-size: .9rem; }
 
 /* ---------- Plan ---------- */
+/* In Easier and the guided first flip: one button that fills in the plan buyers expect. */
+.quick-plan { margin: 12px 0 4px; }
+.quick-plan .btn { width: 100%; }
+.quick-plan p { margin: 6px 0 0; }
 .rows { display: grid; gap: 6px; }
 .row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name lv" "tier tier"; gap: 4px 8px; width: 100%; text-align: left; border: 0; background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); cursor: pointer; }
 .row-name { grid-area: name; font-weight: 650; }
