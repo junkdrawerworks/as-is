@@ -2380,6 +2380,9 @@ test('out of cash with only rentals, the one worth the most can borrow and keep 
     assert.equal(Math.round(d.ledger.points - points), M.round(amount * 0.03, 10));
     assert.ok(Math.abs(G.cash - (cash + amount - M.round(amount * 0.03, 10))) < 1);
     assert.ok(/The tenant stays\.$/.test(d.log[d.log.length - 1].text));
+    // The top bar says it's a private loan, not a mortgage.
+    const bar = V.header(G, { screen: 'town' });
+    assert.ok(bar.includes(`Private loan <b>${S.money(amount, { short: true })}</b>`) && bar.includes(`Rental mortgages <b>${S.money(d.loan.purchase, { short: true })}</b>`), bar);
     // It keeps renting, the private loan's interest in its costs.
     const costs = d.ledger.rentCosts, priv = d.ledger.privCost;
     S.waitMonth(G);
@@ -4316,13 +4319,16 @@ test('the top bar says what you have, what you owe and to whom', () => {
   if (o.work.left > 0) assert.ok(bar(G).includes(`Lender's work money left <b>${S.money(o.work.left, { short: true })}</b> of ${S.money(o.work.of, { short: true })}`), bar(G));
   d.loan.reno = d.loan.holdback;
   assert.ok(bar(G).includes('The lender\'s work money is spent: the rest comes from your cash'));
-  // A private loan and the rentals' mortgages are said too, and counted in what's owed.
+  // A private loan and the rentals' mortgages are said too, and counted in what's owed. A private loan on a rental
+  // (borrowed against when the cash ran out) is said with the private loans, not as a mortgage.
   d.loan.priv = 20000;
   G.rentals = [{ loan: { purchase: 150000, reno: 0, priv: 0 } }, { loan: { purchase: 90000, reno: 0, priv: 10000 } }, { loan: null }];
   o = S.owedNow(G);
-  assert.equal(o.rentals, 250000);
+  assert.deepEqual([o.rentals, o.priv, o.privs], [240000, 30000, 2]);
   assert.equal(o.total, d.loan.purchase + d.loan.reno + 20000 + 250000);
-  assert.ok(bar(G).includes('Private loan <b>$20K</b>') && bar(G).includes('Rental mortgages <b>$250K</b>') && bar(G).includes(`<small>Owe</small><b>${S.money(o.total, { short: true })}</b>`));
+  assert.ok(bar(G).includes('Private loans <b>$30K</b>') && bar(G).includes('Rental mortgages <b>$240K</b>') && bar(G).includes(`<small>Owe</small><b>${S.money(o.total, { short: true })}</b>`), bar(G));
+  d.loan.priv = 0;
+  assert.ok(bar(G).includes('Private loan <b>$10K</b>'), bar(G));
 });
 
 // Milestones on the way to $1M, each said once in a toast and kept in the record with when: the first flip that made

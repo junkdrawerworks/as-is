@@ -2094,14 +2094,16 @@ export function loadCopy(text) {
 }
 
 // What the run owes right now, and to whom, for the top bar: on the house on the go, the hard-money loan as drawn so
-// far (a mortgage once it's been rented out) and any private loan; on the rentals, their mortgages and private loans;
-// and while the work runs, what's left of the lender's money for it (work: { left, of }, when it's paying for any).
+// far (a mortgage once it's been rented out); on the rentals, their mortgages; any private loans, on the house on the go
+// or on a rental borrowed against when the cash ran out (privs, how many); and while the work runs, what's left of the
+// lender's money for it (work: { left, of }, when it's paying for any).
 export function owedNow(G) {
   const d = G.deal, live = d?.loan && d.phase !== 'closed' ? d.loan : null;
-  const loan = live ? live.purchase + live.reno : 0, priv = live ? live.priv : 0;
-  const rentals = rentalsOf(G).reduce((s, r) => s + (r.loan ? r.loan.purchase + r.loan.reno + r.loan.priv : 0), 0);
+  const loan = live ? live.purchase + live.reno : 0;
+  const rentals = rentalsOf(G).reduce((s, r) => s + (r.loan ? r.loan.purchase + r.loan.reno : 0), 0);
+  const privs = [live, ...rentalsOf(G).map(r => r.loan)].filter(x => x?.priv > 0), priv = privs.reduce((s, x) => s + x.priv, 0);
   const work = d?.phase === 'reno' && live?.holdback ? { left: Math.max(0, live.holdback - live.reno), of: live.holdback } : null;
-  return { loan, mortgage: !!live?.refi, priv, rentals, work, total: loan + priv + rentals };
+  return { loan, mortgage: !!live?.refi, priv, privs: privs.length, rentals, work, total: loan + priv + rentals };
 }
 
 // What a run is worth now: its cash, plus a house it owns at the agent's middle number (or the investor's price, once

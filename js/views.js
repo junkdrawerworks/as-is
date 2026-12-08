@@ -62,7 +62,7 @@ export function header(G, ui) {
   const d = G.deal, o = S.owedNow(G), short = n => $(n, { short: true });
   const owing = [
     o.loan && `${o.mortgage ? 'Mortgage' : 'Hard money'} <b>${short(o.loan)}</b> on ${esc(d.house.address)}`,
-    o.priv && `Private loan <b>${short(o.priv)}</b>`,
+    o.priv && `Private loan${o.privs > 1 ? 's' : ''} <b>${short(o.priv)}</b>`,
     o.rentals && `Rental mortgages <b>${short(o.rentals)}</b>`,
     o.work && (o.work.left > 0 ? `Lender's work money left <b>${short(o.work.left)}</b> of ${short(o.work.of)}` : 'The lender\'s work money is spent: the rest comes from your cash'),
   ].filter(Boolean);
