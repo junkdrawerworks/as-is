@@ -328,6 +328,8 @@ test('a rental runs on its own, and once the lease is up it comes back to be lis
     S.rentOut(G);
     assert.ok(!G.deal && G.rentals.length === 1 && G.rentals[0] === d && d.phase === 'renting', 'renting it didn\'t free you for the next house');
     assert.ok(town(G).includes('Your rentals') && town(G).includes(`You can sell it once the lease is up`), 'the listings don\'t show the rental');
+    // Waiting isn't free with a rental running.
+    assert.ok(town(G).includes('your rentals run while you wait.') && !town(G).includes('costs nothing but time'), 'the wait line says waiting costs nothing');
     assert.equal(S.sellRental(G, id), false, 'sold before the lease was up');
     for (let i = 0; i < 60 && !S.leaseUp(d) && !G.deal; i++) {
       const w = G.week;
@@ -2717,7 +2719,9 @@ test('the rent options say what renting makes or loses a month, and the rental\'
     const r = S.rentalMonth(d), net = M.round(r.net, 10);
     assert.ok(Math.abs(r.net - t.net) < 0.01, `the rental clears ${r.net} a month; renting it said ${t.net}`);
     const line = () => text(V.town(G, { open: {} }).find(p => p[0] === 'rentals')[1]);
-    assert.ok(line().includes(`Rents for ${S.money(t.rent)} a month and ${!net ? 'about breaks even' : net > 0 ? `clears about ${S.money(net)}` : `loses about ${S.money(-net)}`} a month after the mortgage, tax, insurance, upkeep and repairs.`), line());
+    assert.ok(line().includes(!net ? `Rents for ${S.money(t.rent)} a month and about breaks even.` : `Rents for ${S.money(t.rent)} and ${net > 0 ? `clears about ${S.money(net)}` : `loses about ${S.money(-net)}`} a month.`), line());
+    // What it clears is after the mortgage, tax, insurance, upkeep and repairs: said once, above the rentals.
+    assert.equal(line().split('after the mortgage, tax, insurance, upkeep and repairs').length, 2, line());
     assert.ok(line().includes('Empty until'), 'the line doesn\'t say it\'s empty for its first month');
     let checked = false;
     for (let i = 0; i < 30 && !checked && !G.deal; i++) {

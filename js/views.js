@@ -205,7 +205,7 @@ export function town(G, ui) {
   out.push(['listings', `<h2 class="h">For sale <small>${plural(list.length, 'house')}</small></h2>
     ${first ? '<p class="first-run">Tap a house you can afford, plan the work, and see what you\'d make before you offer.</p>' : ''}
     <div class="cards">${list.map(l => card(G, l) + (l === firstTagged ? legend : '')).join('')}</div>
-    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
+    <div class="wait"><button class="btn" data-act="wait"${d ? ' disabled' : ''}>Wait a month</button><p>${d ? 'Time moves with your house.' : S.rentalsOf(G).length ? 'Nothing worth buying? Listings turn over every month, and your rentals run while you wait.' : 'Nothing worth buying? Listings turn over every month, and waiting costs nothing but time.'}</p></div>
     ${G.passed.length ? `<details class="passed" data-details="passed"${ui.open?.passed ? ' open' : ''}><summary>Houses that got away</summary><ul>${G.passed.slice(0, 6).map(p => `<li><b>${esc(p.address)}</b> ${esc(p.text)}</li>`).join('')}</ul></details>` : ''}`]);
   out.push(['hoods', `<h2 class="h">Neighborhoods</h2><div class="hoods">${HOOD_IDS.map(id => {
     const hd = HOODS[id], open = ui.hood === id;
@@ -303,15 +303,17 @@ function rentals(G, ui) {
   const row = r => {
     const m = S.rentalMonth(r), net = round(m.net, 10), sofar = round(r.ledger.rent - r.ledger.rentCosts, 10);
     const empty = G.week < m.emptyUntil ? ` Empty until ${day(m.emptyUntil)}.` : '';
-    const clears = !net ? 'about breaks even' : net > 0 ? `clears about <b class="up">${$(net)}</b>` : `loses about <b class="down">${$(-net)}</b>`;
+    const clears = !net ? `Rents for ${$(m.rent)} a month and about breaks even.` : `Rents for ${$(m.rent)} and ${net > 0 ? `clears about <b class="up">${$(net)}</b>` : `loses about <b class="down">${$(-net)}</b>`} a month.`;
     const up = S.leaseUp(r), asked = ui.confirmSell === r.listingId;
     const btn = d ? '' : up ? `<button class="btn${asked ? ' primary' : ''}" data-act="sell-rental" data-id="${r.listingId}">${asked ? 'Yes: sell it' : 'Sell it'}</button>` : '';
     const when = up ? (d ? 'Lease up: you can sell it once your house on the go is done.' : asked ? 'The tenant moves out and it comes back to you to list.' : '') : `You can sell it once the lease is up, ${fullDay(S.leaseUpWeek(G, r))}.`;
     return `<li><div><b>${esc(r.house.address)}</b> <span>${HOODS[r.house.hood].name}</span>
-      <p>Rents for ${$(m.rent)} a month and ${clears} a month after the mortgage, tax, insurance, upkeep and repairs. So far ${sofar < 0 ? '−' : '+'}${$(Math.abs(sofar))}.${empty}${when ? ` <span class="muted">${when}</span>` : ''}</p></div>${btn}</li>`;
+      <p>${clears} So far ${sofar < 0 ? '−' : '+'}${$(Math.abs(sofar))}.${empty}${when ? ` <span class="muted">${when}</span>` : ''}</p></div>${btn}</li>`;
   };
   const more = list.slice(3);
-  return `<h2 class="h">Your rentals <small>${plural(list.length, 'house')}</small></h2><ul class="rentals">${list.slice(0, 3).map(row).join('')}</ul>
+  // What a rental clears is said once, above them, so each line stays short on a phone and the houses for sale stay
+  // near the top.
+  return `<h2 class="h">Your rentals <small>${plural(list.length, 'house')}</small></h2><p class="small muted rent-note">What each clears is after the mortgage, tax, insurance, upkeep and repairs.</p><ul class="rentals">${list.slice(0, 3).map(row).join('')}</ul>
     ${more.length ? `<details class="more-rentals" data-details="rentals"${ui.open?.rentals || more.some(r => ui.confirmSell === r.listingId) ? ' open' : ''}><summary>${plural(more.length, 'more rental')}</summary><ul class="rentals">${more.map(row).join('')}</ul></details>` : ''}`;
 }
 

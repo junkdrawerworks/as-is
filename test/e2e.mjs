@@ -736,7 +736,9 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await p.tap('[data-act="rent"]');
   assert.deepEqual(await p.evaluate(() => [window.__asis.ui.screen, !!window.__asis.G.deal, window.__asis.G.rentals.length]), ['town', false, 1], 'renting it didn\'t bring up the listings');
   assert.match(await p.$eval('#toast', t => t.textContent), new RegExp(`^${ready} is rented out at \\$[\\d,]+ a month\\.`));
-  assert.match(await p.$eval('.rentals li', e => e.textContent.replace(/\s+/g, ' ')), /Rents for \$[\d,]+ a month and (clears|loses) about \$[\d,]+ a month after the mortgage, tax, insurance, upkeep and repairs\. So far [−+]\$[\d,]+\. Empty until .* You can sell it once the lease is up/);
+  assert.match(await p.$eval('.rentals li', e => e.textContent.replace(/\s+/g, ' ')), /Rents for \$[\d,]+ (and (clears|loses) about \$[\d,]+ a month|a month and about breaks even)\. So far [−+]\$[\d,]+\. Empty until .* You can sell it once the lease is up/);
+  assert.equal(await p.$eval('.rent-note', e => e.textContent), 'What each clears is after the mortgage, tax, insurance, upkeep and repairs.');
+  assert.match(await p.$eval('.wait p', e => e.textContent), /your rentals run while you wait\.$/, 'the wait line says waiting costs nothing, with rentals running');
   assert.ok(!await p.$('[data-act="sell-rental"]'), 'Sell it before the lease is up');
   assert.ok(!await p.$('nav.tabs [data-to="deal"]'), 'a Your house tab with no house on the go');
   await p.evaluate(() => { const A = window.__asis; for (let i = 0; i < 20 && !A.S.leaseUp(A.G.rentals[0]); i++) A.S.waitMonth(A.G); A.commit(); });
