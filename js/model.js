@@ -358,7 +358,28 @@ export function issueCost(h, iid) {
 
 const nice = p => (p < 100000 ? round(p, 500) : round(p, 1000) - 100);
 
-export function makeListing(rng, hoodId, market, week, id) {
+// What a listing says, filled in from its house: '1920s bungalow with a deep front porch.'
+const STYLE_WORD = { ranch: 'ranch', colonial: 'colonial', bungalow: 'bungalow', cape: 'Cape Cod' };
+export function remarkText(t, h) {
+  const said = t.replace(/\{(\w+)\}/g, (_, k) => ({
+    style: STYLE_WORD[h.style], year: h.year, decade: `${Math.floor(h.year / 10) * 10}s`, beds: h.beds, baths: h.baths,
+    street: String(h.address).replace(/^\d+\s+/, ''), hood: HOODS[h.hood].name,
+  })[k]);
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+// A remark for a listing of this kind (data.js REMARKS), one that fits the house and that no listing on the board
+// already says (board: the others), twice as likely to be one written for houses like it as one that fits any. Each
+// kind has enough that fit any house; a hot listing gone cold that finds all of its kind's taken says an ordinary one.
+// It draws once from rng, as picking from a list always has.
+export function pickRemark(rng, kind, h, board = []) {
+  const said = r => board.some(l => l.remark === remarkText(r.t, l.house) || l.remark === remarkText(r.t, h));
+  const fresh = k => REMARKS[k].filter(r => (!r.when || r.when(h)) && !said(r)).flatMap(r => (r.when ? [r, r] : [r]));
+  const list = fresh(kind).length ? fresh(kind) : fresh('normal');
+  return remarkText(rng.pick(list).t, h);
+}
+
+// board: the listings already for sale, which its remark doesn't repeat.
+export function makeListing(rng, hoodId, market, week, id, board = []) {
   const house = makeHouse(rng, hoodId, id, market);
   // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
   const mix = seasonOf(market).mix;
@@ -372,7 +393,7 @@ export function makeListing(rng, hoodId, market, week, id) {
   const asking = nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * asIs));
   const dom = { motivated: rng.int(35, 150), normal: rng.int(4, 55), hot: rng.int(0, 4) }[kind];
   const reserve = kind === 'hot' ? asking * rng.float(1.02, 1.09) : asking * clamp(rng.float(0.91, 0.99) - dom * 0.0005, 0.84, 1);
-  return { id, house, asking, kind, dom, reserve, week, remark: rng.pick(REMARKS[kind]), lowballs: 0 };
+  return { id, house, asking, kind, dom, reserve, week, remark: pickRemark(rng, kind, house, board), lowballs: 0 };
 }
 
 // Recent sales in a neighborhood, for the comps list: a spread of conditions, priced by the same model.

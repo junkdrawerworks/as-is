@@ -1121,8 +1121,7 @@ test('town, listing and record copy reads cleanly', async () => {
   assert.ok(rec.includes('<small>Made money</small><b>1</b>') && rec.includes('<small>Broke even</small><b>1</b>') && rec.includes('<small>Lost money</small><b>2</b>'), 'no broke-even count');
   // A description never starts with its chip's word ('Old Old block walls').
   for (const a of AREA_IDS) for (let l = 0; l <= 5; l++) assert.ok(!D.LOOKS[a][l].toLowerCase().startsWith(D.levelName(a, l).toLowerCase() + ' '), `${a} ${l}: '${D.levelName(a, l)}' then '${D.LOOKS[a][l]}'`);
-  assert.equal(D.REMARKS.motivated.length, 5, 'a remark was added or dropped: listings drawn from the same seed would change');
-  assert.ok(D.REMARKS.motivated.every(t => !/reduc|cut/i.test(t)), 'a remark claims a price cut the listing may not have had');
+  assert.ok(Object.values(D.REMARKS).flat().every(r => !/reduc|cut/i.test(r.t)), 'a remark claims a price cut the listing may not have had');
   assert.match(D.HOODS.railside.blurb, /hide expensive problems/);
 });
 
@@ -1156,6 +1155,44 @@ test('a thin win gets an amber Thin stamp, and still counts as making money', ()
   assert.ok(rec.includes('<small>Made money</small><b>2</b>'), 'a thin win doesn\'t count as making money');
   // A ledger made now keeps the verdict it was given.
   for (let s = 1; s <= 12; s++) for (const f of playRun(s * 7919, { style: 'casual', maxWeeks: 300 }).flips) assert.equal(f.verdict, S.verdictOf(f), `${f.address}: ${f.verdict}`);
+});
+
+// Listings drew from 14 remarks, so three town screens in four showed two houses saying the same thing, and none of
+// them described the house. Remarks are written for kinds of houses and neighborhoods now, and none is said twice on
+// the board: over long careers every month's board says six different things, and every remark is one written for
+// its kind of listing that fits its house. An older save's board, with lines repeated, deals new ones that repeat none.
+test('listings say things written for their house, and never the same thing twice on the board', async () => {
+  const D = await import('../js/data.js');
+  for (const k of ['motivated', 'normal', 'hot']) assert.ok(D.REMARKS[k].filter(r => !r.when).length >= 8, `${k}: fewer than eight remarks fit any house, so a full board could repeat one`);
+  const all = Object.values(D.REMARKS).flat().map(r => r.t);
+  assert.equal(new Set(all).size, all.length, 'two kinds of listing share a remark');
+  const fits = l => [l.kind, 'normal'].some(k => D.REMARKS[k].some(r => (!r.when || r.when(l.house)) && M.remarkText(r.t, l.house) === l.remark));
+  let boards = 0, specific = 0, n = 0;
+  for (let s = 1; s <= 6; s++) {
+    playRun(s * 7919, { style: 'casual', maxWeeks: 624, keepGoing: true, stop: G => {
+      if (G.week % 4 || G.lastBoard === G.week) return false;
+      G.lastBoard = G.week; boards++;
+      const said = G.listings.map(l => l.remark);
+      assert.equal(new Set(said).size, said.length, `seed ${s}, week ${G.week}: ${said.join(' | ')}`);
+      for (const l of G.listings) {
+        assert.ok(fits(l), `${l.house.address} (${l.kind}, ${l.house.kind} ${l.house.style} in ${l.house.hood}): '${l.remark}' isn't written for it`);
+        assert.ok(!/[{}]/.test(l.remark) && /^[A-Z0-9]/.test(l.remark), l.remark);
+        n++; if (D.REMARKS[l.kind].some(r => r.when && r.when(l.house) && M.remarkText(r.t, l.house) === l.remark)) specific++;
+      }
+      return false;
+    } });
+  }
+  assert.ok(boards > 800, `only ${boards} boards`);
+  assert.ok(specific > 0.4 * n, `only ${specific} of ${n} listings say something written for their kind of house`);
+  // A save from before, with a line said twice: the new listings repeat neither.
+  const G = S.newGame(5);
+  for (const l of G.listings) { l.kind = 'hot'; l.remark = 'Won\'t last.'; }
+  G.listings.length = 2;
+  S.waitMonth(G);
+  const fresh = G.listings.filter(l => l.week === G.week);
+  assert.ok(fresh.length >= 3, 'no new listings');
+  for (const l of fresh) assert.notEqual(l.remark, 'Won\'t last.');
+  assert.equal(new Set(fresh.map(l => l.remark)).size, fresh.length);
 });
 
 test('a second lowball is turned down again, and the seller can still be asked', () => {

@@ -52,7 +52,7 @@ function refill(G, rng, first = false) {
     if (first && G.listings.length < 4) hood = HOOD_IDS[G.listings.length];
     else if (G.cash < 220000 && cheapCount < 3) hood = rng.pick(cheap);
     else hood = rng.weighted({ railside: 3, maple: 3, brookfield: 2.2, ridgeline: 1.2 });
-    G.listings.push(makeListing(rng, hood, G.market, G.week, G.nextId++));
+    G.listings.push(makeListing(rng, hood, G.market, G.week, G.nextId++, G.listings));
   }
 }
 
