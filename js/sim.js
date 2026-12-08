@@ -417,11 +417,16 @@ function markCrisis(G, d) {
   d.crisis = { week: G.week, phase: d.phase, into, left: round(left, 100), cash: Math.round(G.cash), holdback: d.loan?.holdback || 0 };
 }
 
-// What an investor would pay for it right now, work half done and all.
+// What an investor would pay for it right now, work half done and all: 72% of what it would be worth fixed up, less the
+// work, less each problem you know of, and less each one you haven't found times the chance a general inspection would
+// have found it. They allow for what an inspection would likely turn up, so waiving yours doesn't raise their price.
 function asIsOffer(G, d) {
   const h = d.house;
   let p = investorPrice(h, d.levels, G.market, 0.72);
-  for (const [iid, s] of Object.entries(d.issues)) if (s.state === 'known') p -= issueCost(h, iid);
+  for (const [iid, s] of Object.entries(d.issues)) {
+    if (s.state === 'known') p -= issueCost(h, iid);
+    else if (s.state === 'hidden') p -= issueCost(h, iid) * ISSUES[iid].inspect;
+  }
   return Math.max(p, 0.25 * h.sqft * HOODS[h.hood].ppsf * G.market.index);
 }
 

@@ -136,7 +136,7 @@ export function help(G) {
       <dt>FHA buyers</dt><dd>Buyers with a loan insured by the Federal Housing Administration and a small down payment. Their appraiser can require safety repairs before the loan closes, and on a house built before 1978, peeling paint scraped and repainted. A federal rule against quick flips keeps them from signing in the first 90 days after you buy a house.</dd>
       <dt>Appraisal</dt><dd>The buyer's lender's own estimate of what the house is worth. If it comes in under the price you agreed, the lender won't lend on the gap.</dd>
       <dt>Staging</dt><dd>Renting furniture so the house shows like a home, priced by its size: about $1.10 a square foot up front and 3 cents a square foot a week. ${stagingFor(G)} Buyers pay a little more and show up a little faster.</dd>
-      <dt>Selling as-is</dt><dd>Selling to an investor without finishing or listing it. Fast and cheap to close, at the investor's price, which leaves room for their profit.</dd>
+      <dt>Selling as-is</dt><dd>Selling to an investor without finishing or listing it. Fast and cheap to close, at the investor's price, which leaves room for their profit and for what an inspection would likely turn up.</dd>
     </dl>
     <p class="fine">The town, the streets and the people are made up. The numbers are a model, close enough to real life to teach the shape of it, and not advice.</p>
   </div>`]];
@@ -875,7 +875,7 @@ export function decision(G, ui) {
       break;
     }
     case 'wholesale': head = 'An investor\'s offer';
-      body = `<p>An investor will pay <b>${$(p.offer)}</b> for it as it stands, closing in two weeks with no commission.</p><p class="small muted">They'll do their own math, and it includes their profit.</p>`;
+      body = `<p>An investor will pay <b>${$(p.offer)}</b> for it as it stands, closing in two weeks with no commission.</p><p class="small muted">They do their own math: their profit, and what an inspection would likely turn up.</p>`;
       opts = opt('keep', 'No thanks') + opt('sell', `Sell for ${$(p.offer)}`, `${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, true); break;
     case 'offer': case 'final': {
       const s = d.sale;

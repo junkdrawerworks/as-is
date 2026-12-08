@@ -267,6 +267,31 @@ test('asking the investor again the same week gets the same offer', () => {
   assert.equal(offers.size, 1, `eight asks, ${offers.size} different offers: ${[...offers].join(', ')}`);
 });
 
+// An investor's offer takes off each problem you know of, and each one you haven't found at the chance a general
+// inspection would have found it, so a house bought with the inspection waived doesn't fetch more from them.
+test('an investor allows for the problems an inspection would likely have found', () => {
+  let n = 0;
+  for (let seed = 1; seed <= 200 && n < 6; seed++) {
+    const G = S.newGame(seed * 17 + 5);
+    const l = G.listings.slice().sort((a, b) => a.asking - b.asking).find(x => x.house.issues.length >= 2 && S.offerTerms(G, x, Math.round(x.asking * 1.1 / 500) * 500, 'hard', 'none').ok);
+    if (!l) continue;
+    S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'none');
+    const d = G.deal;
+    if (d?.phase !== 'plan' || Object.values(d.issues).some(s => s.state !== 'hidden')) continue;
+    const ask = edit => { const C = JSON.parse(JSON.stringify(G)); edit(C.deal); S.offerAsIs(C); return { offer: C.deal.pending.offer, mult: C.deal.investor.mult }; };
+    const clean = ask(x => { x.issues = {}; }), hidden = ask(() => {}), known = ask(x => { for (const s of Object.values(x.issues)) s.state = 'known'; });
+    const floor = 0.25 * d.house.sqft * HOODS[d.house.hood].ppsf * G.market.index;
+    if (known.offer / known.mult <= floor + 1000) continue;
+    const odds = Object.keys(d.issues).reduce((s, iid) => s + M.issueCost(d.house, iid) * ISSUES[iid].inspect, 0);
+    const all = Object.keys(d.issues).reduce((s, iid) => s + M.issueCost(d.house, iid), 0);
+    assert.ok(Math.abs(clean.offer - odds * clean.mult - hidden.offer) <= 500, `seed ${seed}: ${clean.offer} clean, ${hidden.offer} with problems unfound (${Math.round(odds)} at the odds)`);
+    assert.ok(Math.abs(clean.offer - all * clean.mult - known.offer) <= 500, `seed ${seed}: ${clean.offer} clean, ${known.offer} with all known`);
+    assert.ok(hidden.offer < clean.offer, 'waiving the inspection still fetched the price of a clean house');
+    n++;
+  }
+  assert.ok(n >= 4, `only ${n} houses checked`);
+});
+
 test('renting it out keeps every dollar in the ledger', () => {
   let n = 0;
   for (let seed = 1; seed <= 60; seed++) {
