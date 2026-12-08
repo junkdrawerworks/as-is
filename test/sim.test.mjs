@@ -1295,7 +1295,9 @@ test('a sale well under the agent\'s number says why, and blames the comps only 
     }
     if (L.sale >= 0.97 * mid) assert.equal(under, null, 'a lesson for an ordinary sale');
   }
-  assert.ok(comps > 30 && appraisal > 5 && notHalf > 5, `only ${comps} sales blamed on the comps, ${appraisal} on an appraisal and ${notHalf} with the factor too small to blame`);
+  // An appraisal cut is rarer since the appraiser confirms a price recent sales support (one financed sale in ten comes
+  // in low): a couple in these runs; the wording of each is checked on its own below.
+  assert.ok(comps > 30 && appraisal >= 2 && notHalf > 5, `only ${comps} sales blamed on the comps, ${appraisal} on an appraisal and ${notHalf} with the factor too small to blame`);
 });
 
 // The round-1 review's case: a house buyers liked 3% less than its comps, listed 12% under the agent's number, that sold
@@ -2041,6 +2043,37 @@ test('the FHA repair card comes with the appraisal, and one waiting in an older 
   const s = sell(G, { fha: 'fix' });
   assert.ok(s && adds(s) && itemsAdd(s), 'the older save did not close to a ledger that adds up');
   assert.equal(G.deal.log.filter(x => /^Made the repairs the FHA appraiser required/.test(x.text)).length, 1, 'the older save got the card twice');
+});
+
+// Appraisals came in low on one financed sale in four or five, against 9.2% of purchase appraisals in FHFA's data
+// (2013 to 2023). An appraiser confirms the contract when recent sales can support it, about 1% over the agent's number
+// give or take 2.5%, and only past that reads the comps alone.
+test('the appraisal confirms a price recent sales support, and comes in low on about one financed sale in ten', () => {
+  let financed = 0, low = 0;
+  for (let s = 1; s <= 30; s++) {
+    const seen = new WeakSet();
+    playRun(s * 7919, {
+      style: 'casual', maxWeeks: 300,
+      stop: G => {
+        const d = G.deal, k = d?.contract, p = d?.pending;
+        if (k && !seen.has(k)) { seen.add(k); if (k.type !== 'cash') financed++; }
+        if (p?.kind === 'appraisal' && !seen.has(p)) { seen.add(p); low++; }
+        return false;
+      },
+    });
+  }
+  assert.ok(financed > 250, `only ${financed} financed sales`);
+  assert.ok(low / financed > 0.05 && low / financed < 0.15, `${low} of ${financed} financed sales appraised low`);
+  // Well under the agent's number it's always confirmed; well over, never.
+  for (const seed of [3, 5, 8, 13]) {
+    for (const [k, lowCard] of [[0.93, false], [1.12, true]]) {
+      const G = fhaContract(seed), d = G.deal;
+      d.contract.type = 'conventional'; d.contract.inspected = true;
+      d.contract.price = M.round(S.agentRange(G, d).mid * k, 500);
+      for (let i = 0; i < 4 && !d.contract.appraised; i++) S.tick(G);
+      assert.equal(d.pending?.kind === 'appraisal', lowCard, `seed ${seed}: a contract at ${k} of the agent's number ${lowCard ? 'should' : 'shouldn\'t'} appraise low`);
+    }
+  }
 });
 
 // FHA won't insure a loan on a house resold 90 days or less after the seller bought it, from the seller's closing to the

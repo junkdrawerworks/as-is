@@ -814,7 +814,11 @@ function contractWeek(G, d, rng) {
   }
   if (!k.appraised && G.week >= k.start + 3) {
     k.appraised = true;
-    const appraised = round(saleValue(G, d, false) * rng.normal(1.0, 0.03), 500);
+    // An appraiser sees the contract and confirms it when recent sales can support it (about 1% over the agent's number,
+    // give or take 2.5%); past that, the appraisal is the appraiser's own read of the comps. About one financed sale in
+    // ten comes in low, as in the real data (FHFA: 9.2% of purchase appraisals, 2013 to 2023).
+    const v = saleValue(G, d, false), supports = v * rng.normal(1.01, 0.025);
+    const appraised = k.price <= supports ? k.price : round(v * rng.normal(1.0, 0.02), 500);
     if (k.price > appraised + 1000) ask(d, { kind: 'appraisal', appraised, price: k.price });
     else note(d, G.week, 'The appraisal came in at the contract price.', 'good');
     // The FHA appraiser's required repairs, after a low appraisal is settled. (A save made with the card already
