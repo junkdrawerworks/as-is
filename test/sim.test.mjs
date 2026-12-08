@@ -1906,6 +1906,9 @@ test('out of cash with only rentals, the one worth the most comes back to be sol
     assert.equal(d.phase, 'ready');
     assert.equal(d.pending?.kind, 'crisis');
     assert.ok(/Out of cash, so this one has to be sold/.test(d.log.map(e => e.text).join(' ')));
+    // The sheet says why this house is back, not that its own bills ran the cash out.
+    const sheet = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })).replace(/<[^>]+>/g, '');
+    assert.ok(sheet.includes(`You're ${S.money(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out.`) && !sheet.includes('The bills don\'t stop'), sheet);
     S.resolve(G, 'sell');
     const s = sell(G);
     assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');

@@ -895,7 +895,10 @@ export function decision(G, ui) {
       head = 'You\'re out of cash';
       // The bills that ran it out, for where the house is: interest only on a loan.
       const bills = d.phase === 'reno' ? [d.loan && 'interest', 'taxes', 'the crew'] : d.phase === 'renting' ? [d.loan && 'the mortgage', 'taxes', 'insurance', 'upkeep'] : [d.loan && 'interest', 'taxes', 'insurance', 'utilities'];
-      body = `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>`;
+      // A rental brought back this week because the cash ran out with no house on the go: say why it's here.
+      const back = d.phase === 'ready' && d.log.some(e => e.w === G.week && /^Out of cash, so this one has to be sold/.test(e.text));
+      body = back ? `<p>You're ${$(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. Borrow to carry it while you list it, or sell it as-is.</p>`
+        : `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>`;
       opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, `15% and 3 points: ${$(round(p.amount * 0.03, 10))} now, then about ${$(p.amount * 0.15 / 52)} a week`, true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow);
       break;
     }
