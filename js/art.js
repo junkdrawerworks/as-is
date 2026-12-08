@@ -816,6 +816,459 @@ function flags(list, at) {
   return (list || []).map((t, i) => flag(...at(i), typeof t === 'string' ? t : t.name)).join('');
 }
 
+// ================= What the walls were hiding =================
+// Each hidden problem has a picture of its own, for the sheet that says it was found and for the inspection report: the
+// thing itself, in the house's colours and at its levels where they show (the wall around the opened wall, the tub over
+// the rotted floor, the furnace's cabinet, the roof's pitch and shingles). 360 by 200.
+const PW = 360, PH = 200;
+const RUST = ['#7a3512', '#8a3f17', '#a0521f', '#b8652d'];
+// Concrete block with its mortar lines.
+function blockWall(x, y, w, hgt, color, bw = 36, bh = 18) {
+  const m = shade(color, -0.16);
+  let s = R(x, y, w, hgt, color);
+  for (let yy = y, k = 0; yy < y + hgt; yy += bh, k++) {
+    s += L(x, yy, x + w, yy, m, 0.8);
+    for (let xx = x + (k % 2 ? bw / 2 : 0); xx < x + w; xx += bw) s += L(xx, yy, xx, Math.min(yy + bh, y + hgt), m, 0.8);
+  }
+  return s;
+}
+// A piece of lumber with its grain, running along its length (across = false) or up and down.
+function lumber(x, y, w, hgt, color, r, upright = w < hgt) {
+  let s = R(x, y, w, hgt, color, ST(0.8));
+  for (let i = 1; i <= 3; i++) {
+    if (upright) { const xx = x + w * i / 4 + (r() - 0.5) * 2; s += L(xx, y + 2, xx + (r() - 0.5) * 2, y + hgt - 2, shade(color, -0.14), 0.5); }
+    else { const yy = y + hgt * i / 4 + (r() - 0.5) * 2; s += L(x + 2, yy, x + w - 2, yy + (r() - 0.5) * 2, shade(color, -0.14), 0.5); }
+  }
+  return s;
+}
+// Joists along the top of a basement wall, their ends toward you.
+const joistsTop = (hgt = 12) => R(0, 0, PW, hgt * 0.55, '#9b7b55') + Array.from({ length: 26 }, (_, i) => R(4 + i * 14, 0, 6, hgt, '#8a6b48')).join('');
+// Black mold: a cluster of spots about (x, y).
+function moldAt(x, y, rad, r, n = 16) {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * rad;
+    s += C(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.85, 0.8 + r() * rad * 0.2, i % 3 ? '#1f2420' : '#34412f', `opacity="${f(0.55 + r() * 0.4)}"`);
+  }
+  return s;
+}
+// A ragged closed path through pts, each point pushed out or in by up to j (the same house, the same rag).
+const ragged = (pts, j, r) => `M${pts.map(([x, y]) => `${f(x + (r() - 0.5) * j)} ${f(y + (r() - 0.5) * j)}`).join(' L')}Z`;
+// A wire in cloth: dark, with the braid showing.
+const clothWire = (d, w = 3.2) => PATH(d, 'none', `stroke="#2a2622" stroke-width="${w}" stroke-linecap="round"`) + PATH(d, 'none', `stroke="#6a5f52" stroke-width="${f(w / 2)}" stroke-dasharray="1.4 1.6"`);
+const label = (x, y, size, text, fill = '#fff', extra = '') => `<text x="${f(x)}" y="${f(y)}" font-size="${size}" text-anchor="middle" fill="${fill}" font-family="sans-serif" font-weight="800" ${extra}>${text}</text>`;
+
+const PROBLEM = {
+  // A plaster wall opened between its studs: porcelain knobs and a tube carrying cloth-covered wire, a splice in tape,
+  // and a run where the cloth has crumbled off the copper.
+  knob(h, lv, r) {
+    let s = R(0, 0, PW, PH, WALL[lv.paint]);
+    s += PATH('M44 34 l-14 -12 l-9 -16 M318 150 l18 10 l10 22', 'none', 'stroke="#8c816c" stroke-width=".8"');
+    const hole = [[46, 34], [92, 24], [150, 32], [214, 22], [276, 30], [320, 40], [326, 92], [314, 148], [324, 174], [262, 180], [190, 170], [120, 180], [60, 172], [38, 128], [50, 82]];
+    const cid = id('hole');
+    s += `<clipPath id="${cid}">${P(hole, '#000')}</clipPath><g clip-path="url(#${cid})">`;
+    s += R(0, 0, PW, PH, '#3b2f25');
+    for (let y = 0; y < PH; y += 22) s += R(0, y, PW, 21, '#5d4a38') + L(0, y + 21.5, PW, y + 21.5, '#3b2f25', 1);
+    // A third wire, run through the middle stud in a porcelain tube.
+    const run3 = 'M30 146 Q100 151 168 144 L194 144 Q260 150 340 142';
+    s += clothWire(run3);
+    for (const x of [70, 168, 266]) s += lumber(x, 0, 18, PH, '#b88f5c', r);
+    s += R(160, 141, 34, 6, '#f7f5ee', ST(0.7)) + E(160, 144, 1.4, 3, '#d8d3c6');
+    // The two main runs, knob to knob across the studs, sagging between.
+    const knob = (x, y) => C(x, y, 6.2, '#f7f5ee', ST(0.8)) + C(x, y, 3, 'none', 'stroke="#cfc9bb" stroke-width=".8"') + C(x, y, 1.1, '#7d7a74');
+    for (const y of [72, 108]) {
+      const d = `M30 ${y + 2} ` + [79, 177, 275, 340].map((x, i, a) => `Q${f(((i ? a[i - 1] : 30) + x) / 2)} ${y + 8} ${x} ${y}`).join(' ');
+      s += clothWire(d);
+      for (const x of [79, 177, 275]) s += knob(x, y);
+    }
+    // The cloth gone from the copper between the second and third studs, scorched where it bared.
+    s += E(226, 76, 10, 5, '#140f0b', 'opacity=".55"') + L(219, 76.2, 233, 76.6, '#c27c4a', 2) + L(216, 75, 213, 71, '#8a7a62', 0.6) + L(236, 77, 239, 72, '#8a7a62', 0.6);
+    // A splice wrapped in tape, its drop heading down the wall.
+    s += clothWire('M128 112 Q131 140 126 190', 2.6) + R(122, 108, 12, 8, '#141414', 'rx="2"') + L(124, 110, 132, 114, '#3a3a3a', 0.6);
+    // Broken lath at the top and bottom of the hole, in front of it all.
+    for (const [y0, y1] of [[18, 50], [152, 186]]) for (let y = y0; y < y1; y += 6.5) {
+      const gap = 60 + r() * 180, gw = 20 + r() * 70;
+      s += P([[0, y], [gap, y], [gap - 2 - r() * 4, y + 3.6], [0, y + 3.6]], '#c9a878', ST(0.35)) + P([[gap + gw, y], [PW, y], [PW, y + 3.6], [gap + gw + 2 + r() * 4, y + 3.6]], '#c9a878', ST(0.35));
+    }
+    s += P(hole, 'none', 'stroke="#efe9dc" stroke-width="9" stroke-linejoin="round"') + '</g>';
+    s += P(hole, 'none', ST(1));
+    // An old two-prong outlet on the wall beside it.
+    s += R(336, 176, 12, 18, '#e3d6b8', ST(0.6) + ' rx="1"') + R(339.6, 181, 1.2, 3, '#4a443b') + R(343.2, 181, 1.2, 3, '#4a443b') + R(339.6, 187, 1.2, 3, '#4a443b') + R(343.2, 187, 1.2, 3, '#4a443b');
+    return s;
+  },
+  // The panel with its cover off: aluminum branch wires, dull silver at every screw, one connection scorched.
+  aluminum(h, lv, r) {
+    let s = blockWall(0, 0, PW, PH, BLOCK[lv.foundation]) + joistsTop();
+    const bx = 100, by = 36, bw = 150, bh = 156, cx = bx + bw / 2;
+    // Cables down from the joists into the top of the box, a few printed AL.
+    for (let i = 0; i < 6; i++) {
+      const x = bx + 18 + i * 22.8;
+      s += R(x - 3.5, 8, 7, by - 6, '#cfc9bb', ST(0.6));
+      if (i % 2 === 0) s += label(x + 2.8, 22, 7.5, 'AL', '#3d352d', `transform="rotate(90 ${f(x + 2.8)} 22)"`);
+    }
+    s += R(bx, by, bw, bh, '#8f969b', ST(1.2)) + R(bx + 6, by + 6, bw - 12, bh - 12, '#5f666b', ST(0.6));
+    s += R(cx - 5, by + 30, 10, bh - 50, '#c9b27a', ST(0.5)) + R(cx - 17, by + 12, 34, 15, '#2b2b2b', ST(0.6)) + R(cx - 6, by + 16, 12, 7, '#4a4a4a');
+    // The breakers, two columns of six, each with a wire down the gutter to its screw.
+    const ins = ['#2b2b2b', '#2b2b2b', '#8a2a22', '#2b2b2b', '#8a2a22', '#2b2b2b'];
+    for (let i = 0; i < 6; i++) {
+      const y = by + 34 + i * 19;
+      for (const side of [-1, 1]) {
+        const x = side < 0 ? cx - 34 : cx + 6, tx = side < 0 ? x - 1 : x + 29, gx = side < 0 ? bx + 14 + i * 3 : bx + bw - 14 - i * 3;
+        const k = side < 0 ? i : 5 - i, top = side < 0 ? bx + 18 + (k % 3) * 22.8 : bx + 18 + (3 + (k % 3)) * 22.8;
+        s += PATH(`M${f(top)} ${by} L${f(top)} ${by + 8} L${f(gx)} ${by + 16} L${f(gx)} ${f(y + 7.5)} L${f(tx + side * -9)} ${f(y + 7.5)}`, 'none', `stroke="${ins[(i + (side > 0 ? 3 : 0)) % 6]}" stroke-width="2.6" stroke-linejoin="round"`);
+        s += L(tx + side * -9, y + 7.5, tx, y + 7.5, '#e4e7e9', 2);
+        s += R(x, y, 28, 15, '#2b2b2b', ST(0.6)) + R(x + (side < 0 ? 14 : 6), y + 5, 8, 5, '#4a4a4a') + C(tx + side * 4, y + 7.5, 2.2, '#c9ccce', ST(0.3));
+      }
+    }
+    // The scorched connection, its insulation cooked brown.
+    const sy = by + 34 + 2 * 19 + 7.5;
+    s += E(cx + 33, sy, 12, 8, '#2a1d14', 'opacity=".65"') + L(cx + 38, sy, cx + 52, sy, '#7a4a22', 3) + C(cx + 31, sy, 2.2, '#5b4a3a');
+    // The cover, leaning against the wall beside it.
+    s += P([[272, 72], [338, 66], [350, 196], [284, 198]], '#b5bbbf', ST(1));
+    for (let i = 0; i < 6; i++) s += P([[290 + i * 0.6, 92 + i * 16], [306 + i * 0.6, 91 + i * 16], [306.8 + i * 0.6, 101 + i * 16], [290.8 + i * 0.6, 102 + i * 16]], '#7b8287') + P([[314 + i * 0.6, 91 + i * 16], [330 + i * 0.6, 90 + i * 16], [330.8 + i * 0.6, 100 + i * 16], [314.8 + i * 0.6, 101 + i * 16]], '#7b8287');
+    return s;
+  },
+  // The recalled panel, cover on: a red stripe across its label and on every breaker, its door hanging open on the
+  // circuit list, and smoke marks up from a breaker that never tripped.
+  panel(h, lv, r) {
+    let s = blockWall(0, 0, PW, PH, BLOCK[lv.foundation]) + joistsTop();
+    const bx = 150, by = 26, bw = 136, bh = 164, cx = bx + bw / 2;
+    s += R(cx - 4, 0, 8, by, '#5f666b', ST(0.6));
+    // The door, swung open to the left, with the circuit list taped inside.
+    s += P([[bx, by], [bx - 70, by + 14], [bx - 70, by + bh - 14], [bx, by + bh]], '#7f868b', ST(1));
+    s += P([[bx - 14, by + 22], [bx - 58, by + 30], [bx - 58, by + 104], [bx - 14, by + 98]], '#f4f0e2', ST(0.6));
+    for (let i = 0; i < 8; i++) s += PATH(`M${bx - 54} ${f(by + 38 + i * 8 - i * 0.2)} q8 -2 14 0 t14 -1`, 'none', 'stroke="#5a6f8f" stroke-width=".7"');
+    s += R(bx, by, bw, bh, '#8a9095', ST(1.2)) + R(bx + 8, by + 8, bw - 16, bh - 16, '#a9afb3', ST(0.8));
+    s += R(bx + 16, by + 16, bw - 32, 16, '#efe9dc', ST(0.5)) + R(bx + 16, by + 21, bw - 32, 6, '#b3261e');
+    for (let i = 0; i < 7; i++) {
+      const y = by + 42 + i * 16.5;
+      for (const side of [-1, 1]) {
+        const x = side < 0 ? cx - 40 : cx + 6;
+        s += R(x, y, 34, 13, '#262626', ST(0.6)) + R(x + 3, y + 2, 28, 2.4, '#c0392b') + R(x + (side < 0 ? 22 : 4), y + 6, 8, 5.5, '#3a3a3a');
+      }
+    }
+    // The breaker that overheated: melted, and the smoke up the cover from it.
+    const y3 = by + 42 + 3 * 16.5, sx = cx - 40;
+    s += PATH(`M${sx - 4} ${y3 + 10} q-4 -18 2 -30 q2 -12 -3 -26 q10 10 9 24 q6 -14 4 -30 q10 14 6 30 q8 -6 10 -18 q4 16 -4 30 q2 10 -2 20z`, '#2a1d14', 'opacity=".55"');
+    s += R(sx, y3, 34, 13, '#1a1410', ST(0.6)) + PATH(`M${sx + 2} ${y3 + 2} q6 -3 12 1 q6 4 12 -2 q4 2 6 0 l0 9 q-8 3 -14 -1 q-8 -2 -16 2z`, '#4a3020', 'opacity=".9"') + E(sx + 16, y3 + 6.5, 7, 3.4, '#8a4a22', 'opacity=".7"');
+    return s;
+  },
+  // A galvanized pipe under the joists, cut where the plumber opened it, and its cut end close up: rust grown in from
+  // the walls until the water has a hole the size of a pencil.
+  galv(h, lv, r) {
+    let s = blockWall(0, 0, PW, PH, BLOCK[lv.foundation]) + joistsTop(16);
+    const py = 50, pr = 7, end = 132;
+    for (const x of [26, 96]) s += L(x, 14, x, py - pr, '#6f767b', 1.4);
+    s += R(0, py - pr, end, pr * 2, '#9aa1a6', ST(0.9)) + L(0, py - 3, end, py - 3, '#c3c9cd', 1);
+    s += R(54, py - pr - 2.5, 18, pr * 2 + 5, '#8d9499', ST(0.9));
+    for (let x = 56; x < 72; x += 3) s += L(x, py - pr - 2, x, py + pr + 2, '#7b8287', 0.5);
+    // Rust weeping from the joint.
+    s += PATH(`M60 ${py + pr + 2} q2 14 -1 30 M66 ${py + pr + 2} q-1 10 2 18`, 'none', `stroke="${RUST[2]}" stroke-width="2.2" opacity=".75" stroke-linecap="round"`) + E(59, py + pr + 36, 2, 3, RUST[1]);
+    s += E(end, py, 3.4, pr, '#9aa1a6', ST(0.8)) + E(end, py, 2.4, pr - 1.8, RUST[2]) + C(end + 0.4, py + 0.6, 0.9, '#1f1a16');
+    // The callout: the cut end, close up.
+    const cx = 252, cy = 118, R0 = 66;
+    s += PATH(`M${end} ${py - pr} L${cx - 8} ${cy - R0 - 6} M${end} ${py + pr} L${cx - R0 - 4} ${cy + 18}`, 'none', `stroke="${INK}" stroke-width=".8" stroke-dasharray="3 2"`);
+    s += C(cx, cy, R0 + 6, '#f4f1e8', ST(1)) + C(cx, cy, R0, '#9aa1a6', ST(1)) + PATH(`M${cx - R0 + 8} ${cy - 22} A${R0 - 6} ${R0 - 6} 0 0 1 ${cx + 16} ${cy - R0 + 8}`, 'none', 'stroke="#cdd3d6" stroke-width="3" stroke-linecap="round"');
+    const bid = id('bore');
+    s += C(cx, cy, R0 - 9, RUST[2], ST(0.6)) + `<clipPath id="${bid}">${C(cx, cy, R0 - 9.5, '#000')}</clipPath><g clip-path="url(#${bid})">`;
+    // Tubercles: lumps of rust, biggest at the wall, crowding in.
+    for (let i = 0; i < 46; i++) {
+      const a = r() * Math.PI * 2, d = (R0 - 12) - r() * 30, rad = 6 + r() * 10;
+      s += C(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rad, RUST[i % 4], `opacity="${f(0.8 + r() * 0.2)}"`);
+    }
+    for (let i = 0; i < 18; i++) { const a = r() * Math.PI * 2, d = 18 + r() * 24; s += C(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.4 + r() * 2, '#c9773b', 'opacity=".8"'); }
+    s += '</g>';
+    const bore = Array.from({ length: 9 }, (_, i) => { const a = i / 9 * Math.PI * 2, rr = 7 + r() * 4; return [cx + 6 + Math.cos(a) * rr, cy + 4 + Math.sin(a) * rr]; });
+    s += P(bore, '#1f1a16', ST(0.6)) + E(cx + 4, cy + 1, 3, 1.6, '#6d8fa4', 'opacity=".8"');
+    return s;
+  },
+  // The front yard cut open: the house's foundation at the left, the clay sewer line sloping to the street, and the
+  // tree whose roots found a joint and filled the pipe.
+  sewer(h, lv, r) {
+    const g = 52, c = huesOf(h);
+    let s = R(0, 0, PW, g, '#dfe9ec') + R(0, g, PW, PH - g, '#8b6a4a');
+    for (let i = 0; i < 90; i++) s += C(r() * PW, g + 4 + r() * (PH - g - 4), 0.6 + r() * 1.2, '#a5835f');
+    // The house: its siding above ground, the basement and its wall below.
+    s += sidingDraw(0, -2, 60, g + 2, c.siding, 3, h.id + 3) + R(0, g, 52, 102, '#a8a296') + blockWall(52, g, 16, 112, BLOCK[lv.foundation], 16, 14);
+    s += R(0, g + 102, 52, 10, '#8e8a80') + L(0, g, 68, g, INK, 1.2);
+    s += R(68, g - 4, PW - 68, 7, GRASS[lv.curb]) + R(318, g - 3, 42, 6, '#d9d3c7', ST(0.6));
+    // The tree, its trunk and canopy, and roots reaching for the joint.
+    const tx = 236;
+    s += R(tx - 7, -4, 14, g + 2, '#6b5240', ST(0.8)) + E(tx, 0, 64, 22, '#5f8f4f', ST(0.8)) + E(tx - 30, 6, 26, 12, '#6b9a52');
+    const joint = [249, 142];
+    for (const [dx, bend] of [[-40, -20], [-8, 14], [22, -10], [48, 18], [70, -6], [-60, 10]]) {
+      s += PATH(`M${tx} ${g + 2} Q${tx + dx * 0.4 + bend} ${g + 40} ${tx + dx} ${g + 30 + Math.abs(dx) * 0.6}`, 'none', 'stroke="#6b5240" stroke-width="2.4" stroke-linecap="round"');
+    }
+    s += PATH(`M${tx} ${g + 2} Q${tx + 2} ${g + 50} ${joint[0] - 3} ${joint[1]}`, 'none', 'stroke="#6b5240" stroke-width="3.2" stroke-linecap="round"');
+    s += PATH(`M${tx + 10} ${g + 30} Q${tx + 26} ${g + 64} ${joint[0] + 5} ${joint[1] + 1}`, 'none', 'stroke="#6b5240" stroke-width="2.2" stroke-linecap="round"');
+    s += PATH(`M${tx - 2} ${g + 40} Q${tx - 8} ${g + 74} ${joint[0] - 8} ${joint[1] + 2}`, 'none', 'stroke="#6b5240" stroke-width="1.6" stroke-linecap="round"');
+    // The pipe, in lengths with a bell at each joint, from the foundation down to the street. The third length is cut
+    // open on the roots.
+    const ang = Math.atan2(54, 292) * 180 / Math.PI, x0 = 68, y0 = 118;
+    let pipe = '';
+    for (let k = 0; k < 5; k++) {
+      const x = x0 + k * 64;
+      pipe += R(x, y0 - 8, 60, 16, '#b5653a', ST(0.9)) + R(x + 52, y0 - 11, 12, 22, '#a85a32', ST(0.9));
+    }
+    const ox = x0 + 2 * 64 + 2;
+    pipe += R(ox, y0 - 5, 50, 10, '#3a2a1e');
+    for (let i = 0; i < 16; i++) pipe += PATH(`M${f(ox + 52)} ${f(y0 - 4 + r() * 8)} q${f(-14 - r() * 10)} ${f((r() - 0.5) * 8)} ${f(-26 - r() * 22)} ${f((r() - 0.5) * 6)}`, 'none', `stroke="${i % 2 ? '#d7c19a' : '#bfa478'}" stroke-width=".9"`);
+    pipe += PATH(`M${ox + 54} ${y0 - 11} l3 6 l-2 5 l3 6 l-2 5`, 'none', `stroke="${INK}" stroke-width="1.2"`) + L(ox, y0 - 5, ox + 50, y0 - 5, INK, 0.8) + L(ox, y0 + 5, ox + 50, y0 + 5, INK, 0.8);
+    s += `<g transform="rotate(${f(ang)} ${x0} ${y0})">${pipe}</g>`;
+    return s;
+  },
+  // The bathroom floor in section: the tub, the floor's tile, and under them the subfloor gone black and soft, the
+  // joist rotting, the drain dripping onto a stained ceiling below.
+  subfloor(h, lv, r) {
+    const fy = 100, jy = fy + 20, jh = 44, cy = jy + jh + 6;
+    let s = R(0, 0, PW, fy, WALL[lv.paint]) + R(0, fy, PW, cy - fy, '#3b2f25');
+    const tub = ['#d8d1c1', '#e7a9b0', '#e8dcc2', '#ffffff', '#ffffff', '#ffffff'][lv.baths];
+    s += R(22, fy - 52, 200, 52, tub, ST(1)) + R(18, fy - 58, 208, 7, tub, ST(1)) + L(30, fy - 44, 214, fy - 44, shade(tub, -0.1), 1);
+    s += PATH(`M40 ${fy - 58} l0 -14 l12 0`, 'none', 'stroke="#9a9a94" stroke-width="2.6"');
+    s += R(0, fy, PW, 6, '#d8d4cc', ST(0.6));
+    for (let x = 226; x < PW; x += 18) s += L(x, fy, x, fy + 6, '#b9b4aa', 0.6);
+    // The drain, behind the joists, from the tub down to its trap and off to the stack.
+    s += PATH(`M62 ${fy} L62 ${jy + 22} q0 10 10 10 q10 0 10 -10 L82 ${jy + 14} L${PW} ${jy + 14}`, 'none', 'stroke="#8d8478" stroke-width="5" stroke-linejoin="round"');
+    // The subfloor: sound past the tub, black and sagging under it, broken through in places.
+    s += R(240, fy + 6, PW - 240, 14, '#c9a46a', ST(0.6)) + L(240, fy + 11, PW, fy + 11, '#b8935a', 0.5) + L(240, fy + 15, PW, fy + 15, '#b8935a', 0.5);
+    s += PATH(`M0 ${fy + 6} L240 ${fy + 6} L240 ${fy + 20} Q236 ${fy + 24} 228 ${fy + 21} Q130 ${fy + 32} 0 ${fy + 22}Z`, '#4b3a28', ST(0.8));
+    for (let i = 0; i < 12; i++) s += E(10 + r() * 220, fy + 12 + r() * 8, 6 + r() * 12, 2 + r() * 3, '#2e241a', 'opacity=".8"');
+    for (let i = 0; i < 16; i++) s += C(10 + r() * 220, fy + 10 + r() * 10, 0.8 + r() * 1.4, '#d8cfae', 'opacity=".7"');
+    s += P([[96, fy + 6], [112, fy + 6], [108, fy + 18], [100, fy + 16]], '#1a140e') + P([[160, fy + 8], [172, fy + 7], [170, fy + 22], [162, fy + 24]], '#1a140e');
+    // The joists, cut across: the ones under the tub dark with rot, one crumbling at its top.
+    for (const x of [30, 122, 214, 306]) {
+      const top = x < 240 ? jy + 4 : jy;
+      s += R(x, top, 16, jh + jy - top, '#b88f5c', ST(0.8)) + E(x + 8, top + (jh + jy - top) / 2, 4, 14, 'none', 'stroke="#9a7448" stroke-width=".6"');
+      if (x < 240) s += R(x, top, 16, jh + jy - top, '#2e241a', `opacity="${x === 122 ? 0.75 : 0.5}"`) + L(x + 5, top + 6, x + 7, top + 30, '#140f0b', 1);
+    }
+    s += P([[122, jy + 4], [138, jy + 4], [138, jy + 10], [132, jy + 16], [126, jy + 12], [122, jy + 18]], '#3b2f25');
+    // The ceiling of the room below, stained under the drips.
+    s += R(0, cy, PW, 9, '#efe9dc', ST(0.8)) + R(0, cy + 9, PW, PH - cy - 9, shade(WALL[3], 0.2));
+    s += E(74, cy + 4.5, 44, 3.4, '#b39b6e', 'opacity=".6"') + E(74, cy + 4.5, 26, 2.4, '#9a7f52', 'opacity=".6"');
+    s += PATH(`M72 ${jy + 36} q-2 3 0 5 q2 -2 0 -5z`, '#6d9fc4') + PATH(`M73 ${jy + 44} q-2 3 0 5 q2 -2 0 -5z`, '#6d9fc4', 'opacity=".8"');
+    return s;
+  },
+  // The shower wall opened beside its tile: black mold across the studs, the plate and the back of the wall, and the
+  // water stains that fed it, around the valve's pipes.
+  mold(h, lv, r) {
+    const cut = 118;
+    const tile = ['#cfc8b5', '#e7a9b0', '#e8dcc2', '#f4f3ef', '#f4f3ef', '#ece9e2'][lv.baths];
+    let s = R(0, 0, cut, PH, tile);
+    const [tw, th] = lv.baths >= 4 ? [20, 10] : [14, 14];
+    for (let y = 0; y < PH; y += th) s += L(0, y, cut, y, shade(tile, -0.15), 0.6);
+    for (let y = 0, k = 0; y < PH; y += th, k++) for (let x = lv.baths >= 4 && k % 2 ? tw / 2 : 0; x < cut; x += tw) s += L(x, y, x, y + th, shade(tile, -0.15), 0.6);
+    s += PATH('M64 0 l0 22 l-10 6', 'none', 'stroke="#9a9a94" stroke-width="3"') + E(52, 30, 8, 4, '#b9b9b2', ST(0.6));
+    s += C(64, 96, 10, '#d7d7d0', ST(0.8)) + R(60, 92, 26, 7, '#b9b9b2', ST(0.6) + ' rx="3"');
+    s += R(cut - 3, 0, 5, PH, '#9a9a94', ST(0.5));
+    // The cavity: the back of the next room's wall, the studs, the plate, the drywall cut at the top.
+    s += R(cut + 2, 0, PW - cut - 2, PH, '#c8b89a');
+    for (let i = 0; i < 7; i++) { const x = cut + 20 + r() * (PW - cut - 30); s += PATH(`M${f(x)} 18 q${f((r() - 0.5) * 6)} 60 ${f((r() - 0.5) * 8)} ${f(110 + r() * 50)}`, 'none', 'stroke="#8c7a5a" stroke-width="3" opacity=".3"'); }
+    for (const x of [176, 262, 344]) s += lumber(x, 0, 16, PH, '#c4a06c', r);
+    s += lumber(cut + 2, 182, PW - cut - 2, 18, '#c4a06c', r, false);
+    s += R(cut + 2, 0, PW - cut - 2, 16, '#e9e6df') + PATH(`M${cut + 2} 16 ` + Array.from({ length: 24 }, (_, i) => `L${f(cut + 2 + (i + 1) * (PW - cut - 2) / 24)} ${f(16 + (r() - 0.5) * 3)}`).join(' '), 'none', ST(0.8));
+    // The valve's pipes, in the wall behind the tile.
+    s += L(cut + 12, 16, cut + 12, 182, '#c27c4a', 3.4) + L(cut + 22, 120, cut + 22, 182, '#c27c4a', 3.4) + R(cut + 4, 88, 26, 18, '#b07a3a', ST(0.6)) + L(cut, 96, cut + 4, 96, '#b07a3a', 4);
+    // The mold, heaviest low and around the valve.
+    for (const [x, y, rad, n] of [[184, 150, 16, 30], [184, 96, 10, 14], [270, 168, 18, 34], [270, 120, 9, 12], [352, 160, 10, 16], [150, 120, 14, 22], [224, 176, 16, 26], [310, 186, 14, 22], [160, 186, 12, 18], [232, 64, 9, 10], [300, 92, 10, 12]]) s += moldAt(x, y, rad, r, n);
+    return s;
+  },
+  // The roof's face with the shingles stripped from a patch: the decking dark and soft between the rafters, a sheet
+  // broken through to the attic. Pitched as the house's roof is.
+  decking(h, lv, r) {
+    const c = huesOf(h), [[x0, y0], [xa, ya], [x1]] = layout(h).roof;
+    const top = 16, eave = 170, hw = (eave - top) * ((x1 - x0) / 2) / (y0 - ya);
+    const roofPts = [[180 - hw, eave], [180, top], [180 + hw, eave]];
+    const base = lv.roof <= 1 ? shade(c.roof, 0.12) : lv.roof === 2 ? shade(c.roof, 0.06) : c.roof;
+    let s = R(0, 0, PW, PH, '#cfe1ea') + E(60, 34, 30, 8, '#ffffff', 'opacity=".7"') + E(300, 26, 24, 7, '#ffffff', 'opacity=".6"');
+    s += sidingDraw(-2, eave, PW + 4, PH - eave + 2, c.siding, 3, h.id + 3);
+    const cid = id('rc');
+    s += `<clipPath id="${cid}">${P(roofPts, '#000')}</clipPath>` + P(roofPts, base, ST(1.2)) + `<g clip-path="url(#${cid})">`;
+    for (let y = eave - 7, k = 0; y > top; y -= 9, k++) {
+      s += L(0, y, PW, y, shade(base, -0.25), 0.9);
+      for (let x = (k % 2) * 9; x < PW; x += 18) s += L(x, y, x, y + 9, shade(base, -0.2), 0.6);
+    }
+    // The patch the roofer stripped: underlayment torn at its edge, then the decking.
+    const patch = [[88, 92], [148, 66], [228, 74], [268, 104], [262, 150], [206, 164], [112, 162], [74, 132]];
+    const pid = id('patch'), pd = ragged(patch, 6, r);
+    s += PATH(pd, '#3f3f3f') + `<clipPath id="${pid}"><path d="${pd}" transform="translate(4 3) scale(.96)" transform-origin="170 115"/></clipPath><g clip-path="url(#${pid})">`;
+    s += R(0, 0, PW, PH, '#c9a46a');
+    for (let y = 70; y < PH; y += 46) s += L(0, y, PW, y, '#9a7a4c', 1.2);
+    for (let y = 24, k = 0; y < PH; y += 46, k++) for (let x = (k % 2) * 48 + 20; x < PW; x += 96) s += L(x, y, x, y + 46, '#9a7a4c', 1.2);
+    // Between the rafters it has given way: dark, sagging, soft.
+    for (let x = 100; x < 280; x += 24) {
+      s += L(x, 0, x, PH, '#8a6a44', 0.8, 'stroke-dasharray="1.5 4"');
+      s += R(x + 4, 0, 16, PH, '#3e3024', `opacity="${f(0.12 + r() * 0.18)}"`);
+    }
+    for (let i = 0; i < 9; i++) s += E(100 + r() * 160, 80 + r() * 76, 10 + r() * 18, 6 + r() * 10, i % 2 ? '#5a4632' : '#3e3024', 'opacity=".75"');
+    s += P([[178, 106], [200, 102], [214, 116], [206, 136], [182, 138], [172, 122]], '#1d1a16', ST(0.8)) + R(194, 102, 6, 36, '#b88f5c') + L(178, 106, 172, 122, '#7a5a3a', 1.6);
+    s += '</g>' + PATH(pd, 'none', `stroke="${INK}" stroke-width=".9"`);
+    // Torn shingle tabs along the top of the patch.
+    for (let i = 0; i < 7; i++) { const x = 116 + i * 18, y = 66 + Math.abs(i - 2) * 3 + (i > 4 ? 6 : 0); s += P([[x, y - 6], [x + 12, y - 7], [x + 11, y + 1], [x + 1, y + 2]], shade(base, 0.08), ST(0.5)); }
+    s += '</g>' + P(roofPts, 'none', ST(1.2)) + L(180 - hw, eave + 2, 180 + hw, eave + 2, '#bdb8ad', 3);
+    return s;
+  },
+  // Inside the basement at the outside wall: the joist ends on their sill, the sill hollowed into galleries along the
+  // grain, and mud tubes up the block from the floor. A screwdriver sinks into it.
+  termite(h, lv, r) {
+    const sy = 84, sh = 18;
+    let s = R(0, 0, PW, 16, '#2f2822') + R(0, 16, PW, 8, '#b9955f', ST(0.6));
+    s += lumber(0, 24, PW, sy - 24, '#a8804f', r, false);
+    for (let x = 12; x < PW; x += 48) {
+      const sag = x > 110 && x < 290 ? 2.5 : 0;
+      s += R(x, 24 + sag, 12, sy - 24, '#b88f5c', ST(0.8)) + E(x + 6, 24 + sag + (sy - 24) / 2, 3, 12, 'none', 'stroke="#9a7448" stroke-width=".6"');
+    }
+    s += lumber(0, sy, PW, sh, '#c49a64', r, false);
+    // The eaten length: hollowed into galleries along the grain, its bottom edge crumbled away.
+    s += PATH(`M110 ${sy + 1} L292 ${sy + 1} L290 ${sy + sh} L270 ${sy + sh - 4} L252 ${sy + sh} L226 ${sy + sh - 5} L196 ${sy + sh} L168 ${sy + sh - 3} L140 ${sy + sh} L112 ${sy + sh - 4}Z`, '#3f2c1c', ST(0.6));
+    for (let k = 0; k < 4; k++) {
+      const y = sy + 3 + k * 3.4;
+      s += PATH(`M${116 + k * 5} ${f(y)} ` + Array.from({ length: 10 }, () => `q8 ${f((r() - 0.5) * 2.4)} 16 0`).join(' '), 'none', 'stroke="#d9b98a" stroke-width="1.3" stroke-linecap="round"');
+    }
+    for (let i = 0; i < 9; i++) { const x = 118 + r() * 160; s += E(x, sy + 4 + r() * 8, 4 + r() * 6, 1.4, '#1a120a', 'opacity=".8"'); }
+    s += blockWall(0, sy + sh, PW, 186 - sy - sh, BLOCK[lv.foundation]) + R(0, 186, PW, PH - 186, '#a39e94', ST(0.6));
+    // Mud tubes from the floor to the sill, one branching, one broken open on its termites.
+    const tube = d => PATH(d, 'none', 'stroke="#7d5f40" stroke-width="5" stroke-linecap="round"') + PATH(d, 'none', 'stroke="#a8845c" stroke-width="1.6" stroke-dasharray="1.5 3"');
+    s += tube(`M138 186 q-4 -22 2 -40 q6 -20 0 -44`) + tube(`M140 140 q14 -16 12 -38`) + tube(`M232 186 q6 -24 -2 -48 q-6 -18 2 -36`) + tube(`M318 186 q-6 -20 0 -36`);
+    s += R(312, 126, 12, 22, BLOCK[lv.foundation]) + tube(`M318 126 q4 -12 -2 -24`);
+    for (const [x, y] of [[316, 134], [320, 140], [314, 144]]) s += E(x, y, 1.8, 0.9, '#efe6cf', 'stroke="#8a7a62" stroke-width=".3"');
+    for (let i = 0; i < 24; i++) s += C(120 + r() * 170, 188 + r() * 8, 0.7 + r() * 0.8, '#6b4e32');
+    // The screwdriver, sunk to its shaft.
+    s += L(214, sy + 8, 236, sy + 40, '#9aa1a7', 2.2) + `<rect x="232" y="${sy + 36}" width="10" height="28" rx="3" fill="#e0b13a" ${ST(0.8)} transform="rotate(-34 237 ${sy + 50})"/>` + `<rect x="232" y="${sy + 52}" width="10" height="6" fill="#b3261e" transform="rotate(-34 237 ${sy + 50})"/>`;
+    return s;
+  },
+  // From above: the carpet rolled back from the wall, and under it 9-by-9 tile, cracked here and there, one gone to
+  // its black mastic.
+  asbestos(h, lv, r) {
+    const pal = [['#5f6b55', '#d9d0b8'], ['#3a3a38', '#d8d0bf'], ['#8a5a44', '#d9cdb4'], ['#6d7b86', '#dcd5c4']][Math.abs(h.id) % 4];
+    const T = 30, y0 = 22;
+    let s = R(0, 0, PW, 14, WALL[lv.paint]) + R(0, 14, PW, y0 - 14, lv.paint >= 3 ? '#f6f4ef' : '#7a5c42', ST(0.6));
+    for (let y = y0, k = 0; y < PH; y += T, k++) for (let x = 0, j = 0; x < PW; x += T, j++) {
+      const col = pal[(j + k) % 2];
+      s += R(x, y, T, T, col, 'stroke="#2b2722" stroke-width=".7"');
+      s += PATH(`M${f(x + 4 + r() * 8)} ${f(y + 4 + r() * 20)} q${f(6 + r() * 6)} ${f((r() - 0.5) * 8)} ${f(14 + r() * 8)} ${f((r() - 0.5) * 6)}`, 'none', `stroke="${shade(col, (j + k) % 2 ? -0.1 : 0.14)}" stroke-width="1.2" opacity=".7"`);
+    }
+    // One tile gone to its mastic, the trowel's ridges in it; a corner broken off another; a few cracked.
+    s += R(2 * T, y0 + T, T, T, '#1e1b18');
+    for (let i = 1; i < 6; i++) s += PATH(`M${2 * T + 1} ${y0 + T + i * 5} q7 -3 14 0 t14 0`, 'none', 'stroke="#3a352e" stroke-width=".8"');
+    s += P([[T * 4, y0 + T * 3], [T * 4 + 14, y0 + T * 3], [T * 4, y0 + T * 3 + 11]], '#1e1b18');
+    for (const [x, y] of [[T * 1, y0 + T * 3], [T * 3, y0], [T * 5, y0 + T * 4], [T * 0, y0 + T * 1]]) s += PATH(`M${x + 3} ${y + 5} l8 7 l-2 6 l9 6 l7 4`, 'none', 'stroke="#2b2722" stroke-width=".9"');
+    // The tack strip where the carpet was, along the baseboard.
+    s += R(0, y0 + 1, 214, 5, '#b58a5e', ST(0.4));
+    for (let x = 6; x < 212; x += 8) s += C(x, y0 + 3.5, 0.8, '#55504a');
+    // The carpet, still down at the right, its edge rolled back over its pad.
+    const carpet = lv.floors <= 2 ? ['#8a6f55', '#8a6f55', '#b8a58a'][lv.floors] : '#a99c84';
+    const e0 = 236, e1 = 176;
+    s += P([[e0, y0], [PW, y0], [PW, PH], [e1, PH]], carpet, ST(0.8));
+    for (let i = 0; i < 160; i++) { const y = y0 + r() * (PH - y0), x = e0 + (e1 - e0) * (y - y0) / (PH - y0) + 6 + r() * 190; if (x < PW) s += C(x, y, 0.7, shade(carpet, -0.15)); }
+    if (lv.floors <= 1) for (let i = 0; i < 3; i++) s += E(270 + r() * 70, 60 + r() * 120, 14, 8, '#5d4a36', 'opacity=".35"');
+    s += P([[e0 - 10, y0], [e0, y0], [e1, PH], [e1 - 10, PH]], '#d8c766', ST(0.5));
+    s += P([[e0 - 30, y0], [e0 - 10, y0], [e1 - 10, PH], [e1 - 30, PH]], '#d6cba9', ST(0.8)) + L(e0 - 22, y0, e1 - 22, PH, '#efe7cf', 2) + L(e0 - 14, y0, e1 - 14, PH, '#b9ad8a', 1);
+    s += E(e1 - 20, PH - 2, 10, 5, '#c4b894', ST(0.6)) + E(e1 - 20, PH - 2, 5, 2.4, '#a29672');
+    return s;
+  },
+  // A room over its foundation with a corner sinking: the floor slopes so a marble rolls, the door has gone out of
+  // square, the drywall has cracked from its corner, and the block below has a stepped crack along its mortar joints.
+  settle(h, lv, r) {
+    const fl = x => 90 + x * 0.05, tilt = Math.atan(0.05) * 180 / Math.PI;
+    let s = R(0, 0, PW, 130, WALL[lv.paint]);
+    // The door, its frame leaning with the house, the slab hanging true: a wedge of light at the top.
+    const dx = 236, dw = 44, dh = 76, dy = fl(dx) - dh;
+    s += `<g transform="rotate(${f(tilt)} ${dx} ${f(fl(dx))})">${R(dx - 5, dy - 5, dw + 10, dh + 5, lv.paint >= 3 ? '#f6f4ef' : '#7a5c42', ST(0.8))}${R(dx, dy, dw, dh, '#1f1a16')}</g>`;
+    s += R(dx + 1, dy + 2.5, dw - 3, dh - 3, ['#4a4036', '#d8ceb6', '#c49a6c', '#f3f1ec', '#f3f1ec', '#f3f1ec'][lv.paint], ST(0.6)) + C(dx + dw - 8, dy + dh * 0.55, 1.6, '#999');
+    s += PATH(`M${dx - 5} ${f(dy - 4)} l-10 -12 l-4 -8 l-12 -10 l-6 -14`, 'none', 'stroke="#6b6152" stroke-width="1"');
+    // The floor, its joists and the level and marble on it.
+    s += P([[0, fl(0)], [PW, fl(PW)], [PW, fl(PW) + 7], [0, fl(0) + 7]], FLOOR[lv.floors], ST(0.8));
+    s += P([[0, fl(0) - 4], [dx - 5, fl(dx - 5) - 4], [dx - 5, fl(dx - 5)], [0, fl(0)]], lv.paint >= 3 ? '#f6f4ef' : '#7a5c42');
+    s += P([[0, fl(0) + 7], [PW, fl(PW) + 7], [PW, fl(PW) + 20], [0, fl(0) + 20]], '#b88f5c', ST(0.8));
+    s += `<g transform="rotate(${f(tilt)} 40 ${f(fl(40))})">${R(40, fl(40) - 8, 84, 8, '#e0b13a', ST(0.8))}${R(76, fl(40) - 7, 14, 6, '#d8ecd0', ST(0.4))}${E(79.5, fl(40) - 4, 2.6, 2, '#fff')}${L(81, fl(40) - 7, 81, fl(40) - 1, INK, 0.4)}${L(85, fl(40) - 7, 85, fl(40) - 1, INK, 0.4)}</g>`;
+    s += C(168, fl(168) - 4.4, 4.4, '#3d7ab8', ST(0.6)) + C(166.6, fl(168) - 5.8, 1.2, '#cfe3f5');
+    for (const k of [0, 1, 2]) s += PATH(`M${150 - k * 7} ${f(fl(150 - k * 7) - 8 + k)} q3 4 0 7`, 'none', `stroke="${INK}" stroke-width=".7" opacity="${f(0.7 - k * 0.2)}"`);
+    // The foundation: block in courses, the right side dropped along a crack stepping down the mortar joints.
+    const top = fl(0) + 20, bw = 36, bh = 18, drop = 4, col = BLOCK[lv.foundation];
+    const fid = id('fnd');
+    s += `<clipPath id="${fid}">${P([[0, top], [PW, fl(PW) + 20], [PW, 190], [0, 190]], '#000')}</clipPath><g clip-path="url(#${fid})">${R(0, top - 20, PW, 120, shade(col, -0.2))}`;
+    const crackAt = k => 262 - k * bw / 2;
+    for (let k = 0, y = top - 12; y < 190; k++, y += bh) {
+      for (let x = (k % 2 ? -bw / 2 : 0); x < PW; x += bw) {
+        const sunk = x >= crackAt(k) - 0.5;
+        s += R(x + 0.8 + (sunk ? 1.5 : 0), y + 0.8 + (sunk ? drop : 0), bw - 1.6, bh - 1.6, col);
+      }
+    }
+    let crack = '';
+    for (let k = 0, y = top - 12; y < 190; k++, y += bh) {
+      const w = Math.max(0.8, 3.2 - k * 0.5);
+      crack += L(crackAt(k) + 0.5, y + drop / 2, crackAt(k) + 0.5, y + bh + drop / 2, '#1f1a16', w) + L(crackAt(k) + 0.5, y + bh + drop / 2, crackAt(k + 1) + 0.5, y + bh + drop / 2, '#1f1a16', w * 0.8);
+    }
+    s += crack + '</g>' + R(0, 190, PW, 10, '#a39e94', ST(0.6));
+    return s;
+  },
+  // The basement after the first heavy rain: a line on the block two inches up, the wall dark below it, water still
+  // standing on the floor, coming in at the wall's foot, and a box gone soft at the bottom.
+  water(h, lv, r) {
+    const col = BLOCK[lv.foundation], fy = 160;
+    let s = blockWall(0, 0, PW, fy, col) + joistsTop();
+    s += R(36, 18, 70, 30, '#f3f1ec', ST(0.8)) + R(40, 22, 62, 22, '#9fb2b8') + L(71, 22, 71, 44, '#f3f1ec', 1.4);
+    for (const x of [46, 62, 88]) s += PATH(`M${x} 48 q-3 30 2 60 q3 20 -1 ${fy - 108 - 4}`, 'none', 'stroke="#5c6f78" stroke-width="2.4" opacity=".35"');
+    // Wet below the line, a crust above it.
+    const line = Array.from({ length: 19 }, (_, i) => [i * 20, 146 + (r() - 0.5) * 4]);
+    s += P([...line, [PW, 146], [PW, fy], [0, fy]], shade(col, -0.22), 'opacity=".85"');
+    s += PATH(`M${line.map(([x, y]) => `${x} ${f(y)}`).join(' L')} L${PW} 146`, 'none', 'stroke="#5d5546" stroke-width="1.6"');
+    for (let i = 0; i < 40; i++) s += C(r() * PW, 142 + r() * 3, 0.8 + r() * 1.2, '#f1efe6', 'opacity=".85"');
+    s += R(0, fy, PW, PH - fy, '#a39e94') + L(0, fy, PW, fy, INK, 1);
+    // The water on the floor, and where it's coming in.
+    s += PATH(`M0 ${fy + 2} L340 ${fy + 2} Q356 ${fy + 12} 330 ${fy + 22} Q250 ${fy + 34} 160 ${fy + 30} Q60 ${fy + 38} 0 ${fy + 26}Z`, '#6d9fc4', 'opacity=".8"');
+    for (const [x, y, rx] of [[110, fy + 16, 26], [220, fy + 18, 34], [300, fy + 12, 18]]) s += E(x, y, rx, rx * 0.16, 'none', 'stroke="#cfe3ef" stroke-width=".9" opacity=".9"') + E(x, y, rx * 0.5, rx * 0.08, 'none', 'stroke="#cfe3ef" stroke-width=".7" opacity=".8"');
+    s += L(30, fy + 8, 90, fy + 8, '#e3f0f7', 1.6, 'opacity=".7"') + L(180, fy + 24, 250, fy + 24, '#e3f0f7', 1.4, 'opacity=".6"');
+    for (const x of [64, 158, 248]) s += PATH(`M${x} ${fy - 14} q-2 8 0 14`, 'none', 'stroke="#4f86b0" stroke-width="2.2" stroke-linecap="round"');
+    // The box, soaked up from the bottom.
+    s += P([[262, 104], [330, 104], [332, fy + 12], [262, fy + 14]], '#c49a64', ST(0.9)) + P([[262, 142], [331.4, 140], [332, fy + 12], [262, fy + 14]], '#8f6a3e', 'opacity=".85"');
+    s += L(262, 104, 330, 104, INK, 1) + R(290, 104, 12, 22, '#d9c7a0', 'opacity=".8"') + PATH(`M330 140 q6 10 2 ${fy + 12 - 140}`, 'none', ST(0.8));
+    return s;
+  },
+  // The furnace with its burner door off: the heat exchanger's sections, one cracked with soot around it, a burner's
+  // flame rolling out yellow, and the red tag the technician hung on the gas line.
+  hx(h, lv, r) {
+    let s = blockWall(0, 0, PW, 182, BLOCK[lv.foundation]) + R(0, 182, PW, PH - 182, '#a39e94', ST(0.6));
+    const col = ['#8a6a4a', '#8e8a80', '#d9cfb8', '#d9cfb8', '#f2f1ee', '#e9eaec'][lv.hvac];
+    const x0 = 96, w = 148;
+    s += R(x0 + 50, 0, 26, 26, '#b9b6ae', ST(0.7)) + L(x0 + 50, 12, x0 + 76, 12, '#9a978e', 0.8);
+    s += R(x0, 24, w, 160, col, ST(1.2)) + R(x0 + 8, 34, w - 16, 112, '#2a2622', ST(0.8));
+    s += R(x0 + 8, 152, w - 16, 26, shade(col, -0.08), ST(0.6));
+    for (let i = 0; i < 4; i++) s += L(x0 + 24, 158 + i * 5, x0 + w - 24, 158 + i * 5, shade(col, -0.25), 1);
+    // The heat exchanger: four sections, the second cracked down its face.
+    for (let i = 0; i < 4; i++) {
+      const x = x0 + 16 + i * 30;
+      s += R(x, 40, 26, 78, '#7d8287', ST(0.8) + ' rx="11"') + R(x + 4, 92, 18, 24, '#5a4a3e', 'rx="8" opacity=".6"') + L(x + 13, 44, x + 13, 114, '#686d72', 0.8);
+    }
+    const cx = x0 + 16 + 30 + 13;
+    s += E(cx, 82, 14, 26, '#141210', 'opacity=".45"') + PATH(`M${cx - 3} 52 l4 9 l-3 7 l5 9 l-3 8 l4 10 l-2 7`, 'none', 'stroke="#f08a3a" stroke-width="2.6" opacity=".55"') + PATH(`M${cx - 3} 52 l4 9 l-3 7 l5 9 l-3 8 l4 10 l-2 7`, 'none', 'stroke="#0d0b09" stroke-width="1.6"');
+    // The burners and their flames: blue, but yellow and lazy under the crack.
+    s += R(x0 + 12, 134, w - 24, 6, '#9a9a94', ST(0.6));
+    for (let i = 0; i < 4; i++) {
+      const x = x0 + 29 + i * 30, lazy = i === 1;
+      s += R(x - 4, 124, 8, 10, '#6f6f6a', ST(0.5));
+      s += lazy ? PATH(`M${x - 5} 124 q-6 -8 2 -16 q2 6 6 2 q4 8 -2 14z`, '#f2c230', 'opacity=".9"') + PATH(`M${x - 2} 124 q-2 -5 1 -9 q2 4 3 2 q1 5 -1 7z`, '#f08a3a')
+        : PATH(`M${x - 4} 124 q0 -8 4 -14 q4 6 4 14z`, '#4f86d8', 'opacity=".9"') + PATH(`M${x - 2} 124 q0 -4 2 -8 q2 4 2 8z`, '#9cc3f2');
+    }
+    // The gas valve and line, and the tag on it.
+    s += R(x0 + w - 44, 138, 26, 12, '#3a3a3a', ST(0.6)) + L(x0 + w - 18, 144, PW, 144, '#2b2b2b', 5) + R(300, 136, 6, 16, '#e0b13a', ST(0.6));
+    s += L(278, 146, 284, 158, '#efe9dc', 0.8);
+    s += P([[266, 162], [304, 158], [308, 196], [270, 200]], '#c0392b', ST(0.8)) + C(282, 162, 2, '#efe9dc', ST(0.4));
+    s += `<g transform="rotate(-5 287 180)">${label(287, 174, 7, 'DANGER')}${label(287, 190, 13, 'CO')}</g>`;
+    return s;
+  },
+};
+export const PROBLEMS = Object.keys(PROBLEM);
+// One hidden problem, drawn. opts.label: what it says to a screen reader (the problem's name); opts.decorative: no
+// role, for a picture beside its own name (the inspection report's).
+export function problem(h, lv, iid, opts = {}) {
+  const draw = PROBLEM[iid];
+  if (!draw) return '';
+  const r = rnd(h.id * 53 + PROBLEMS.indexOf(iid) * 7 + 3);
+  const a11y = opts.decorative ? 'aria-hidden="true"' : `role="img" aria-label="${esc(opts.label || ISSUES[iid]?.name || iid)}"`;
+  return seal(`<svg viewBox="0 0 ${PW} ${PH}" xmlns="http://www.w3.org/2000/svg" class="art problem" ${a11y}>${draw(h, lv, r)}</svg>`);
+}
+
 export function issueList(d, areaFilter) {
   return Object.entries(d.issues || {}).filter(([, s]) => ['known', 'found', 'patched'].includes(s.state) && s.decided !== false)
     .map(([iid, s]) => ({ iid, area: ISSUES[iid].area, name: ISSUES[iid].name + (s.state === 'patched' ? ' (patched)' : '') }))

@@ -1,6 +1,6 @@
 // Every screen as HTML, built from the game and the screen's own state (ui). The controller (app.js) puts it on the page.
 import * as S from './sim.js';
-import { exterior, cutaway, detail, issueList, splitFor } from './art.js';
+import { exterior, cutaway, detail, problem, issueList, splitFor } from './art.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, MODES, MODE_IDS, OLD_MODE,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
@@ -1045,11 +1045,12 @@ export function decision(G, ui) {
   switch (p.kind) {
     case 'inspection': {
       head = 'The inspection report';
+      // Each problem with its picture, the one the sheet that finds it shows.
       body = p.found.length
-        ? `<p>The inspector found:</p><ul class="items">${p.found.map(f => {
+        ? `<p>The inspector found:</p><ul class="items found">${p.found.map(f => {
           // Some fixes force more work (a rewire, a repipe): say what fixing it would come to with the plan as it stands.
           const full = S.estimateFix(d, f.iid), is = ISSUES[f.iid];
-          return `<li><span>${esc(f.name)}${full > f.cost ? `<br><span class="small muted">plus ${FORCES[is.area]?.[is.needs] || 'the work it forces'}: about ${$(full)} in all</span>` : ''}</span><b>${$(f.cost)}</b></li>`;
+          return `<li><span class="pic">${problem(h, d.levels, f.iid, { decorative: true })}</span><span>${esc(f.name)}${full > f.cost ? `<br><span class="small muted">plus ${FORCES[is.area]?.[is.needs] || 'the work it forces'}: about ${$(full)} in all</span>` : ''}</span><b>${$(f.cost)}</b></li>`;
         }).join('')}</ul><p class="small muted">Inspections never find everything.</p>`
         : '<p>Nothing major turned up. That doesn\'t mean nothing is there.</p>';
       if (p.refused) body += '<p class="warn">The seller won\'t give a credit.</p>';
@@ -1064,7 +1065,8 @@ export function decision(G, ui) {
       // One that showed itself while the house sat listed says what happened first (the basement water's own
       // description already starts with the rain).
       const lead = p.late && p.iid !== 'water' && S.LEAKED[p.iid] ? `${S.LEAKED[p.iid]} ` : '';
-      body = `<div class="solo">${detail(h, d.levels, is.area, { furnish: 'empty', issues: [{ area: is.area, name: is.name }] })}</div><p>${esc(lead + is.text)}</p>`;
+      // The problem itself, drawn: what the crew opened up.
+      body = `<div class="solo">${problem(h, d.levels, p.iid)}</div><p>${esc(lead + is.text)}</p>`;
       // With no job under way there's nothing to add it to: the fix is paid for at once and takes no extra time.
       opts = opt('fix', 'Fix it properly', d.phase === 'reno' ? `${$(p.cost)} and more time` : `${$(p.cost)}, paid now`, true)
         + (is.safety ? '' : opt('patch', 'Patch it', `${$(S.patchCost(h, p.iid))}; a buyer's inspector may still find it`))

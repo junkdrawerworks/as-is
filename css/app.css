@@ -405,6 +405,10 @@ p.thin { color: var(--ink); background: color-mix(in srgb, var(--thin) 12%, var(
 .decide p { margin: 8px 0; }
 .items { list-style: none; padding: 0; margin: 8px 0; }
 .items li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+/* The inspection report: each problem's picture beside its name and cost. */
+.items.found li { align-items: center; }
+.items.found .pic { flex: 0 0 34%; max-width: 150px; border-radius: 6px; overflow: hidden; }
+.items.found .pic + span { flex: 1 1 auto; }
 /* The work-done sheet: the house bought against done, then the job's weeks, money and the agent's number. */
 .reveal { margin: 10px 0 0; }
 .reveal .segs { margin-bottom: 8px; }

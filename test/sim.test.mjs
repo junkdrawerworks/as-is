@@ -4211,3 +4211,57 @@ test('a drawing escapes every text it\'s given', async () => {
   assert.match(A.exterior(h, lv, { label: '42 Depot St' }), /aria-label="42 Depot St"/);
   assert.equal(wellFormed(A.exterior(h, lv, {})), '');
 });
+
+// Each hidden problem has a drawing of its own (art.js problem): every one well-formed at every house style and level,
+// named for a screen reader, the same HTML each time it's drawn, and different from every other problem's. The sheet
+// that says it was found shows it, not the room with a flag on it, and the inspection report shows each one beside its
+// name.
+test('every hidden problem has its own drawing, on the sheet that finds it and on the inspection report', async () => {
+  const A = await import('../js/art.js');
+  assert.deepEqual([...A.PROBLEMS].sort(), Object.keys(ISSUES).sort(), 'a hidden problem without a drawing, or a drawing for none');
+  const styles = { colonial: 2, bungalow: 1, cape: 1.5, ranch: 1 };
+  for (const [i, [style, stories]] of Object.entries(styles).entries()) {
+    const h = { id: 3 + i, style, stories, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: i } };
+    for (let n = 0; n <= 5; n++) {
+      const lv = Object.fromEntries(AREA_IDS.map(a => [a, n]));
+      const seen = new Set();
+      for (const iid of A.PROBLEMS) {
+        const svg = A.problem(h, lv, iid);
+        assert.equal(wellFormed(svg), '', `${iid}, ${style} at ${n}: not well-formed`);
+        assert.match(svg, new RegExp(`^<svg viewBox="0 0 360 200" [^>]*role="img" aria-label="${ISSUES[iid].name}"`), `${iid}: not a named picture`);
+        assert.ok(!svg.includes('NaN') && !svg.includes('undefined') && !svg.includes('@'), `${iid}, ${style} at ${n}: a number or an id went bad`);
+        assert.equal(svg, A.problem(h, lv, iid), `${iid}: drawn twice, two different drawings`);
+        const ids = [...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+        assert.equal(new Set(ids).size, ids.length, `${iid}: an id used twice`);
+        for (const [, ref] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(ref), `${iid}: url(#${ref}) points at nothing`);
+        assert.ok(!seen.has(svg), `${iid} is drawn the same as another problem`);
+        seen.add(svg);
+        if (n === 2) assert.ok(svg.length > 4000, `${iid}: hardly drawn`);
+      }
+    }
+  }
+  const h = { id: 3, style: 'cape', stories: 1.5, address: '42 Depot St', colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
+  const lv = Object.fromEntries(AREA_IDS.map(a => [a, 2]));
+  assert.match(A.problem(h, lv, 'knob', { decorative: true }), /^<svg [^>]*aria-hidden="true">/);
+  assert.equal(A.problem(h, lv, 'nothing'), '');
+  // The roof's decking is pitched as the house's roof is: the cape's steeper than the ranch's.
+  const pitch = style => { const m = A.problem({ ...h, style }, lv, 'decking').match(/<clipPath id="[^"]+"><polygon points="([^"]+)"/)[1].split(' ').map(p => p.split(',').map(Number)); return (m[0][1] - m[1][1]) / (m[1][0] - m[0][0]); };
+  assert.ok(pitch('cape') > pitch('bungalow') && pitch('bungalow') > pitch('ranch'), 'the decking\'s roof isn\'t pitched as the house\'s');
+
+  // The sheet that says it was found: the problem's own drawing, with no room or flag around it.
+  const G = lifted(S.newGame(31));
+  for (const l of [...G.listings]) if (!G.deal) S.makeOffer(G, l.id, Math.round(l.asking * 1.1 / 500) * 500, 'hard', 'general');
+  const d = G.deal;
+  assert.ok(d, 'no deal to test on');
+  for (const iid of Object.keys(ISSUES)) {
+    d.pending = { kind: 'issue', iid, cost: 2000, known: false };
+    const html = V.sheetHTML(V.decision(G, {}));
+    assert.ok(html.includes(A.problem(d.house, d.levels, iid)), `${iid}: the Found sheet doesn't show the problem's drawing`);
+    assert.ok(!html.includes('class="flag"'), `${iid}: the Found sheet still shows the room with a flag`);
+  }
+  // The inspection report: each problem's drawing beside its name, as a picture a screen reader passes over (the name
+  // is beside it).
+  d.pending = { kind: 'inspection', asked: false, found: ['knob', 'sewer', 'hx'].map(iid => ({ iid, name: ISSUES[iid].name, cost: 3000 })) };
+  const report = V.sheetHTML(V.decision(G, {}));
+  for (const iid of ['knob', 'sewer', 'hx']) assert.ok(report.includes(`<li><span class="pic">${A.problem(d.house, d.levels, iid, { decorative: true })}</span><span>${ISSUES[iid].name}`), `${iid}: not drawn on the inspection report`);
+});
