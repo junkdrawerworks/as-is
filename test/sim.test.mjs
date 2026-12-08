@@ -1126,6 +1126,38 @@ test('town, listing and record copy reads cleanly', async () => {
   assert.match(D.HOODS.railside.blurb, /hide expensive problems/);
 });
 
+// The ledger stamped FLIPPED in green on any profit over $2,000: $2,163 on a $162,500 sale got the same stamp as
+// $162,352. A profit over $2,000 but under 5% of the sale price (the ledger's own thin margin) gets an amber THIN stamp
+// and an amber profit, on the ledger and its row in the record, and still counts as making money. A ledger saved
+// before Thin was kept (verdict 'Flipped') reads the same way, from its numbers.
+test('a thin win gets an amber Thin stamp, and still counts as making money', () => {
+  const G = playRun(3 * 7919, { maxWeeks: 200 });
+  const base = G.flips.find(f => f.how === 'sold');
+  assert.ok(base, 'no flip to work with');
+  const sum = (profit, sold, verdict) => ({ ...base, profit, sold, verdict, roi: profit / base.invested, endCash: 200000 });
+  const head = s => V.ledger(G, { tab: 'inside' }, s, false).map(p => p[1]).join('');
+  const thin = sum(2163, 162500, 'Flipped');
+  assert.equal(S.verdictOf(thin), 'Thin');
+  let html = head(thin);
+  assert.match(html, /<div class="verdict thin"><span class="stamp">Thin<\/span><b>\$2,163<\/b>/);
+  assert.match(html, /<li class="total"><div><span>Profit<\/span><b class="thin">\$2,163<\/b>/);
+  html = head(sum(16000, 162500, 'Flipped'));
+  assert.match(html, /<div class="verdict up"><span class="stamp">Flipped<\/span>/);
+  assert.match(head(sum(1500, 162500, 'Broke even')), /<div class="verdict "><span class="stamp">Broke even<\/span>/);
+  assert.match(head(sum(-9000, 162500, 'Flopped')), /<div class="verdict down"><span class="stamp">Flopped<\/span>/);
+  // At the line: 5% of the sale is no longer thin; $2,000 or less is breaking even, not thin.
+  assert.equal(S.verdictOf({ profit: 8125, sold: 162500 }), 'Flipped');
+  assert.equal(S.verdictOf({ profit: 8124, sold: 162500 }), 'Thin');
+  assert.equal(S.verdictOf({ profit: 2000, sold: 162500 }), 'Broke even');
+  // The record: amber for the thin one, and it's one of the flips that made money.
+  G.flips = [thin, sum(40000, 300000, 'Flipped'), sum(-5000, 100000, 'Flopped')];
+  const rec = V.record(G)[0][1];
+  assert.ok(rec.includes('<em class="thin">+$2.2K</em>') && rec.includes('<em class="up">+$40K</em>') && rec.includes('<em class="down">−$5.0K</em>'), 'the record\'s rows aren\'t coloured by verdict');
+  assert.ok(rec.includes('<small>Made money</small><b>2</b>'), 'a thin win doesn\'t count as making money');
+  // A ledger made now keeps the verdict it was given.
+  for (let s = 1; s <= 12; s++) for (const f of playRun(s * 7919, { style: 'casual', maxWeeks: 300 }).flips) assert.equal(f.verdict, S.verdictOf(f), `${f.address}: ${f.verdict}`);
+});
+
 test('a second lowball is turned down again, and the seller can still be asked', () => {
   const G = S.newGame(5);
   const l = G.listings.find(x => x.kind !== 'hot' && S.offerTerms(G, x, Math.round(x.asking * 0.5 / 500) * 500, 'hard', 'general').ok);

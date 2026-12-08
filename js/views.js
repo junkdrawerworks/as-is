@@ -977,9 +977,10 @@ export function ledger(G, ui, sum, fresh) {
   if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
   const h = sum.house;
   const out = [];
-  const tone = sum.profit > 2000 ? 'up' : sum.profit < -2000 ? 'down' : '';
+  // The stamp and the profit's colour: green for a flip, amber for a thin one (under 5% of the sale), red for a flop.
+  const verdict = S.verdictOf(sum), tone = S.VERDICT_TONE[verdict];
   out.push(['head', `<div class="page"><div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
-    <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${sum.verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}. ` : sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
+    <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}. ` : sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
       // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
       sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
         : sum.profit >= 0 ? `A ${Math.round(sum.roi * 100)}% return on the ${$(sum.invested, { short: true })} of your cash it tied up.`
@@ -1054,7 +1055,7 @@ export function record(G) {
     ${sumUp}
     ${rentList}
     ${f.length && rent.length ? '<h3 class="h">Your flips</h3>' : ''}
-    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${x.profit > 2000 ? 'up' : x.profit < -2000 ? 'down' : ''}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
+    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="flip" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
     <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
   </div>`]];
 }

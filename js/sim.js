@@ -1375,7 +1375,15 @@ export function ledgerLines(d) {
 }
 
 // A profit under this share of the sale price is a thin margin.
-const THIN = 0.05;
+export const THIN = 0.05;
+// A flip's verdict, from what it made and what it sold for: over $2,000 made is Flipped, or Thin when that's under 5%
+// of the sale price (it still counts as making money); over $2,000 lost, Flopped; in between, Broke even. A ledger
+// from before Thin was kept says Flipped; it's drawn from its numbers, so it reads the same way.
+export function verdictOf(s) {
+  if (s.profit > 2000) return Number.isFinite(s.sold) && s.profit < THIN * s.sold ? 'Thin' : 'Flipped';
+  return s.profit < -2000 ? 'Flopped' : 'Broke even';
+}
+export const VERDICT_TONE = { Flipped: 'up', Thin: 'thin', Flopped: 'down', 'Broke even': '' };
 const pct = x => Math.round(100 * x);
 const factorText = h => `Buyers here paid about ${pct(1 - h.factor)}% less for this house than the comps suggested`;
 
@@ -1733,7 +1741,7 @@ function summarize(G, d) {
     lessons: sorted.slice(0, 4).map(l => l.text),
     // The flip's notes, kept with its ledger (flips closed before they were kept have none).
     log: d.log.map(({ w, text, tone }) => ({ w, text, tone })),
-    verdict: profit > 2000 ? 'Flipped' : profit < -2000 ? 'Flopped' : 'Broke even',
+    verdict: verdictOf({ profit, sold: L.sale }),
   };
 }
 
