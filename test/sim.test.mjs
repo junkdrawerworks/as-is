@@ -1178,6 +1178,9 @@ test('listings say things written for their house, and never the same thing twic
       for (const l of G.listings) {
         assert.ok(fits(l), `${l.house.address} (${l.kind}, ${l.house.kind} ${l.house.style} in ${l.house.hood}): '${l.remark}' isn't written for it`);
         assert.ok(!/[{}]/.test(l.remark) && /^[A-Z0-9]/.test(l.remark), l.remark);
+        // It doesn't just repeat the card's line of facts above it ('Cape Cod, 1945', '3 bd', the year).
+        const h = l.house;
+        assert.ok(!l.remark.includes(`, ${h.year}.`) && !new RegExp(`^(Built in ${h.year}\\.|${h.beds} bedrooms)`).test(l.remark), `'${l.remark}' repeats the facts line`);
         n++; if (D.REMARKS[l.kind].some(r => r.when && r.when(l.house) && M.remarkText(r.t, l.house) === l.remark)) specific++;
       }
       return false;

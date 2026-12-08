@@ -283,8 +283,9 @@ export const ISSUES = {
 // want out), an ordinary one, a hot one (buyers are lining up), and a hot one still for sale a month later. Most are for
 // some houses only: when says what has to be true of the house as you can see it (its neighborhood, style, age, shape,
 // a feature on its listing). {style}, {year}, {decade}, {beds}, {baths}, {street} and {hood} are filled in from the
-// house. No two listings on the board say the same thing (model.js pickRemark), so each kind has at least eight that
-// fit any house. None claims a price cut or anything about what can't be seen.
+// house; none just repeats what the card's line of facts above it says ('Cape Cod, 1945'). No two listings on the board
+// say the same thing (model.js pickRemark), so each kind has at least eight that fit any house. None claims a price cut
+// or anything about what can't be seen.
 const lvl = (h, a) => h.levels[a];
 const has = (h, f) => h.features.some(([t]) => t === f);
 const inside = h => (lvl(h, 'kitchen') + lvl(h, 'baths') + lvl(h, 'paint') + lvl(h, 'floors')) / 4;
@@ -315,9 +316,9 @@ export const REMARKS = {
   normal: [
     { t: 'Bring your vision.' },
     { t: 'Investor opportunity.' },
-    { t: '{beds} bedrooms and plenty of potential.' },
-    { t: '{style} on {street}, priced for the work it needs.' },
-    { t: 'Built in {year}. Sold as-is.' },
+    { t: 'Make it your own.' },
+    { t: 'Priced for the work it needs.' },
+    { t: 'Bring your contractor.' },
     { t: 'Plenty of {decade} charm, and {decade} everything else.' },
     { t: 'Sold as-is. Inspections welcome.' },
     { t: 'Lots to like, lots to do.' },
@@ -341,7 +342,7 @@ export const REMARKS = {
     { t: 'Original {decade} kitchen, kept spotless.', when: h => h.kind === 'estate' && lvl(h, 'kitchen') === 2 },
     { t: 'Pink tile bath, original to the house.', when: h => lvl(h, 'baths') === 1 && h.year >= 1946 && h.year <= 1965 },
     { t: 'Harvest-gold kitchen, untouched.', when: h => lvl(h, 'kitchen') === 1 && h.year >= 1955 },
-    { t: 'Built in {year}. Hardwood may be under the carpet.', when: h => h.year < 1960 && lvl(h, 'floors') >= 1 && lvl(h, 'floors') <= 2 },
+    { t: 'Hardwood may be under the carpet.', when: h => h.year < 1960 && lvl(h, 'floors') >= 1 && lvl(h, 'floors') <= 2 },
     { t: 'The roof is near the end of its life.', when: h => lvl(h, 'roof') === 1 },
     { t: 'A tarp on the roof. Priced for it.', when: h => lvl(h, 'roof') === 0 },
     { t: 'The furnace runs, loudly. No central air.', when: h => lvl(h, 'hvac') === 1 },
@@ -350,7 +351,7 @@ export const REMARKS = {
     { t: 'Old galvanized pipes and a tired water heater.', when: h => lvl(h, 'plumbing') === 1 },
     { t: 'A damp basement and a crack to look at.', when: h => lvl(h, 'foundation') === 1 },
     { t: '{decade} bungalow with a deep front porch.', when: h => h.style === 'bungalow' },
-    { t: 'Cape Cod, {year}. Slanted ceilings upstairs.', when: h => h.style === 'cape' },
+    { t: 'Slanted ceilings upstairs. Mind your head.', when: h => h.style === 'cape' },
     { t: 'One-floor living on a quarter acre.', when: h => h.style === 'ranch' && h.hood === 'maple' },
     { t: 'Single-level {decade} ranch with a garage.', when: h => h.style === 'ranch' && !has(h, 'Carport, no garage') },
     { t: '{decade} colonial in its {decade} finishes.', when: h => h.style === 'colonial' && inside(h) <= 2 },
