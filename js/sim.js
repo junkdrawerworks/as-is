@@ -1116,12 +1116,14 @@ export function rentTerms(G) {
   const v = saleValue(G, d);
   const owed = d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
   // The new mortgage is rounded down to the $1,000, so it's never more than what's owed: the lender pays off the
-  // old loans, and you bring the rest.
-  const refi = owed ? Math.floor(Math.min(0.75 * v, owed) / 1000) * 1000 : 0;
-  const costs = round(refi * 0.02, 10);
+  // old loans, and you bring the rest. A house rented out before keeps the mortgage it got then (at its rate, with no
+  // new costs); a private loan taken since is paid off.
+  const kept = !!(d.rental && d.loan && d.loan.refi && !d.loan.holdback && d.loan.purchase);
+  const refi = kept ? d.loan.purchase : owed ? Math.floor(Math.min(0.75 * v, owed) / 1000) * 1000 : 0;
+  const costs = kept ? 0 : round(refi * 0.02, 10);
   const cashNeeded = Math.max(0, owed - refi) + costs;
   const rent = round(v * hood.rentYield / 12, 25);
-  const rate = round(G.market.rate + 0.9, 0.05);
+  const rate = kept ? round(d.loan.rate * 100, 0.05) : round(G.market.rate + 0.9, 0.05);
   // A month of renting, as rentingWeek charges it: the new mortgage's interest (none on a house bought with cash), tax,
   // insurance at 0.5%, and upkeep at 16% of the rent. The odd repair isn't in it.
   const interest = d.loan ? refi * rate / 100 / 12 : 0;
@@ -1129,7 +1131,7 @@ export function rentTerms(G) {
   monthly.total = sumObj(monthly);
   // ok: it can be rented now, which takes the cash (cash) and a house a tenant can live in (needs, what's missing).
   const needs = tenantNeeds(d), cash = cashNeeded <= G.cash;
-  return { value: v, owed, refi, costs, cashNeeded, rent, rate, monthly, net: rent - monthly.total, cash, needs, ok: cash && !needs.length };
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate, kept, monthly, net: rent - monthly.total, cash, needs, ok: cash && !needs.length };
 }
 
 // A week of the rental as rentingWeek will charge the next one: the rent (none while it's empty) against the costs.
@@ -1150,13 +1152,20 @@ export function rentOut(G) {
   if (d.loan) {
     G.cash -= Math.max(0, t.owed - t.refi);
     pay(G, d, t.costs, 'points');
-    d.loan = { purchase: t.refi, holdback: 0, reno: 0, priv: 0, rate: t.rate / 100, start: G.week, ext: 0, refi: true };
+    d.loan = { purchase: t.refi, holdback: 0, reno: 0, priv: 0, rate: t.kept ? d.loan.rate : t.rate / 100, start: G.week, ext: 0, refi: true };
   }
-  d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4, start: G.week };
+  // A lease rented again after one ended keeps the weeks it was rented before (prior) and when it was first rented.
+  const was = d.rental;
+  d.rental = { rent: t.rent, weeks: 0, vacantUntil: G.week + 4, start: G.week, ...(was ? { first: rentFirst(was), prior: rentedWeeks(was, G.week) } : {}) };
   d.phase = 'renting';
-  d.ledger.how = 'rental';
-  note(d, G.week, `Renting it out at ${money(t.rent)} a month. It goes back on the market in a year.`, 'info');
+  d.ledger.rented = true;
+  note(d, G.week, `Renting it out at ${money(t.rent)} a month. When the lease is up in a year, it comes back to you to sell.`, 'info');
 }
+
+// How long a house has been rented out, over every lease (the one under way counted to week w), and when it was first
+// rented. A lease from a save made before its start was kept counts back from its weeks.
+export const rentedWeeks = (r, w) => (r.prior || 0) + (r.end ?? w) - (r.start ?? (r.end ?? w) - r.weeks);
+const rentFirst = r => r.first ?? r.start;
 
 function rentingWeek(G, d, rng) {
   const r = d.rental, h = d.house, hood = HOODS[h.hood];
@@ -1175,18 +1184,15 @@ function rentingWeek(G, d, rng) {
   }
   if (r.weeks === 30 && rng.chance(0.2)) { r.vacantUntil = G.week + rng.int(4, 9); note(d, G.week, 'The tenant broke the lease and moved out. It\'s empty until a new one moves in.', 'bad'); }
   if (r.weeks >= 52) {
-    // A year in, sell it with the tenant gone.
-    const price = round(saleValue(G, d) * rng.normal(0.975, 0.02), 500);
+    // The lease is up and the tenant moves out: it comes back to you on the Ready to list screen, to sell like any other
+    // house (offers, the buyer's inspection, the appraisal, the credits), or rent out again. The rent and the year's
+    // costs stay in its ledger. (A rental from before this was a 'rental' sale; it's a sale now, rented first.)
+    r.end = G.week;
     d.contract = null;
-    note(d, G.week, 'The lease is up. Selling it.', 'info');
-    for (let i = 0; i < 6; i++) {
-      G.week++;
-      if (G.week % 4 === 0) monthly(G, rng);
-      const w = sumObj(weeklyHolding(h, d.price, d.loan ? d.loan.purchase : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
-      privInterest(d);
-      G.cash -= w; d.ledger.rentCosts += w;
-    }
-    closeSale(G, d, price, rng);
+    d.phase = 'ready';
+    if (d.ledger.how === 'rental') d.ledger.how = 'sold';
+    d.ledger.rented = true;
+    note(d, G.week, 'The lease is up and the tenant has moved out. It\'s ready to list.', 'info');
   }
 }
 
@@ -1484,10 +1490,11 @@ function summarize(G, d) {
     }
   }
   // Paying too much, by the 70% rule (on what was paid after the seller's credit). Only on a house that sold the usual
-  // way: an investor's or a landlord's price says nothing about what to pay. On a flip that made money it's a note on
-  // a thin margin, not a scold, and only when the margin was thin.
+  // way, not rented first: an investor's price, or one a year or more of the market later, says nothing about what to
+  // pay. On a flip that made money it's a note on a thin margin, not a scold, and only when the margin was thin.
+  const rented = L.rented || L.how === 'rental';
   const paid = L.price - L.sellerCredit, rule = 0.7 * L.sale - reno - surprises;
-  const over = L.how === 'sold' && paid > rule * 1.04;
+  const over = L.how === 'sold' && !rented && paid > rule * 1.04;
   const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;
   if (over && profit < 0) say('70', paid - rule, `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.`);
   else if (over && profit < THIN * L.sale) say('70', (paid - rule) / 4, `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.`);
@@ -1536,20 +1543,21 @@ function summarize(G, d) {
   // Time.
   if (d.estimate && d.workDone) {
     const late = (d.workDone - d.renoStart) - d.estimate.weeks;
-    // Holding costs a week, over the weeks they were paid: on a rental, the weeks before the lease (after it, the
-    // costs are the rental's).
-    const holdWeeks = L.how === 'rental' ? (d.rental?.start ?? d.closedWeek - 58) - d.ownedWeek : weeks;
+    // Holding costs a week, over the weeks they were paid: on a rental, the weeks it wasn't rented out (while it was,
+    // the costs are the rental's).
+    const holdWeeks = rented && d.rental ? weeks - rentedWeeks(d.rental, d.closedWeek) : weeks;
     const perWeek = (L.interest + L.tax + L.insurance + L.utilities) / Math.max(1, holdWeeks);
     if (late >= 3) say('overrun', late * perWeek, `The job ran ${late} weeks over the estimate. Holding the house cost about ${money(perWeek)} a week.`);
   }
-  // The year of renting: what it cost against the rent, and what the market did meanwhile.
+  // The time it was rented out: what it cost against the rent, and what the market did from the first lease to the sale.
   let marketSaid = false;
-  if (L.how === 'rental') {
-    const net = L.rent - L.rentCosts, start = d.rental?.start ?? d.closedWeek - 58;
+  if (rented) {
+    const r = d.rental || {}, net = L.rent - L.rentCosts, start = rentFirst(r) ?? d.closedWeek - 58;
+    const span = rentSpan(d.rental ? rentedWeeks(d.rental, d.closedWeek) : 52);
     const i0 = m.history.find(x => x.w >= start)?.i, chg = i0 ? m.index / i0 - 1 : 0;
     marketSaid = Math.abs(chg) > 0.02;
-    const mk = marketSaid ? ` The market ${chg > 0 ? 'rose' : 'fell'} ${pct(Math.abs(chg))}% meanwhile, about ${money(round(Math.abs(L.sale - L.sale / (1 + chg)), 1000))} ${chg > 0 ? 'on' : 'off'} the sale.` : '';
-    say('rental', Math.max(Math.abs(net), marketSaid ? Math.abs(L.sale * chg) : 0), `${net < 0 ? `The year of renting cost ${money(round(-net, 10))} more than the rent brought in.` : `The rent covered the year with ${money(round(net, 10))} to spare.`}${mk}`);
+    const mk = marketSaid ? ` The market ${chg > 0 ? 'rose' : 'fell'} ${pct(Math.abs(chg))}% from the lease to the sale, about ${money(round(Math.abs(L.sale - L.sale / (1 + chg)), 1000))} ${chg > 0 ? 'on' : 'off'} the price.` : '';
+    say('rental', Math.max(Math.abs(net), marketSaid ? Math.abs(L.sale * chg) : 0), `${net < 0 ? `${span === 'a year' ? 'The year' : cap(span)} of renting cost ${money(round(-net, 10))} more than the rent brought in.` : `The rent covered the ${span === 'a year' ? 'year' : span} with ${money(round(net, 10))} to spare.`}${mk}`);
   }
   const mkt = m.index / (m.history.find(x => x.w >= d.ownedWeek)?.i || m.index) - 1;
   if (Math.abs(mkt) > 0.03 && !marketSaid) say('market', Math.abs(mkt) * L.sale, `The market ${mkt > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(mkt) * 100)}% while you owned it.`);
@@ -1582,6 +1590,8 @@ function summarize(G, d) {
   return {
     id: d.listingId, address: h.address, hood: h.hood, style: h.style, sqft: h.sqft, house: h,
     startLevels: d.startLevels, levels: d.levels, how: L.how, staged: !!d.staged,
+    // How long it was rented out before it sold, in weeks (none if it never was).
+    ...(rented ? { rented: d.rental ? rentedWeeks(d.rental, d.closedWeek) : 52 } : {}),
     bought: L.price - L.sellerCredit, sold: L.sale, profit, invested: Math.round(invested), roi: profit / invested, endCash: Math.round(G.cash),
     weeks, ownedWeek: d.ownedWeek, closedWeek: d.closedWeek, lines: ledgerLines(d), perArea, ...(whole ? { worthBy: 'investor' } : {}),
     lessons: sorted.slice(0, 4).map(l => l.text),
@@ -1671,6 +1681,13 @@ export function money(n, opts = {}) {
   return `${neg ? '−' : ''}$${s}`;
 }
 const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+// Weeks rented out, in words: 'a year', '8 months', '2 years', '2 years and 3 months' (four-week months, 13 to a year).
+export function rentSpan(w) {
+  const months = Math.max(1, Math.round(w / 4)), y = Math.floor(months / 13), mo = months % 13;
+  const ys = y === 1 ? 'a year' : `${y} years`, ms = mo === 1 ? 'a month' : `${mo} months`;
+  return !y ? ms : !mo ? ys : `${ys} and ${ms}`;
+}
 // Weeks in words, half weeks included: 'half a week', 'a week', 'a week and a half', '3 weeks', '2 and a half weeks'.
 export function weeks(n) {
   const whole = Math.floor(n), half = n - whole >= 0.25;

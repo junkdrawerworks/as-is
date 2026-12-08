@@ -273,6 +273,8 @@ function milestone(b) {
     const since = s.weeks - (s.lastOfferWeek ?? 0);
     if (s.offers && since > 0 && since % 13 === 0) return `${since === 13 ? 'Thirteen' : since} weeks since the last offer. ${range}`;
   }
+  // A lease that ended this week: the house is back, ready to list.
+  if (d.phase === 'ready' && d.rental?.end === G.week) return d.log[d.log.length - 1]?.text || 'The lease is up.';
   if ((d.loan?.ext || 0) > b.ext) return d.log.slice().reverse().find(e => e.w === G.week && /hard-money loan/.test(e.text))?.text || 'Your hard-money loan is past its term.';
   return '';
 }
