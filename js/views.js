@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import { exterior, cutaway, detail, issueList, splitFor } from './art.js';
 import {
-  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, MODES, MODE_IDS,
+  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, MODES, MODE_IDS, OLD_MODE,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
 import { tierCost, tierUseful, levelsAfter, planCraft, planCost, round, value, needsPermit, estimateWeeks, crewRate, seasonOf, hmRate, newMarket, HM, COMMISSION, SELL_CLOSING } from './model.js';
@@ -120,8 +120,16 @@ export function coach(G, ui, offer = null) {
 }
 
 // ---------- Title ----------
-// records: the past runs' kept records (sim.js archiveRun); each line in Past runs that has one opens it, and the run
-// being played (a run that made $1M and kept going) opens its own record.
+// What Past runs keeps of the run being played when it ends: 'Past runs keeps it, with its record and its 3 ledgers,
+// until 5 newer runs have ended.'
+const keptLine = G => `Past runs keeps it, with its record${G.flips.length ? ` and its ${plural(G.flips.length, 'ledger')}` : ''}, until ${S.RECORDS} newer runs have ended.`;
+// Whether starting another run ends one worth keeping (a run with nothing done yet is just replaced).
+export const hasRun = G => !!G && !G.over && !!(G.flips.length || G.deal || S.rentalsOf(G).length);
+// The mode a past run's town is played again in: its own, or for a run from before modes, Hard (its numbers).
+const modeFor = r => (MODES[r.mode] ? r.mode : OLD_MODE);
+// Each line in Past runs opens that run: its kept record (records, sim.js archiveRun) where there is one, with a way to
+// play its town again; the run being played (a run that made $1M and kept going) opens its own record. A town someone
+// shared (ui.shared, from a link) is offered at the top.
 export function title(G, ui, runs, records = []) {
   const demo = { id: 5, style: 'bungalow', stories: 1, address: '23 Coal Row', colors: { siding: '#9fb3a6', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree: 1 } };
   const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
@@ -129,13 +137,15 @@ export function title(G, ui, runs, records = []) {
   return [['title', `<div class="title">
     <h1>As-Is</h1>
     <p class="tagline">Buy it, fix it, sell it, and see what's left.</p>
+    ${ui.shared ? `<div class="confirm shared"><p>A town someone shared, in ${MODES[ui.shared.mode].name}: you start with the same houses for sale and the same recent sales they did.</p>${hasRun(G) ? `<p class="small">Your run in progress ends here. ${keptLine(G)}</p>` : ''}
+      <div class="actions"><button class="btn" data-act="shared-no">Not now</button><button class="btn primary" data-act="replay" data-town="${ui.shared.town}" data-mode="${ui.shared.mode}" data-sure="1">Play this town</button></div></div>` : ''}
     ${slider(exterior(demo, lv(1), { label: 'A rundown bungalow' }), exterior(demo, lv(4), { label: 'The same bungalow, fixed up', phase: 'listed' }), 'Before', 'After', 38)}
     <p class="lede">You start with cash and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell, or go a year with nothing for sale you can finance, and you're out.</p>
     ${ui.unreadable && !G ? `<p class="small muted notice">Your saved run couldn't be opened.${ui.unreadable.kept ? ' It\'s kept in this browser in case a later version can read it.' : ''}</p>` : ''}
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
       ${live ? `<button class="btn primary" data-act="continue">Continue: ${$(G.cash)}, ${when(G.week)}</button>` : ''}
-      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here. Past runs keeps it, with its record${G.flips.length ? ` and its ${plural(G.flips.length, 'ledger')}` : ''}, until ${S.RECORDS} newer runs have ended.</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
+      ${ui.confirmNew ? `<div class="confirm"><p>Start over? This run ends here. ${keptLine(G)}</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="new">Start over</button></div></div>`
         : `<button class="btn ${live ? '' : 'primary'}" data-act="new">${live ? 'Start over' : 'Start a run'}</button>`}
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
@@ -143,8 +153,7 @@ export function title(G, ui, runs, records = []) {
     ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}${MODES[best.mode] ? `, ${MODES[best.mode].name}` : ''}</p>` : ''}
       <ul class="runs">${runs.slice(0, 8).map(r => {
         const now = live && r.seed === G.seed, line = runLine(r, now);
-        const to = now ? 'data-act="go" data-to="record"' : records.some(e => e.seed === r.seed) ? `data-act="past" data-seed="${r.seed}"` : '';
-        return to ? `<li class="opens"><button ${to}><span>${line}</span>${NEXT}</button></li>` : `<li>${line}</li>`;
+        return `<li class="opens"><button ${now ? 'data-act="go" data-to="record"' : `data-act="past" data-seed="${r.seed}"`}><span>${line}</span>${NEXT}</button></li>`;
       }).join('')}</ul>` : ''}
   </div>`]];
 }
@@ -1221,7 +1230,29 @@ export function record(G, row = null) {
     ${rentList}
     ${f.length && rent.length ? `<h3 class="h">${past ? 'Its' : 'Your'} flips</h3>` : ''}
     ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
-    <div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over && !past ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>
+    ${past ? '' : `<div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>`}
+  </div>`]];
+}
+
+// A past run without a kept record (one that ended before records were kept, or more than five runs ago): its line.
+export function pastHead(row) {
+  return [['rec', `<div class="page">
+    <button class="back" data-act="title">${ICON.back}<span>Menu</span></button>
+    <div class="headline"><h2>A past run</h2><p>${runLine(row)}</p></div>
+    <p class="muted">Its record wasn't kept: only the last ${S.RECORDS} runs that ended keep theirs.</p>
+  </div>`]];
+}
+// Under a past run: its town, to play again from the start (asked first when it would end a run in progress), or to
+// share as a link (ui.shareLink: the link, in a field to copy from, when it couldn't go to the share sheet or the
+// clipboard).
+export function townAgain(G, ui, row) {
+  const town = S.townOf(row), mode = modeFor(row), data = `data-town="${town}" data-mode="${mode}"`;
+  return [['again', `<div class="page"><h3 class="h">This town</h3>
+    <p class="small">Play it again from the start, in ${MODES[mode].name}: the same first houses for sale and the same recent sales, until your choices take the run somewhere else. Or share it: whoever opens the link starts where this run did.</p>
+    ${ui.confirmTown ? `<div class="confirm"><p>Play this town again? Your run in progress ends here. ${keptLine(G)}</p><div class="actions"><button class="btn" data-act="keep-run">Keep playing</button><button class="btn primary" data-act="replay" ${data} data-sure="1">Play this town</button></div></div>`
+      : `<div class="actions"><button class="btn" data-act="share-town" ${data}>Share this town</button><button class="btn primary" data-act="replay" ${data}>Play it again</button></div>`}
+    ${ui.shareLink ? `<label class="field share-link"><span>Copy the link from here</span><input type="text" readonly data-input="link" value="${esc(ui.shareLink)}"></label>` : ''}
+    <div class="actions"><button class="btn ghost" data-act="title">Menu</button></div>
   </div>`]];
 }
 

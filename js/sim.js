@@ -32,13 +32,20 @@ export const PEELING = 0.6;
 // opts.mode: how hard (data.js MODES), kept on the run with what it started with (start), and the guided first flip
 // (coach: 'on' where the mode starts with it, 'offer' where it's offered; views.js coach). Without one, the run is the
 // game as it was before modes, as a run saved then is: Hard's numbers, from START_CASH, and no coach.
+// opts.town: another run's town (townOf), to play it again: its random numbers start where that run's did, so in the
+// same mode it has the same first houses for sale and the same recent sales, until the choices made take it elsewhere.
+// It's kept on the run (G.town); the run keeps a seed of its own, by which Past runs knows it.
+export const isTown = t => Number.isInteger(t) && t >= 0 && t < 2 ** 32;
+export const townOf = x => (isTown(x.town) ? x.town : x.seed);
 export function newGame(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
   const mode = MODES[opts.mode] ? opts.mode : null, cash = mode ? MODES[mode].cash : START_CASH;
+  const town = isTown(opts.town) ? opts.town : null;
   const G = {
-    v: 1, seed, rng: seed, week: 0, cash, nextId: 1,
+    v: 1, seed, rng: town ?? seed, week: 0, cash, nextId: 1,
     market: newMarket(), comps: {}, listings: [], deal: null, flips: [], passed: [],
     history: [{ w: 0, c: cash }], won: null, over: null, news: [],
     ...(mode ? { mode, start: cash, coach: MODES[mode].coach ? 'on' : 'offer' } : {}),
+    ...(town != null ? { town } : {}),
   };
   withRng(G, rng => {
     G.comps = makeComps(rng, G.market);
@@ -2002,8 +2009,9 @@ export function recordRun(runs, G, result, at = 0) {
   const old = runs[i];
   if (old && (old.end ? old.end.result : old.result !== 'won')) return null;
   const end = { result: result === 'won' ? null : result, weeks: G.week, flips: G.flips.length, cash: Math.round(G.cash), worth: worth(G) };
-  // A run with a mode keeps it on its row (rows from before modes have none).
-  const mode = G.mode ? { mode: G.mode } : {};
+  // A run with a mode keeps it on its row (rows from before modes have none), and one played in another run's town keeps
+  // the town (rows without one were played in their own: townOf).
+  const mode = { ...(G.mode ? { mode: G.mode } : {}), ...(isTown(G.town) ? { town: G.town } : {}) };
   const row = old ? { ...old, end }
     : G.won ? { seed: G.seed, result: 'won', weeks: G.won.week, flips: G.won.flips, cash: G.won.cash ?? end.cash, at, ...mode, end }
     : { seed: G.seed, result, weeks: G.week, flips: end.flips, cash: end.cash, at, ...mode, end };
@@ -2038,7 +2046,7 @@ export function recordFacts(G) {
 export const RECORDS = 5;
 export function archiveRun(records, G, result, at = 0) {
   const entry = {
-    seed: G.seed, ...(G.mode ? { mode: G.mode } : {}), start: startCash(G), at, result,
+    seed: G.seed, ...(G.mode ? { mode: G.mode } : {}), ...(isTown(G.town) ? { town: G.town } : {}), start: startCash(G), at, result,
     week: G.week, cash: Math.round(G.cash), worth: worth(G), won: G.won, over: G.over,
     flips: G.flips, history: G.history, marks: marksOf(G), ...recordFacts(G),
   };

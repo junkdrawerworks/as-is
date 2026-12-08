@@ -714,6 +714,64 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await c.close();
 }
 
+// Play the same town again: a past run's page starts a run in its town, asking first when a run is in progress. Share
+// this town copies a link (or, with no clipboard, shows it to copy) that starts a run there in another browser, after
+// asking on the title; the link leaves the address once read.
+{
+  const c = await browser.newContext({ ...phone, permissions: ['clipboard-read', 'clipboard-write'] });
+  await c.addInitScript(() => { delete Navigator.prototype.share; });
+  const p = await c.newPage(), errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  await p.goto(base);
+  const board = q => q.evaluate(() => { const G = window.__asis.G; return JSON.stringify([G.mode, G.listings.map(l => [l.house.address, l.asking]), G.comps]); });
+  await p.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed, { mode: 'standard' }); A.ui.screen = 'town'; A.commit(); }, SEED);
+  const first = await board(p);
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  await p.tap('[data-act="title"]');
+  await p.tap('[data-act="new"]');
+  await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
+  assert.notEqual(await board(p), first, 'a new run started in the last run\'s town');
+  await p.evaluate(() => { window.__asis.G.cash = 400000; });
+  assert.equal(await sellIt(p), 'closed');
+  await p.tap('[data-act="finish"]');
+  await p.tap('[data-act="title"]');
+  await p.tap(`.runs [data-act="past"][data-seed="${SEED}"]`);
+  await p.tap('[data-act="share-town"]');
+  const link = await p.evaluate(() => navigator.clipboard.readText());
+  assert.equal(link, `${base}?town=${SEED}&mode=standard`, 'Share this town didn\'t copy its link');
+  assert.equal(await p.$eval('#toast', t => t.textContent), 'Link copied. Whoever opens it starts in this town.');
+  await p.tap('[data-k="again"] [data-act="replay"]');
+  assert.ok(await p.isVisible('[data-k="again"] .confirm >> text=Play this town again? Your run in progress ends here.'), 'playing the town again didn\'t ask first');
+  await p.tap('[data-k="again"] .confirm [data-act="replay"]');
+  assert.deepEqual(await p.evaluate(() => [window.__asis.G.town, window.__asis.ui.screen, window.__asis.G.flips.length]), [SEED, 'town', 0], 'Play it again didn\'t start a run in the town');
+  assert.equal(await board(p), first, 'the town played again has other houses for sale or other sales');
+  assert.equal((await runsIn(p)).length, 2, 'the run that ended for it isn\'t in Past runs');
+  // In a browser of its own, the link asks on the title, and starts the same town.
+  const c2 = await browser.newContext({ ...phone });
+  await c2.addInitScript(() => { delete Navigator.prototype.share; navigator.clipboard.writeText = () => Promise.reject(new DOMException('No', 'NotAllowedError')); });
+  const q = await c2.newPage();
+  q.on('pageerror', e => errors.push(e.message));
+  await q.goto(link);
+  assert.equal(q.url(), base, 'the link stayed in the address');
+  assert.ok(await q.isVisible('.shared >> text=A town someone shared, in As-Is:'), 'the link didn\'t offer its town');
+  await q.tap('.shared [data-act="replay"]');
+  assert.equal(await board(q), first, 'the shared link started another town');
+  // With no clipboard, the link is shown to copy.
+  await q.evaluate(() => { const A = window.__asis; A.G.cash = 4000; A.G.over = { week: 0, reason: 'broke' }; A.commit(); });
+  await q.tap('[data-act="new-now"]');
+  await q.tap('[data-act="start-run"][data-mode="hard"]');
+  await q.tap('[data-act="title"]');
+  await q.tap('.runs [data-act="past"]');
+  await q.tap('[data-act="share-town"]');
+  assert.equal(await q.$eval('.share-link input', i => i.value), link, 'with no clipboard, the link wasn\'t shown');
+  assert.ok(await q.$eval('.share-link input', i => document.activeElement === i && i.selectionEnd - i.selectionStart === i.value.length), 'the link shown isn\'t selected to copy');
+  assert.deepEqual(errors, [], 'errors on the page');
+  await c2.close();
+  await c.close();
+}
+
 // The seller's counter stays open: closing the offer sheet, or a reload, brings it back with Take it and Walk away,
 // and the listing says it.
 {

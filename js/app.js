@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import * as V from './views.js';
 import { guardEdges } from './edge-guard.js';
-import { AREA_IDS } from './data.js';
+import { AREA_IDS, MODES } from './data.js';
 
 const KEY = 'as-is.v1', RUNS = 'as-is.runs', UNREADABLE = 'as-is.v1.unreadable', RECORDS = 'as-is.records';
 // The screens that aren't about the run being played: no top bar, no guided line, no sheet over them.
@@ -31,8 +31,22 @@ if (lastText && !G) {
   const kept = store.raw(UNREADABLE);
   unreadable = { kept: kept === lastText || (!kept && store.put(UNREADABLE, lastText)) };
 }
+// A link to a town someone shared (?town=123&mode=standard, from Share this town): the title offers to start a run in
+// it. The address loses the town at once, so a reload or an icon saved to the home screen doesn't offer it again.
+const SITE = 'https://as-is.junkdrawer.works/';
+const shared = (() => {
+  try {
+    const q = new URLSearchParams(location.search), t = q.get('town');
+    if (!/^\d{1,10}$/.test(t || '') || !S.isTown(+t)) return null;
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* the address stays */ }
+    return { town: +t, mode: MODES[q.get('mode')] ? q.get('mode') : 'standard' };
+  } catch { return null; }
+})();
+// The link to a town: at this address, or the game's own from the one-file copy (shown inside another site).
+const townLink = (town, mode) => `${!document.documentElement.hasAttribute('data-single') && /^https?:$/.test(location.protocol) ? location.origin + location.pathname : SITE}?town=${town}&mode=${mode}`;
 const ui = {
-  screen: G && !G.over ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
+  shared,
+  screen: G && !G.over && !shared ? 'home' : 'title', prev: null, tab: 'inside', view: 'after', listing: null, area: null, preview: null,
   hood: null, pick: null, offer: null, running: false, listPrice: null, stage: false, flip: null, open: {}, unreadable,
   noStore: !keeps && !window.claude?.hot ? NO_STORE : '',
 };
@@ -93,10 +107,11 @@ function screenParts() {
     case 'record': return V.record(G);
     case 'ledger': return V.ledger(G, ui, G.flips[ui.flip], false);
     // A past run's record and its ledgers (gone, if another tab's runs pushed it out: the menu).
+    // (Its line, without a kept record; then its town.)
     case 'past': case 'past-ledger': {
       const rec = getRecords().find(e => e.seed === ui.past), row = getRuns().find(r => r.seed === ui.past);
-      if (!rec || !row || (ui.screen === 'past-ledger' && !rec.flips[ui.flip])) { ui.screen = 'title'; return V.title(G, ui, getRuns(), getRecords()); }
-      return ui.screen === 'past' ? V.record(rec, row) : V.ledger(rec, ui, rec.flips[ui.flip], false, true);
+      if (!row || (ui.screen === 'past-ledger' && !rec?.flips[ui.flip])) { ui.screen = 'title'; return V.title(G, ui, getRuns(), getRecords()); }
+      return ui.screen === 'past-ledger' ? V.ledger(rec, ui, rec.flips[ui.flip], false, true) : [...(rec ? V.record(rec, row) : V.pastHead(row)), ...V.townAgain(G, ui, row)];
     }
     default: return V.town(G, ui);
   }
@@ -331,11 +346,12 @@ function run() {
 // ---------- Runs ----------
 // A new run starts on the screen that asks how hard (modes), then here with the mode chosen.
 function chooseMode() { stop(); ui.confirmNew = false; ui.screen = 'modes'; render(); window.scrollTo(0, 0); }
-function newRun(mode) {
+// town: another run's, to play it again (sim.js newGame).
+function newRun(mode, town) {
   // A run another tab has moved on is taken up, not ended from an old copy of it.
   if (caughtUp()) return;
-  if (G && !G.over && G.flips.length + (G.deal ? 1 : 0) + S.rentalsOf(G).length > 0) recordRun('quit');
-  G = S.newGame(undefined, { mode });
+  if (V.hasRun(G)) recordRun('quit');
+  G = S.newGame(undefined, { mode, town });
   Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
   commit();
   window.scrollTo(0, 0);
@@ -371,10 +387,30 @@ function typed() {
   if (k === 'listPrice') ui.listPrice = asPrice(el.value);
 }
 const actions = {
-  title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
+  title: () => { stop(); ui.confirmTown = false; ui.shareLink = null; ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
-  new: () => { if (G && !G.over && (G.flips.length || G.deal || S.rentalsOf(G).length) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } chooseMode(); },
-  'keep-run': () => { ui.confirmNew = false; render(); },
+  new: () => { if (V.hasRun(G) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } chooseMode(); },
+  'keep-run': () => { ui.confirmNew = false; ui.confirmTown = false; render(); },
+  // A past run's town (or a shared one), played again from the start: asked first when it ends a run in progress.
+  replay: el => {
+    if (V.hasRun(G) && !el.dataset.sure) { ui.confirmTown = true; render(); return; }
+    stop();
+    Object.assign(ui, { shared: null, confirmTown: false, shareLink: null });
+    newRun(el.dataset.mode, +el.dataset.town);
+    if (G.town === +el.dataset.town) toast('The same town: the same first houses for sale and the same recent sales.');
+  },
+  'shared-no': () => { ui.shared = null; render(); },
+  // Shared through the phone's share sheet, else copied; failing both, the link is shown to copy by hand.
+  'share-town': async el => {
+    const url = townLink(+el.dataset.town, el.dataset.mode);
+    ui.shareLink = null;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'As-Is', text: 'A town to flip houses in', url }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast('Link copied. Whoever opens it starts in this town.'); return; } catch { /* shown instead */ }
+    ui.shareLink = url; render();
+    main.querySelector('.share-link input')?.focus();
+  },
   'new-now': () => chooseMode(),
   'start-run': el => newRun(el.dataset.mode),
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
@@ -525,7 +561,7 @@ const actions = {
   },
   flip: el => { ui.flip = +el.dataset.i; ui.screen = 'ledger'; render(); window.scrollTo(0, 0); },
   // A past run's record, and one of its ledgers.
-  past: el => { stop(); ui.past = +el.dataset.seed; ui.screen = 'past'; render(); window.scrollTo(0, 0); },
+  past: el => { stop(); Object.assign(ui, { past: +el.dataset.seed, screen: 'past', confirmTown: false, shareLink: null }); render(); window.scrollTo(0, 0); },
   'past-flip': el => { ui.flip = +el.dataset.i; ui.screen = 'past-ledger'; render(); window.scrollTo(0, 0); },
 };
 

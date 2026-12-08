@@ -2342,8 +2342,8 @@ test('out of cash with only rentals, the one worth the most comes back to be sol
 test('past runs read as one line each, and money says $1M', () => {
   const runs = [{ result: 'won', flips: 9, weeks: 260, cash: 1184606 }, { result: 'broke', flips: 1, weeks: 16, cash: 12345 }];
   const html = V.title(null, {}, runs)[0][1];
-  assert.ok(html.includes('<li><b>Made $1M</b> · 9 flips · 5.0 yrs · ended with $1.18M</li>'), 'the won run');
-  assert.ok(html.includes('<li><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</li>'), 'the broke run');
+  assert.ok(html.includes('<span><b>Made $1M</b> · 9 flips · 5.0 yrs · ended with $1.18M</span>'), 'the won run');
+  assert.ok(html.includes('<span><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</span>'), 'the broke run');
   assert.equal(S.money(1000000, { short: true }), '$1M');
   assert.equal(S.money(1250000, { short: true }), '$1.25M');
   assert.equal(S.money(1200000, { short: true }), '$1.2M');
@@ -2399,7 +2399,7 @@ test('past runs keep one row per run: the whole career after a win, a house in h
   G.flips = Array(9).fill(flip); G.week = 250; G.cash = 1178833; G.won = { week: 250, flips: 9, cash: 1178833 };
   let runs = S.recordRun([], G, 'won', 1);
   assert.deepEqual(runs, [{ seed: 7, result: 'won', weeks: 250, flips: 9, cash: 1178833, at: 1, end: { result: null, weeks: 250, flips: 9, cash: 1178833, worth: 1178833 } }]);
-  assert.ok(title(runs).includes('<li><b>Made $1M</b> · 9 flips · 4.8 yrs · ended with $1.18M</li>'), 'a win just kept going reads as the win');
+  assert.ok(title(runs).includes('<span><b>Made $1M</b> · 9 flips · 4.8 yrs · ended with $1.18M</span>'), 'a win just kept going reads as the win');
   // Ten more years of Keep flipping, then Start over.
   G.flips = Array(28).fill(flip); G.week = 770; G.cash = 4863303;
   runs = S.recordRun(runs, G, 'quit', 2);
@@ -2408,7 +2408,7 @@ test('past runs keep one row per run: the whole career after a win, a house in h
   assert.deepEqual(runs[0].end, { result: 'quit', weeks: 770, flips: 28, cash: 4863303, worth: 4863303 });
   assert.equal(S.recordRun(runs, G, 'broke', 3), null, 'a run that ended was recorded again');
   const html = title(runs);
-  assert.ok(html.includes('<li><b>Made $1M</b> in 4.8 yrs, kept going: 28 flips, ended with $4.86M</li>'), 'the career after the win');
+  assert.ok(html.includes('<span><b>Made $1M</b> in 4.8 yrs, kept going: 28 flips, ended with $4.86M</span>'), 'the career after the win');
   assert.ok(html.includes('<p class="best"><b>Best:</b> $1M in 4.8 years, 9 flips</p>'), 'no Best line');
   // Started over with a house listed: its worth counts the house at the agent's number, less what's owed.
   const H = boughtAndBuilt(11), d = H.deal;
@@ -2416,7 +2416,7 @@ test('past runs keep one row per run: the whole career after a win, a house in h
   const owed = d.loan.purchase + d.loan.reno + d.loan.priv, worth = Math.round(H.cash + S.agentRange(H, d).mid - owed);
   const quit = S.recordRun([], H, 'quit', 4);
   assert.equal(quit[0].end.worth, worth);
-  assert.ok(title(quit).includes(`<li><b>Started over</b> · 4 flips · ${(H.week / 52).toFixed(1)} yrs · worth ${S.money(worth, { short: true })}</li>`), 'a run started over with a house doesn\'t say what it was worth');
+  assert.ok(title(quit).includes(`<span><b>Started over</b> · 4 flips · ${(H.week / 52).toFixed(1)} yrs · worth ${S.money(worth, { short: true })}</span>`), 'a run started over with a house doesn\'t say what it was worth');
   // Going broke is recorded once, however many times it's asked.
   const B = S.newGame(9);
   B.over = { week: 40, reason: 'broke' }; B.cash = 12000;
@@ -2496,6 +2496,41 @@ test('Start over and the end card say what happens to the ledgers', () => {
   assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers stay in your record, and under Past runs once you start a new one.'));
 });
 
+// Play the same town again: a run started in another run's town has the same first houses for sale and the same recent
+// sales, in the same mode, and its towns drift apart only as the choices differ. It keeps a seed of its own, so Past runs
+// and the records keep the two apart, and its line and record keep the town, to play it again from there too.
+test('a past run\'s town can be played again, and the replay is its own run in Past runs', () => {
+  const first = S.newGame(123456, { mode: 'standard' });
+  const again = S.newGame(999, { mode: 'standard', town: S.townOf(first) });
+  const board = G => JSON.stringify([G.listings, G.comps, G.market]);
+  assert.equal(board(again), board(first), 'the same town started differently');
+  assert.deepEqual([again.seed, again.town, again.rng === first.rng], [999, 123456, true]);
+  assert.notEqual(board(S.newGame(999, { mode: 'standard' })), board(first), 'a new run without a town had the same board');
+  // Same choices, same run; a different choice and the two drift apart.
+  const a = playRun(123456, { style: 'casual', maxWeeks: 120, mode: 'standard' });
+  const G = S.newGame(5, { mode: 'standard', town: 123456 });
+  const b = playRun(5, { style: 'casual', maxWeeks: 120, mode: 'standard', game: G });
+  assert.deepEqual(b.flips.map(f => f.profit), a.flips.map(f => f.profit), 'the same choices in the same town played out differently');
+  // Two rows, two records; the replay's row and record say its town, and so its town is the first run's.
+  let runs = S.recordRun([], a, 'quit', 1);
+  runs = S.recordRun(runs, b, 'quit', 2);
+  assert.deepEqual(runs.map(r => [r.seed, r.town, S.townOf(r)]), [[5, 123456, 123456], [123456, undefined, 123456]]);
+  const recs = S.archiveRun(S.archiveRun([], a, 'quit', 1), b, 'quit', 2);
+  assert.deepEqual(recs.map(e => [e.seed, S.townOf(e)]), [[5, 123456], [123456, 123456]]);
+  // Its page offers the town in the run's mode (Hard for a run from before modes), with a way to share it.
+  const html = V.townAgain(null, {}, runs[0])[0][1];
+  assert.ok(html.includes('data-act="replay" data-town="123456" data-mode="standard"') && html.includes('data-act="share-town" data-town="123456" data-mode="standard"'), 'no way to play the town again or share it');
+  assert.ok(V.townAgain(null, {}, { seed: 77, result: 'broke', flips: 1, weeks: 16, cash: 12345 })[0][1].includes('data-town="77" data-mode="hard"'), 'a run from before modes isn\'t offered as Hard');
+  // With a run in progress, it asks first; a shared town on the title says the run ends.
+  const live = S.newGame(8, { mode: 'easy' });
+  live.flips = [{ address: '1 Test St', hood: 'maple', weeks: 20, profit: 9000, how: 'sold' }];
+  assert.ok(V.townAgain(live, { confirmTown: true }, runs[0])[0][1].includes('Play this town again? Your run in progress ends here. Past runs keeps it, with its record and its 1 ledger, until 5 newer runs have ended.'));
+  const t = V.title(live, { shared: { town: 42, mode: 'hard' } }, [])[0][1];
+  assert.ok(t.includes('A town someone shared, in Hard: you start with the same houses for sale and the same recent sales they did.') && t.includes('Your run in progress ends here.') && t.includes('data-act="replay" data-town="42" data-mode="hard" data-sure="1"'), 'the shared town isn\'t offered on the title');
+  // A save with a town loads as it was.
+  assert.deepEqual(S.loadSave(JSON.stringify(again)), JSON.parse(JSON.stringify(again)));
+});
+
 // A run that ends keeps its record (its flips and their ledgers, its cash over time, its milestones, how it ended)
 // under its own key, for the last five runs; the run's own save and its line in Past runs are as they were.
 test('the last five runs that ended keep their records, and each opens read-only from Past runs', () => {
@@ -2510,7 +2545,7 @@ test('the last five runs that ended keep their records, and each opens read-only
   assert.deepEqual([rec.seed, rec.mode, rec.result, rec.week, rec.cash, rec.flips.length], [played.seed, 'standard', 'quit', played.week, Math.round(played.cash), played.flips.length]);
   const stored = S.readRecords(JSON.parse(JSON.stringify(records)));
   assert.equal(stored.length, 1, 'a stored record was refused');
-  const strip = h => h.replace(/data-act="[^"]*"( data-[a-z]+="[^"]*")*/g, '').replace(/<button class="back".*?<\/button>/s, '').replace(/<div class="headline">.*?<\/div>/s, '');
+  const strip = h => h.replace(/data-act="[^"]*"( data-[a-z]+="[^"]*")*/g, '').replace(/<button class="back".*?<\/button>/s, '').replace(/<div class="headline">.*?<\/div>/s, '').replace(/<div class="actions">.*?<\/div>/s, '').replace(/\s+/g, ' ');
   const live = V.record(played)[0][1], past = V.record(stored[0], runs[0])[0][1];
   assert.ok(past.includes('<h2>A past run</h2>') && past.includes('Started over'), 'the past record doesn\'t say which run it is');
   assert.equal(strip(past).replace(/Its |its |it walked/g, m => m.replace(/Its/, 'Your').replace(/its/, 'your').replace('it walked', 'you walked')), strip(live), 'the past record doesn\'t say what the run\'s record said');
@@ -2518,11 +2553,11 @@ test('the last five runs that ended keep their records, and each opens read-only
   assert.ok(!past.includes('new-now'), 'a past record offers to start a new run');
   const led = V.ledger(stored[0], {}, stored[0].flips[0], false, true).map(p => p[1]).join('');
   assert.ok(led.includes(`data-act="past" data-seed="${played.seed}"`) && !led.includes('data-to="record"'), 'a past ledger doesn\'t lead back to its run');
-  // Past runs: the line with a record is a button that opens it; one without stays a line.
+  // Past runs: each line is a button that opens its run (with its record where there is one).
   const other = { seed: 99, result: 'broke', flips: 1, weeks: 16, cash: 12345 };
   const title = V.title(null, {}, [runs[0], other], stored)[0][1];
   assert.ok(title.includes(`<li class="opens"><button data-act="past" data-seed="${played.seed}">`), 'the line with a record doesn\'t open it');
-  assert.ok(title.includes('<li><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</li>'), 'the line without one changed');
+  assert.ok(title.includes('<li class="opens"><button data-act="past" data-seed="99"><span><b>Went broke</b> · 1 flip · 0.3 yrs · ended with $12K</span>'), 'the line without one doesn\'t open its run');
   // Five at most, newest first; a run ended twice is kept once.
   for (let s = 1; s <= 6; s++) records = S.archiveRun(records, { ...played, seed: s }, 'broke', at + s);
   assert.deepEqual(records.map(e => e.seed), [6, 5, 4, 3, 2]);
@@ -3850,7 +3885,7 @@ test('starting a run asks how hard, and past runs say which', () => {
   const G = S.newGame(3, { mode: 'easy' });
   const runs = S.recordRun([], G, 'quit');
   assert.equal(runs[0].mode, 'easy');
-  assert.match(V.title(null, {}, runs).map(p => p[1]).join(''), /<li>Easier · <b>Started over<\/b>/);
+  assert.match(V.title(null, {}, runs).map(p => p[1]).join(''), /<span>Easier · <b>Started over<\/b>/);
   assert.ok(!('mode' in S.recordRun([], S.newGame(4), 'quit')[0]), 'a run with no mode got one');
   // The record says the mode and what it started with.
   assert.match(V.record(G).map(p => p[1]).join(''), /Easier · started with \$150,000/);

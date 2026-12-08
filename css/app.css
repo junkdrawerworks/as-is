@@ -113,6 +113,10 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .runs li > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .runs li > button > span { flex: 1; }
 .runs .next { width: 18px; height: 18px; flex: none; color: var(--muted); }
+/* A town someone shared, on the title; a link to copy by hand. */
+.title .shared { margin-bottom: 18px; }
+.title .shared p.small { font-weight: 400; margin-top: 6px; color: var(--muted); }
+.share-link input { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; font-size: .85rem; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 .title h3 { margin-top: 26px; text-align: left; }
 .title .best { text-align: left; margin: 6px 0 0; font-size: .9rem; }
 /* How hard: three choices, each starting the run. */
