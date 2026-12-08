@@ -1048,7 +1048,7 @@ function rentLine(rt) {
   // And the cash it leaves you for the next house: the down payment and the work stay in this one. When that wouldn't
   // buy any house for sale now (sim.js buysAny), a line in red says so; renting is still yours to choose.
   const left = rt.cash ? ` It leaves you ${$(round(rt.left, 100))} in cash for the next house.` : '';
-  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>${rt.short ? '<p class="small down rent-short">Not enough to buy any house for sale now, even on hard money.</p>' : ''}`;
+  return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>${rt.short ? '<p class="small down rent-short">That won\'t buy any house for sale now.</p>' : ''}`;
 }
 
 // What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after

@@ -3463,7 +3463,7 @@ test('an offer says what kind of buyer made it, with the right article', () => {
 // still allowed.
 test('the rent options warn when the cash renting leaves would buy no house for sale', () => {
   const text = html => html.replace(/<[^>]+>/g, '');
-  const WARN = '<p class="small down rent-short">Not enough to buy any house for sale now, even on hard money.</p>';
+  const WARN = '<p class="small down rent-short">That won\'t buy any house for sale now.</p>';
   let n = 0;
   for (let seed = 1; seed <= 80 && n < 3; seed++) {
     const G = boughtAndBuilt(seed * 31 + 7);
