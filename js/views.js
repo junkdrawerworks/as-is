@@ -190,7 +190,8 @@ export function town(G, ui) {
       const pct = (m.index - 1) * 100, flat = Math.abs(pct) < 0.05;
       return `<b class="${flat ? 'muted' : pct > 0 ? 'up' : 'down'}">${flat ? '' : pct > 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%</b><span>since you started</span>`;
     })()}</div>
-  </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}`]);
+  </div>${G.news[0] && G.week - G.news[0].w < 8 ? `<p class="news">${esc(G.news[0].text)}</p>` : ''}
+  ${marketMore(G, ui)}`]);
   if (d) out.push(['owned', `<button class="owned" data-act="go" data-to="deal">You own <b>${esc(d.house.address)}</b>. One house at a time: finish it before you buy another. <span>Go to it →</span></button>`]);
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
@@ -211,6 +212,45 @@ export function town(G, ui) {
     </div>`;
   }).join('')}</div>`]);
   return out;
+}
+
+// Where the market has been, folded under the market card once a month has gone by: what the season means, prices and
+// mortgage rates over the last two years, and the last twelve headlines. Only shown: it reads what the run keeps.
+function marketMore(G, ui) {
+  const m = G.market, sn = seasonOf(m);
+  if (!G.week || !Array.isArray(m.history) || m.history.length < 2) return '';
+  const news = G.news.length ? `<ul class="news-list">${G.news.map(n => `<li><span>${when(n.w)}</span>${esc(n.text)}</li>`).join('')}</ul>` : '<p class="small muted">No market news yet.</p>';
+  return `<details class="market-more" data-details="market"${ui.open?.market ? ' open' : ''}><summary>Where the market has been</summary>
+    <p class="small"><b>${sn.name}</b>${m.season ? ` since ${when(m.season.since)}` : ''}: ${sn.line}.</p>
+    ${marketChart(G)}
+    <h4>Market news</h4>${news}
+  </details>`;
+}
+
+// Prices (against where they started, as the card says) and mortgage rates, a month apart over the last two years: two
+// small charts on one time line, each with its own scale and its latest value at the end of its line.
+function marketChart(G) {
+  const m = G.market, pts = m.history.filter(p => p.w >= G.week - 104);
+  if (pts.length < 2) return '';
+  const W = 340, x0 = pts[0].w, x1 = Math.max(x0 + 1, pts[pts.length - 1].w);
+  const x = w => 6 + (W - 70) * (w - x0) / (x1 - x0);
+  const panel = (top, label, vals, fmt) => {
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1, mid = (hi + lo) / 2;
+    const y = v => top + 34 - (hi === lo ? 17 + (v - mid) : 30 * (v - lo) / span + 2);
+    const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(pts[i].w).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+    const ex = x(pts[pts.length - 1].w), ey = y(vals[vals.length - 1]);
+    return `<text x="6" y="${top - 4}">${label}</text>
+      <line x1="6" x2="${(W - 64).toFixed(1)}" y1="${top + 36}" y2="${top + 36}" class="ref"/>
+      <path d="${d}" class="mkt-line"/><circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="3" class="mkt-dot"/>
+      <text x="${(ex + 8).toFixed(1)}" y="${(ey + 4).toFixed(1)}" class="val">${fmt(vals[vals.length - 1])}</text>`;
+  };
+  const pct = i => { const v = (i - 1) * 100; return Math.abs(v) < 0.05 ? '0.0%' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`; };
+  const first = pts[0], last = pts[pts.length - 1];
+  return `<svg class="chart mkt" viewBox="0 0 ${W} 132" role="img" aria-label="Over the last two years, prices went from ${pct(first.i)} to ${pct(last.i)} since you started, and mortgage rates from ${first.r.toFixed(2)}% to ${last.r.toFixed(2)}%">
+    ${panel(18, 'Prices, since you started', pts.map(p => p.i), pct)}
+    ${panel(76, 'Mortgage rates', pts.map(p => p.r), r => `${r.toFixed(2)}%`)}
+    <text x="6" y="128">${when(first.w)}</text><text x="${(W - 64).toFixed(1)}" y="128" text-anchor="end">${when(last.w)}</text>
+  </svg>`;
 }
 
 // A listing you've planned: at least one part of the house has a tier chosen.

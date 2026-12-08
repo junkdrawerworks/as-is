@@ -2513,6 +2513,30 @@ test('the hard-money rate follows mortgage rates, and a loan keeps its rate', ()
   assert.equal(G.deal.loan.rate, 0.13);
 });
 
+// Under the market card, once a month has gone by, a fold says where the market has been: what the season means,
+// prices and mortgage rates over the last two years (two small charts, each ending at today's figure), and the last
+// twelve headlines with their months. It only reads the run: drawing it changes nothing.
+test('the market card folds out where the market has been', () => {
+  const town = (G, ui = { open: {} }) => V.town(G, ui).map(p => p[1]).join('');
+  assert.ok(!town(S.newGame(3)).includes('Where the market has been'), 'a fold with nothing in it on a new run');
+  const G = playRun(5 * 7919, { style: 'sensible', stop: g => g.week >= 200 && !g.deal && g.news.length >= 2 });
+  const before = JSON.stringify(G), html = town(G, { open: { market: true } });
+  assert.equal(JSON.stringify(G), before, 'drawing the fold changed the run');
+  assert.ok(html.includes('<details class="market-more" data-details="market" open><summary>Where the market has been</summary>'));
+  const sn = M.seasonOf(G.market);
+  assert.ok(html.includes(`<b>${sn.name}</b> since ${V.when(G.market.season.since)}: ${sn.line}.`), 'no line on what the season means');
+  const svg = html.match(/<svg class="chart mkt"[\s\S]*?<\/svg>/)?.[0];
+  assert.ok(svg, 'no chart');
+  const pts = G.market.history.filter(p => p.w >= G.week - 104), last = pts[pts.length - 1];
+  assert.equal(svg.match(/class="mkt-line"/g).length, 2);
+  assert.equal(svg.match(/<path d="M[^"]*"/)[0].split(/[ML]/).length - 1, pts.length, 'the price line isn\'t a point a month');
+  assert.ok(svg.includes(`>${last.r.toFixed(2)}%</text>`) && svg.includes(`>${V.when(pts[0].w)}</text>`) && svg.includes(`>${V.when(last.w)}</text>`));
+  for (const n of G.news) assert.ok(html.includes(`<li><span>${V.when(n.w)}</span>${n.text}</li>`), `no '${n.text}' in the news`);
+  assert.ok(G.news.length <= 12);
+  // Closed, it's a line.
+  assert.ok(town(G).includes('<details class="market-more" data-details="market"><summary>'));
+});
+
 // A save from before seasons were kept is in the one its trend says, and picks it up at its next month without a
 // headline for a turn that didn't happen.
 test('a save from before market seasons picks one up quietly', () => {
