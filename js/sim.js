@@ -543,10 +543,11 @@ function privInterest(d) { if (d.ledger.privCost != null && d.loan?.priv) d.ledg
 // Out of cash: borrow or sell. Not under contract, where the closing weeks away settles what's owed (and if the
 // buyer walks, the next week asks). rental: a rental the cash ran out on with no house on the go, its tenant still in
 // (rentalShort): borrowing keeps it rented.
+// What the private lender lends: 8% of what the house would be worth fixed up, and at least $20,000.
+const privateAmount = (G, d) => round(Math.max(20000, 0.08 * lenderArv(G, d.house, d.levels)), 1000);
 function crisis(G, d, rental = false) {
   if (G.cash >= 0 || d.pending || ['closed', 'wholesale', 'contract'].includes(d.phase)) return;
-  const est = lenderArv(G, d.house, d.levels);
-  const amount = round(Math.max(20000, 0.08 * est), 1000);
+  const amount = privateAmount(G, d);
   markCrisis(G, d);
   ask(d, {
     kind: 'crisis', amount,
@@ -853,7 +854,7 @@ export function resolve(G, choice) {
           pay(G, d, points, 'points');
           // What the private loan costs, for the ledger's lesson only: its points and interest are already in their lines.
           d.ledger.privCost = (d.ledger.privCost || 0) + points;
-          note(d, G.week, `Borrowed ${money(p.amount)} from a private lender at 15% and 3 points.${p.rental ? ' The tenant stays.' : ''}`, 'bad');
+          note(d, G.week, `Borrowed ${money(p.amount)} from a private lender at 15% and 3 points.${p.rental && G.cash >= 0 ? ' The tenant stays.' : ''}`, 'bad');
           next(d);
           // A rental borrowed on goes back on your rentals with its tenant, the loan and its interest on its own ledger.
           // (Still short, it has to be sold.)
@@ -1504,16 +1505,19 @@ function rentalWeek(G, d, rng) {
 // Out of cash with no house on the go: the rental worth the most to you (the agent's number less what's owed) comes up
 // with its tenant still in, and the shortfall is asked about: borrow from the private lender, and it goes on renting
 // with the loan on its own ledger; or sell it, and the tenant moves out and it comes back to be sold, with the usual
-// choice (borrow to carry it while it's listed, or sell it as-is). Once the private lender has lent on it, it has to
-// be sold, as the house on the go does.
+// choice (borrow to carry it while it's listed, or sell it as-is). Once the private lender has lent on it, or when its
+// loan wouldn't cover what you're short, it comes back to be sold straight away.
 const OUT_OF_CASH = 'Out of cash, so this one has to be sold. The tenant moved out.';
 function rentalShort(G) {
   if (G.deal || G.cash >= 0 || !rentalsOf(G).length) return;
   const equity = d => agentRange(G, d).mid - (d.loan ? d.loan.purchase + d.loan.reno + d.loan.priv : 0);
   const d = rentalsOf(G).reduce((a, b) => (equity(b) > equity(a) ? b : a));
-  const borrowed = !!d.privateUsed;
-  unpark(G, d, OUT_OF_CASH, !borrowed);
-  crisis(G, d, !borrowed);
+  // The tenant stays in for the choice only when borrowing could keep it rented: the private lender hasn't lent on it
+  // yet, and its loan, less the points, covers what you're short (after a forced sale that closed for less than was owed,
+  // it often doesn't).
+  const amount = privateAmount(G, d), keep = !d.privateUsed && amount - round(amount * 0.03, 10) + G.cash >= 0;
+  unpark(G, d, OUT_OF_CASH, keep);
+  crisis(G, d, keep);
 }
 
 // ---------- The ledger ----------

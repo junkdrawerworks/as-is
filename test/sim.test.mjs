@@ -2439,6 +2439,35 @@ test('a rental borrowed on and kept sells later with a ledger that adds up', () 
   assert.equal(n, 2, 'setup');
 });
 
+// Short by more than the private lender's loan would cover (as after a forced sale that closed for less than was owed),
+// borrowing couldn't keep the tenant in, so the card doesn't offer it: the rental worth the most comes back to be sold,
+// its tenant moved out, with the usual choice. (It offered 'the tenant stays', took the points, and moved the tenant
+// out anyway.)
+test('out of cash with only rentals by more than the loan would cover, the rental comes back to be sold', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    S.rentOut(G);
+    G.cash = -150000;
+    S.waitMonth(G);
+    assert.equal(G.deal, d, 'the rental didn\'t come up');
+    const p = d.pending;
+    assert.ok(p?.kind === 'crisis' && p.amount - M.round(p.amount * 0.03, 10) < -G.cash, 'setup: the loan covers it');
+    assert.equal(d.phase, 'ready', 'the tenant stayed in for a loan that can\'t keep it rented');
+    assert.ok(!p.rental && p.canBorrow && d.rental.end === G.week);
+    const said = text(V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })));
+    assert.ok(!said.includes('tenant stays') && said.includes('comes back to be sold, and its tenant has moved out'), said);
+    S.resolve(G, 'sell');
+    const s = sell(G);
+    assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
+    n++;
+  }
+  assert.equal(n, 3, 'setup');
+});
+
 test('past runs read as one line each, and money says $1M', () => {
   const runs = [{ result: 'won', flips: 9, weeks: 260, cash: 1184606 }, { result: 'broke', flips: 1, weeks: 16, cash: 12345 }];
   const html = V.title(null, {}, runs)[0][1];
