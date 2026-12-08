@@ -45,13 +45,34 @@ const shade = (hex, k) => {
 // ================= Outside =================
 const GRASS = ['#a89b6a', '#9fa167', '#8ea563', '#7dab60', '#6fab5b', '#64a657'];
 
+// What the listing names that shows on the outside: a three-car or detached garage, or a carport in place of a garage.
+const feat = (h, name) => (h.features || []).some(x => x?.[0] === name);
+const ridge = h => h.hood === 'ridgeline';
+// The front of the house by its style, and by what the listing says: a ranch's garage is a carport when the listing
+// says so, and a Ridgeline ranch has a front gable over its living room; a Ridgeline colonial has a one-story wing on
+// its left and a Brookfield one with a three-car garage has it on its right (each moves the house over to make room);
+// a bungalow or cape with a detached garage has it set back on the side away from the tree.
 function layout(h) {
+  let lay;
   switch (h.style) {
-    case 'colonial': return { body: [115, 92, 170, 106], roof: [[101, 95], [200, 50], [299, 95]], door: [189, 157, 22, 41], wins: [[130, 150, 28, 32], [242, 150, 28, 32], [130, 106, 28, 30], [186, 106, 28, 30], [242, 106, 28, 30]], chimney: [254, 56, 15, 34] };
-    case 'bungalow': return { body: [95, 120, 210, 78], roof: [[83, 124], [200, 66], [317, 124]], door: [189, 150, 22, 45], wins: [[118, 153, 38, 28], [244, 153, 38, 28], [186, 92, 28, 18]], porch: true, chimney: [262, 76, 14, 30] };
-    case 'cape': return { body: [105, 136, 190, 62], roof: [[93, 139], [200, 58], [307, 139]], door: [189, 152, 22, 46], wins: [[124, 153, 30, 28], [246, 153, 30, 28]], dormers: [[136, 100], [236, 100]] };
-    default: return { body: [62, 128, 276, 70], roof: [[48, 131], [200, 88], [352, 131]], door: [152, 152, 22, 46], wins: [[78, 148, 42, 28], [186, 146, 52, 32]], garage: [262, 144, 62, 54] };
+    case 'colonial': lay = { body: [115, 92, 170, 106], roof: [[101, 95], [200, 50], [299, 95]], door: [189, 157, 22, 41], wins: [[130, 150, 28, 32], [242, 150, 28, 32], [130, 106, 28, 30], [186, 106, 28, 30], [242, 106, 28, 30]], chimney: [254, 56, 15, 34] }; break;
+    case 'bungalow': lay = { body: [95, 120, 210, 78], roof: [[83, 124], [200, 66], [317, 124]], door: [189, 150, 22, 45], wins: [[118, 153, 38, 28], [244, 153, 38, 28], [186, 92, 28, 18]], porch: true, chimney: [262, 76, 14, 30] }; break;
+    case 'cape': lay = { body: [105, 136, 190, 62], roof: [[93, 139], [200, 58], [307, 139]], door: [189, 152, 22, 46], wins: [[124, 153, 30, 28], [246, 153, 30, 28]], dormers: [[136, 100], [236, 100]] }; break;
+    default: lay = { body: [62, 128, 276, 70], roof: [[48, 131], [200, 88], [352, 131]], door: [152, 152, 22, 46], wins: [[78, 148, 42, 28], [186, 146, 52, 32]], garage: [262, 144, 62, 54] };
   }
+  lay.dx = 0;
+  if (h.style === 'colonial' && (ridge(h) || feat(h, 'Three-car garage'))) {
+    const dx = lay.dx = ridge(h) ? 40 : -50, x = p => [p[0] + dx, ...p.slice(1)];
+    Object.assign(lay, { body: x(lay.body), roof: lay.roof.map(x), door: x(lay.door), wins: lay.wins.map(x), chimney: x(lay.chimney) });
+    if (ridge(h)) lay.wing = [75, 140, 80, 58];
+    else lay.garage3 = [235, 150, 122, 48];
+  }
+  if (h.style === 'ranch') {
+    if (feat(h, 'Carport, no garage')) { lay.carport = lay.garage; delete lay.garage; }
+    if (ridge(h)) lay.gable = [62, 150];
+  }
+  if ((h.style === 'bungalow' || h.style === 'cape') && feat(h, 'Detached garage')) lay.detached = h.colors?.tree % 2 ? [318, 156, 62, 34] : [20, 156, 62, 34];
+  return lay;
 }
 
 function roofDraw(pts, lv, color, seed, isHouse = true) {
@@ -202,7 +223,44 @@ export function exterior(h, lv, opts = {}) {
   if (curb === 5) for (const yy of [210, 224]) s += R(dx - 19, yy - 6, 2, 6, '#2b2b2b') + C(dx - 18, yy - 7, 1.6, '#ffe9a8') + R(dx + 17, yy - 6, 2, 6, '#2b2b2b') + C(dx + 18, yy - 7, 1.6, '#ffe9a8');
   s += treeDraw(c.tree % 2 ? 30 : 372, 206, c.tree, curb);
   if (lay.chimney) s += R(...lay.chimney, '#9c5b48', ST(1)) + R(lay.chimney[0] - 2, lay.chimney[1] - 3, lay.chimney[2] + 4, 4, '#7d4636', ST(0.8));
+  // A detached garage, set back on its lot: drawn first, smaller and higher than the house, its drive to the sidewalk.
+  if (lay.detached) {
+    const [gx, gy, gw, gh] = lay.detached;
+    s += P([[gx + 10, gy + gh], [gx + gw - 10, gy + gh], [gx + gw - 2, 232], [gx + 2, 232]], '#c9c3b6', ST(0.6));
+    s += sidingDraw(gx, gy, gw, gh, c.siding, curb, h.id + 5);
+    s += roofDraw([[gx - 5, gy + 2], [gx + gw / 2, gy - 16], [gx + gw + 5, gy + 2]], roof, c.roof, h.id * 7 + 5, false);
+    s += R(gx + 10, gy + 8, gw - 20, gh - 8, curb <= 1 ? '#e2dccd' : '#f1ede4', ST(0.8));
+    for (let y = gy + 8 + (gh - 8) / 4; y < gy + gh - 1; y += (gh - 8) / 4) s += L(gx + 10, y, gx + gw - 10, y, '#bfb8a8', 0.8);
+  }
+  // A Ridgeline colonial's wing: one story on its left, under a low roof that runs into the house.
+  if (lay.wing) {
+    const [wx, wy, ww, wh] = lay.wing;
+    s += sidingDraw(wx, wy, ww, wh, c.siding, curb, h.id + 7);
+    s += roofDraw([[wx - 6, wy + 3], [wx + 30, wy - 20], [wx + ww + 14, wy - 20], [wx + ww + 14, wy + 3]], roof, c.roof, h.id * 7 + 9);
+    s += windowDraw([wx + 12, wy + 16, 56, 30], curb, c.trim, wx, true, c.bold);
+  }
   s += sidingDraw(bx, by, bw, bh, c.siding, curb, h.id + 3);
+  // A Brookfield colonial's three-car garage, on its right under a lower hipped roof, and its wide drive.
+  if (lay.garage3) {
+    const [gx, gy, gw, gh] = lay.garage3;
+    s += P([[gx + 2, 198], [gx + gw - 2, 198], [gx + gw + 12, 241], [gx - 10, 241]], '#c9c3b6', ST(0.6));
+    s += sidingDraw(gx, gy, gw, gh, c.siding, curb, h.id + 11);
+    s += roofDraw([[gx - 2, gy + 3], [gx + 18, gy - 18], [gx + gw - 20, gy - 18], [gx + gw + 5, gy + 3]], roof, c.roof, h.id * 7 + 11);
+    for (let i = 0; i < 3; i++) {
+      const x = gx + 6 + i * 39, y = gy + 14, w = 33, hh = gh - 14;
+      s += R(x, y, w, hh, curb <= 1 ? '#e2dccd' : '#f1ede4', ST(0.8));
+      for (let yy = y + hh / 4; yy < y + hh - 1; yy += hh / 4) s += L(x, yy, x + w, yy, '#bfb8a8', 0.8);
+      if (curb >= 4) s += R(x + 3, y + 3, w - 6, 5, '#a9c6d3', ST(0.4));
+    }
+  }
+  // A carport where a ranch's garage would be: posts under a beam, its back in shade, the side door and the slab.
+  if (lay.carport) {
+    const [gx, gy, gw, gh] = lay.carport;
+    s += R(gx, gy + 6, gw, gh - 6, '#8b857a') + R(gx, gy + gh - 8, gw, 8, '#b5afa3') + R(gx + gw * 0.6, gy + 18, 13, gh - 26, '#a7a094', ST(0.6)) + C(gx + gw * 0.6 + 10, gy + 18 + (gh - 26) * 0.55, 1, '#555');
+    s += R(gx + 6, gy + gh - 18, 9, 10, '#4f5a52', ST(0.5)) + R(gx + 17, gy + gh - 16, 8, 8, '#5e5a52', ST(0.5));
+    s += R(gx - 2, gy, gw + 4, 7, c.trim, ST(0.8)) + R(gx, gy + 7, 5, gh - 7, c.trim, ST(0.8)) + R(gx + gw - 5, gy + 7, 5, gh - 7, c.trim, ST(0.8));
+    s += P([[gx - 6, 198], [gx + gw + 6, 198], [gx + gw + 22, 241], [gx - 22, 241]], '#c9c3b6', ST(0.6));
+  }
   if (lay.garage) {
     const [gx, gy, gw, gh] = lay.garage;
     s += R(gx, gy, gw, gh, curb <= 1 ? '#e2dccd' : '#f1ede4', ST(1));
@@ -211,6 +269,16 @@ export function exterior(h, lv, opts = {}) {
     s += P([[gx - 6, 198], [gx + gw + 6, 198], [gx + gw + 22, 241], [gx - 22, 241]], '#c9c3b6', ST(0.6));
   }
   s += roofDraw(lay.roof, roof, c.roof, h.id * 7 + 1);
+  // A Ridgeline ranch's front gable over its living room: siding up into the roof, a vent, its rakes, and the shadow
+  // where it stands out from the rest of the front.
+  if (lay.gable) {
+    const [g0, g1] = lay.gable, gm = (g0 + g1) / 2, ey = lay.roof[0][1] + 1, top = ey - 36;
+    s += P([[g0 - 4, ey], [gm, top], [g1 + 4, ey]], c.siding, ST(1));
+    for (let y = ey - 6; y > top + 6; y -= 6) { const half = (y - top) / (ey - top) * ((g1 - g0) / 2 + 4); s += L(gm - half, y, gm + half, y, shade(c.siding, -0.12), 0.6); }
+    s += P([[gm - 7, ey - 10], [gm, ey - 22], [gm + 7, ey - 10]], c.trim, ST(0.6));
+    s += P([[g0 - 10, ey + 2], [gm, top - 6], [g1 + 10, ey + 2], [g1 + 4, ey + 2], [gm, top + 1], [g0 - 4, ey + 2]], roof >= 5 ? '#4b5259' : shade(c.roof, -0.05), ST(1));
+    s += L(g1 + 1, ey + 2, g1 + 1, 198, shade(c.siding, -0.22), 2.2);
+  }
   if (lay.dormers) {
     for (const [x, y] of lay.dormers) {
       s += R(x, y + 14, 30, 24, c.siding, ST(1));
@@ -233,7 +301,7 @@ export function exterior(h, lv, opts = {}) {
     s += R(22, 208, 60, 24, '#2f6f9f', ST(1)) + P([[18, 208], [86, 208], [82, 214], [22, 214]], '#285e88') + `<text x="52" y="226" text-anchor="middle" font-size="7" fill="#fff" font-family="sans-serif" font-weight="700">ROLL-OFF</text>`;
     s += R(30, 200, 14, 8, '#8a6a4a') + R(48, 198, 10, 10, '#b5b0a6') + R(62, 201, 12, 7, '#6f6150');
   }
-  if (['listed', 'contract', 'sold'].includes(opts.phase)) s += saleSign(h, opts.phase);
+  if (['listed', 'contract', 'sold'].includes(opts.phase)) s += saleSign(h, opts.phase, lay);
   // Work on the outside while the job runs: a bar on the roof's face and on the lawn (a check when it's done), and a
   // ladder against the eave while the roof is being done, on the side away from the tree (a ranch's on its driveway).
   if (opts.progress) {
@@ -241,11 +309,12 @@ export function exterior(h, lv, opts = {}) {
     for (const area of ['roof', 'curb']) {
       const p = opts.progress[area];
       if (p == null) continue;
-      const [cx, cy] = area === 'roof' ? [{ colonial: 227, bungalow: 238, cape: 200 }[h.style] ?? ax + 40, (ay + eaveY) / 2 + 8] : [h.style === 'ranch' ? 212 : 290, 216];
+      const [cx, cy] = area === 'roof' ? [({ colonial: 227, bungalow: 238, cape: 200 }[h.style] ?? ax + 40) + lay.dx, (ay + eaveY) / 2 + 8] : [h.style === 'ranch' ? 212 : lay.garage3 ? 100 : 290, 216];
       if (p >= 1) s += C(cx, cy, 6, '#2e7d4f', 'stroke="#fff" stroke-width="1.2"') + PATH(`M${f(cx - 3)} ${f(cy)} l2 2.4 l4 -4.6`, 'none', 'stroke="#fff" stroke-width="1.6" stroke-linecap="round"');
       else s += R(cx - 20, cy - 2.5, 40, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(cx - 19, cy - 1.5, 38 * p, 3, '#f2c230', 'rx="1.5"');
       if (area === 'roof' && p > 0 && p < 1) {
-        const right = h.style === 'ranch' || h.colors.tree % 2 === 1, sgn = right ? 1 : -1;
+        // (Away from a garage or a wing, which take the eave on their side.)
+        const right = lay.wing ? true : lay.garage3 ? false : h.style === 'ranch' || h.colors.tree % 2 === 1, sgn = right ? 1 : -1;
         const x0 = right ? bx + bw + 10 : bx - 10, x1 = right ? bx + bw - 2 : bx + 2, y0 = 199, y1 = eaveY + 3;
         const len = Math.hypot(x1 - x0, y1 - y0), nx = (y0 - y1) / len * 3 * sgn, ny = (x1 - x0) / len * 3 * sgn;
         let lad = L(x0 - nx, y0 - ny, x1 - nx, y1 - ny, '#9aa1a7', 1.6) + L(x0 + nx, y0 + ny, x1 + nx, y1 + ny, '#9aa1a7', 1.6);
@@ -276,9 +345,12 @@ export function exterior(h, lv, opts = {}) {
 // The yard sign: on a ranch left of the walk (the driveway is on the right), out on the lawn unless the tree is there;
 // otherwise on the side without the tree, its arm reaching away from the house. Big enough to read FOR SALE, and the
 // PENDING or SOLD rider under it.
-function saleSign(h, phase) {
+// With a garage on the right (a ranch's, a three-car one), left of the walk like a ranch's; with a wing on the left, at
+// the far right, or left of the wing; with a detached garage, beside the walk on the house's side, clear of the garage.
+function saleSign(h, phase, lay) {
   const treeLeft = h.colors.tree % 2;
-  const [px, dir] = h.style === 'ranch' ? (treeLeft ? [140, -1] : [8, 1]) : treeLeft ? [318, 1] : [82, -1];
+  const [px, dir] = h.style === 'ranch' ? (treeLeft ? [140, -1] : [8, 1]) : lay.garage3 ? (treeLeft ? [118, -1] : [8, 1])
+    : lay.wing ? (treeLeft ? [340, 1] : [18, 1]) : lay.detached ? (treeLeft ? [150, -1] : [250, 1]) : treeLeft ? [318, 1] : [82, -1];
   const bx = dir > 0 ? px + 8 : px - 56, cx = bx + 24;
   let s = R(px, 162, 4, 70, '#3d352d') + R(dir > 0 ? px : px - 58 + 4, 162, 58, 3.5, '#3d352d');
   s += L(bx + 6, 165.5, bx + 6, 170, '#3d352d', 0.8) + L(bx + 42, 165.5, bx + 42, 170, '#3d352d', 0.8) + R(bx, 170, 48, 30, '#ffffff', ST(1.2));
@@ -506,16 +578,18 @@ function outletPlate(x, y, lv) {
   return s;
 }
 
-function bedroom(w, hgt, floors, paint, r, furnish) {
+// half: the cape's, in the half story under the roof, its ceiling sloping down at both ends to knee walls: no window on
+// its wall (its dormers have them), and the bed and the door in from the slopes, where there's headroom.
+function bedroom(w, hgt, floors, paint, r, furnish, half = false) {
   const fh = hgt * 0.13, fy = hgt - fh;
   let s = wallDraw(w, hgt, paint, r, 'bedroom') + floorDraw(w, fy, fh, floors, r) + baseboard(w, fy, paint);
-  s += winDraw(w * 0.06, hgt * 0.2, w * 0.22, hgt * 0.3, paint);
+  if (!half) s += winDraw(w * 0.06, hgt * 0.2, w * 0.22, hgt * 0.3, paint);
   // The door at the right; an outlet under the window, left of where the nightstand stands. Both show the trim level.
-  const dh = fy * 0.78, dw = Math.min(w * 0.12, dh * 0.42), cw = paint >= 4 ? 3.5 : 2, dx = w * 0.97 - cw - dw;
+  const dh = fy * 0.78, dw = Math.min(w * 0.12, dh * 0.42), cw = paint >= 4 ? 3.5 : 2, dx = half ? w * 0.68 : w * 0.97 - cw - dw;
   s += innerDoor(dx, fy - dh, dw, dh, paint, cw);
-  s += outletPlate(w * 0.4 - 18, fy - 9, paint);
+  s += outletPlate(w * (half ? 0.3 : 0.4) - 18, fy - 9, paint);
   // The bed, between the nightstand and the door (shorter in a narrow room, so it clears the casing).
-  const bx = w * 0.4, bw = Math.min(w * 0.4, dx - cw - 2 - bx);
+  const bx = w * (half ? 0.3 : 0.4), bw = Math.min(w * 0.4, dx - cw - 2 - bx);
   if (furnish === 'old') s += R(bx, fy - 14, bw, 10, '#d9d2c0', ST(0.7)) + R(bx, fy - 4, 3, 4, '#555') + R(bx + bw - 3, fy - 4, 3, 4, '#555') + PATH(`M${f(bx)} ${f(fy - 14)} q${f(bw / 2)} 6 ${f(bw)} 0`, '#c4b8a0');
   if (furnish === 'staged') {
     s += R(bx, fy - 30, 4, 30, '#8a6d4f') + R(bx, fy - 30, w * 0.04, 22, '#8a6d4f', ST(0.6));
@@ -671,27 +745,99 @@ function padRoof([[x0, y0], [xa, ya], [x1]], d) {
   return [[x0 - d * len / rise, y0], [xa, ya - d * len / (xa - x0)], [x1 + d * len / rise, y0]];
 }
 
-// Where each room sits in the cutaway, by style.
+// Where each room sits in the cutaway, by style, so each looks like itself inside: a colonial two stories, a Ridgeline
+// one with a one-story family room in a wing on its left; a cape with its bedroom up in a half story under the roof,
+// with dormers; a bungalow with the end of its front porch at its left; a ranch with its garage (or carport) at its
+// right, except up the ridge, where the house is wider and fills the frame. A room is [x, y, w, h, kind], and one under
+// the roof has its outline too, from its top left corner.
 function rooms(h) {
-  if (h.stories >= 2) return {
-    roof: [[16, 64], [200, 18], [384, 64]], floors: [[24, 66, 176, 68, 'bedroom'], [202, 66, 174, 68, 'bath'], [24, 138, 176, 68, 'living'], [202, 138, 174, 68, 'kitchen']],
-    base: [24, 214, 352, 72], ground: 208,
+  if (h.stories >= 2) {
+    if (ridge(h)) return {
+      roof: [[82, 64], [237, 18], [392, 64]], floors: [[90, 66, 146, 68, 'bedroom'], [238, 66, 146, 68, 'bath'], [90, 138, 146, 68, 'living'], [238, 138, 146, 68, 'kitchen'], [10, 140, 70, 66, 'family']],
+      base: [90, 214, 294, 72], ground: 208, wing: [4, 134, 82],
+    };
+    return {
+      roof: [[16, 64], [200, 18], [384, 64]], floors: [[24, 66, 176, 68, 'bedroom'], [202, 66, 174, 68, 'bath'], [24, 138, 176, 68, 'living'], [202, 138, 174, 68, 'kitchen']],
+      base: [24, 214, 352, 72], ground: 208,
+    };
+  }
+  if (h.style === 'cape') return {
+    roof: [[14, 98], [200, 22], [386, 98]],
+    floors: [[22, 100, 126, 104, 'living'], [150, 100, 130, 104, 'kitchen'], [282, 100, 96, 104, 'bath'], [100, 46, 200, 52, 'bedroom', [[0, 52], [0, 20], [50, 0], [150, 0], [200, 20], [200, 52]]]],
+    base: [22, 214, 356, 72], ground: 208, dormers: [104, 268],
   };
-  const apex = h.style === 'cape' ? 22 : h.style === 'bungalow' ? 36 : 50;
-  return {
-    roof: [[14, 98], [200, apex], [386, 98]], floors: [[22, 100, 98, 104, 'living'], [122, 100, 104, 104, 'kitchen'], [228, 100, 70, 104, 'bath'], [300, 100, 78, 104, 'bedroom']],
+  if (h.style === 'bungalow') return {
+    roof: [[60, 98], [222, 36], [384, 98]], floors: [[68, 100, 84, 104, 'living'], [154, 100, 92, 104, 'kitchen'], [248, 100, 62, 104, 'bath'], [312, 100, 66, 104, 'bedroom']],
+    base: [68, 214, 310, 72], ground: 208, porch: true,
+  };
+  if (ridge(h)) return {
+    roof: [[14, 98], [200, 50], [386, 98]], floors: [[22, 100, 98, 104, 'living'], [122, 100, 104, 104, 'kitchen'], [228, 100, 70, 104, 'bath'], [300, 100, 78, 104, 'bedroom']],
     base: [22, 214, 356, 72], ground: 208,
+  };
+  return {
+    roof: [[14, 98], [175, 50], [336, 98]], floors: [[22, 100, 86, 104, 'living'], [110, 100, 92, 104, 'kitchen'], [204, 100, 62, 104, 'bath'], [268, 100, 60, 104, 'bedroom']],
+    base: [22, 214, 306, 72], ground: 208, garage: feat(h, 'Carport, no garage') ? 'carport' : 'garage',
   };
 }
 
-const ROOM_AREA = { living: 'floors', kitchen: 'kitchen', bath: 'baths', bedroom: 'paint' };
-export const ROOM_LABEL = { living: 'Living room', kitchen: 'Kitchen', bath: 'Bathroom', bedroom: 'Bedroom' };
+const ROOM_AREA = { living: 'floors', kitchen: 'kitchen', bath: 'baths', bedroom: 'paint', family: 'floors' };
+export const ROOM_LABEL = { living: 'Living room', kitchen: 'Kitchen', bath: 'Bathroom', bedroom: 'Bedroom', family: 'Family room' };
 
-function roomArt(kind, w, hgt, lv, r, furnish, floor) {
+function roomArt(kind, w, hgt, lv, r, furnish, floor, half) {
   if (kind === 'kitchen') return kitchen(w, hgt, lv.kitchen, lv.paint, r);
   if (kind === 'bath') return bath(w, hgt, lv.baths, lv.paint, r);
-  if (kind === 'living') return living(w, hgt, lv.floors, lv.paint, r, furnish, floor);
-  return bedroom(w, hgt, lv.floors, lv.paint, r, furnish);
+  if (kind === 'living' || kind === 'family') return living(w, hgt, lv.floors, lv.paint, r, furnish, floor);
+  return bedroom(w, hgt, lv.floors, lv.paint, r, furnish, half);
+}
+
+// What stands beside the cutaway, cut off by its edge: a bungalow's front porch at the left (its deck on piers, a
+// tapered column, the porch roof), a ranch's garage at the right (a car's nose, shelves and the door's track) or its
+// carport (posts under a roof, the back yard through it), and a Ridgeline colonial's one-story wing (its shell and low
+// roof; the family room in it is drawn with the rooms).
+function stubs(h, lay, lv, c) {
+  let s = '';
+  const g = lay.ground;
+  if (lay.porch) {
+    s += R(0, g - 10, 62, 6, '#c9b89a', ST(0.8)) + [6, 40].map(x => R(x, g - 4, 9, 6, '#9c5b48', ST(0.6))).join('');
+    for (let x = 4; x < 62; x += 8) s += L(x, g - 10, x, g - 4, '#b3a283', 0.5);
+    for (const x of [12, 46]) s += R(x - 6, g - 34, 14, 24, '#9c5b48', ST(0.8)) + P([[x - 4, g - 34], [x + 6, g - 34], [x + 4, 128], [x - 2, 128]], c.trim, ST(0.8));
+    s += R(0, 122, 62, 6, c.trim, ST(0.8)) + P([[0, 120], [62, 104], [62, 112], [0, 128]], lv.roof >= 5 ? '#4b5259' : shade(c.roof, -0.05), ST(1));
+    if (lv.curb >= 4) s += R(22, g - 22, 14, 3, '#7a5b42') + R(23, g - 19, 2, 9, '#5b4030') + R(33, g - 19, 2, 9, '#5b4030') + R(22, g - 30, 3, 9, '#7a5b42');
+  }
+  if (lay.garage === 'garage') {
+    s += P([[340, 120], [400, 129], [400, g], [340, g]], '#d6d0c2', ST(1)) + R(340, g - 6, 60, 6, '#bdb6a8');
+    s += P([[334, 112], [400, 122], [400, 130], [334, 120]], lv.roof >= 5 ? '#4b5259' : shade(c.roof, -0.05), ST(1));
+    s += L(346, 140, 400, 140, '#8a8a84', 1.6) + R(370, 136, 12, 7, '#5f5f5a', ST(0.5));
+    s += R(344, 160, 14, 2, '#8a6b48') + R(344, 176, 14, 2, '#8a6b48') + R(346, 152, 5, 8, '#c0392b') + R(352, 154, 4, 6, '#e0b13a') + R(347, 169, 8, 7, '#7a8a6a');
+    // The car's nose, cut off at the edge.
+    const car = ['#7a8f9c', '#a33a2c', '#3f4a52', '#c9c3b6'][Math.abs(h.id) % 4];
+    s += PATH(`M400 ${g - 30} L382 ${g - 30} Q372 ${g - 29} 368 ${g - 22} L364 ${g - 18} Q362 ${g - 12} 366 ${g - 8} L400 ${g - 8}Z`, car, ST(0.9));
+    s += PATH(`M400 ${g - 30} L386 ${g - 30} L380 ${g - 40} L400 ${g - 40}Z`, '#bcd0d6', ST(0.7)) + C(386, g - 8, 6, '#2b2b2b', ST(0.6)) + C(386, g - 8, 2.4, '#9a9a94') + R(364, g - 20, 6, 3, '#f4f0d0');
+  }
+  if (lay.garage === 'carport') {
+    s += R(340, g - 6, 60, 6, '#bdb6a8') + P([[334, 112], [400, 122], [400, 130], [334, 120]], lv.roof >= 5 ? '#4b5259' : shade(c.roof, -0.05), ST(1));
+    for (const x of [346, 390]) s += R(x - 2.5, 122 + (x - 334) * 10 / 66, 5, g - 6 - 122 - (x - 334) * 10 / 66, c.trim, ST(0.7));
+    s += R(372, g - 22, 10, 16, '#4f5a52', ST(0.6)) + R(370, g - 24, 14, 3, '#3f4a42');
+  }
+  if (lay.wing) {
+    const [wx, wy, ww] = lay.wing;
+    s += R(wx, wy, ww, g - wy, '#f1ece2', ST(1.2));
+    s += P([[wx, wy], [wx + ww, wy - 22], [wx + ww, wy]], '#e3d4b8') + P([[wx - 6, wy + 2], [wx + ww, wy - 26], [wx + ww, wy - 18], [wx, wy - 2]], lv.roof >= 5 ? '#4b5259' : shade(c.roof, lv.roof <= 1 ? 0.12 : 0), ST(1));
+  }
+  return s;
+}
+// The cape's dormers, on its roof's two slopes over the half story, each with its window and little roof.
+function dormers(lay, lv, c) {
+  const [[x0, y0], [xa, ya], [x1]] = lay.roof;
+  const outer = x => (x < xa ? y0 + 3 - (x - (x0 - 6)) * (y0 + 3 - (ya - 6)) / (xa - (x0 - 6)) : y0 + 3 - ((x1 + 6) - x) * (y0 + 3 - (ya - 6)) / ((x1 + 6) - xa));
+  let s = '';
+  for (const x of lay.dormers) {
+    const lo = Math.max(outer(x), outer(x + 28)) + 2;
+    s += P([[x, lo], [x, ya + 12], [x + 28, ya + 12], [x + 28, lo]], c.siding, ST(1));
+    s += winDraw(x + 7, ya + 17, 14, 12, lv.paint);
+    s += P([[x - 4, ya + 14], [x + 14, ya + 1], [x + 32, ya + 14]], lv.roof >= 5 ? '#4b5259' : lv.roof <= 1 ? shade(c.roof, 0.12) : c.roof, ST(1));
+  }
+  return s;
 }
 
 // opts: furnish ('old' | 'empty' | 'staged'), tappable, progress ({ area: 0..1 }), issues ([{ area, name }]), selected.
@@ -703,15 +849,18 @@ export function cutaway(h, lv, opts = {}) {
   s += R(0, lay.ground, 400, 92, '#8b6a4a');
   for (let i = 0; i < 70; i++) s += C(r() * 400, lay.ground + 4 + r() * 88, 0.6 + r() * 1.2, '#a5835f');
   s += R(0, lay.ground - 4, 400, 5, GRASS[lv.curb]);
-  // The shell
-  const [, , , base] = lay.roof;
-  void base;
+  // What stands beside it, then the shell
+  const c = huesOf(h);
+  s += stubs(h, lay, lv, c);
   const [bx, by, bw, bh] = lay.base;
   s += R(bx - 6, lay.floors[0][1] - 2, bw + 12, lay.ground - lay.floors[0][1] + 2, '#f1ece2', ST(1.2));
-  s += atticDraw(lay.roof, lv.roof, huesOf(h).roof);
-  for (const [x, y, w, hgt, kind] of lay.floors) {
-    s += `<svg x="${x}" y="${y}" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" overflow="hidden">${roomArt(kind, w, hgt, lv, r, opts.furnish)}</svg>`;
-    s += R(x, y, w, hgt, 'none', ST(1.2));
+  s += atticDraw(lay.roof, lv.roof, c.roof);
+  if (lay.dormers) s += dormers(lay, lv, c);
+  for (const [x, y, w, hgt, kind, shape] of lay.floors) {
+    // A room under the roof is cut to its outline.
+    const cid = shape && id('room'), art = roomArt(kind, w, hgt, lv, r, opts.furnish, undefined, !!shape);
+    s += `<svg x="${x}" y="${y}" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}" overflow="hidden">${shape ? `<clipPath id="${cid}">${P(shape, '#000')}</clipPath><g clip-path="url(#${cid})">${art}</g>` : art}</svg>`;
+    s += shape ? P(shape.map(([px, py]) => [x + px, y + py]), 'none', ST(1.2)) : R(x, y, w, hgt, 'none', ST(1.2));
   }
   s += R(bx - 6, by - 6, bw + 12, bh + 10, '#8f8a80', ST(1.2));
   s += `<svg x="${bx}" y="${by}" width="${bw}" height="${bh}" viewBox="0 0 ${bw} ${bh}" overflow="hidden">${basement(bw, bh, lv, r)}</svg>`;
@@ -721,10 +870,15 @@ export function cutaway(h, lv, opts = {}) {
   const [[ex0, eaveY], [eax, eay], [ex1]] = lay.roof, atticY = eaveY - 8;
   const inset = (eaveY - (atticY - 7)) / (eaveY - (eay + 8));
   const atticX = (n, right = false) => (right ? ex1 - 6 - inset * (ex1 - 6 - eax) - 9 : ex0 + 6 + inset * (eax - ex0 - 6) + 9 + (n - 1) * 16);
-  // Work in progress, issues, and the places you can tap.
-  const regions = [...lay.floors.map(([x, y, w, hgt, kind]) => ({ area: ROOM_AREA[kind], x, y, w, h: hgt, label: ROOM_LABEL[kind] })),
-    { area: 'roof', x: 30, y: lay.roof[1][1], w: 340, h: lay.roof[0][1] - lay.roof[1][1], label: 'Roof' },
+  // Work in progress, issues, and the places you can tap. A room under the roof comes after the roof, so its tap area
+  // is on top of the roof's; its outline (pts) is where it's hatched or outlined, and its marks go in from its slopes.
+  const room = ([x, y, w, hgt, kind, shape]) => ({ area: ROOM_AREA[kind], x, y, w, h: hgt, label: ROOM_LABEL[kind], pts: shape && shape.map(([px, py]) => [x + px, y + py]) });
+  const halfRoom = lay.floors.find(fl => fl[5]);
+  const regions = [...lay.floors.filter(fl => !fl[5]).map(room),
+    { area: 'roof', x: lay.roof[0][0] + 16, y: lay.roof[1][1], w: lay.roof[2][0] - lay.roof[0][0] - 32, h: lay.roof[0][1] - lay.roof[1][1], label: 'Roof' },
+    ...(halfRoom ? [room(halfRoom)] : []),
     ...Object.entries(BASEMENT_SLICES).map(([area, [lo, hi]]) => ({ area, x: bx + bw * lo, y: by, w: bw * (hi - lo), h: bh, label: AREAS[area].name }))];
+  const markIn = g => (g.pts ? g.w / 4 : 0);
   if (opts.progress) {
     for (const g of regions) {
       const p = opts.progress[g.area];
@@ -735,13 +889,16 @@ export function cutaway(h, lv, opts = {}) {
         if (p > 0) {
           const hid = id('hatch');
           s += `<defs><pattern id="${hid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="8" fill="#f2c230" opacity=".28"/></pattern></defs>`;
-          if (g.area !== 'roof') s += R(g.x, g.y, g.w, g.h, `url(#${hid})`);
-        } else if (g.area !== 'roof') s += R(g.x + 2, g.y + 2, g.w - 4, g.h - 4, 'none', 'stroke="#f2c230" stroke-width="1.4" stroke-dasharray="4 3" rx="2"');
+          if (g.pts) s += P(g.pts, `url(#${hid})`);
+          else if (g.area !== 'roof') s += R(g.x, g.y, g.w, g.h, `url(#${hid})`);
+        } else if (g.pts) s += P(g.pts, 'none', 'stroke="#f2c230" stroke-width="1.4" stroke-dasharray="4 3"');
+        else if (g.area !== 'roof') s += R(g.x + 2, g.y + 2, g.w - 4, g.h - 4, 'none', 'stroke="#f2c230" stroke-width="1.4" stroke-dasharray="4 3" rx="2"');
         const bwid = Math.min(g.w - 10, 60);
-        const yy = g.area === 'roof' ? g.y + g.h - 16 : g.y + g.h - 10;
+        // (The roof's bar, over a half story, goes above it, near the ridge.)
+        const yy = g.area === 'roof' ? (halfRoom ? halfRoom[1] - 7 : g.y + g.h - 16) : g.y + g.h - 10;
         s += R(g.x + (g.w - bwid) / 2, yy, bwid, 5, '#3d352d', 'rx="2.5" opacity=".8"') + R(g.x + (g.w - bwid) / 2 + 1, yy + 1, Math.max(0, (bwid - 2) * p), 3, '#f2c230', 'rx="1.5"');
       } else {
-        const cx = g.area === 'roof' ? atticX(0, true) : g.x + g.w - 10, cy = g.area === 'roof' ? atticY : g.y + 10;
+        const cx = g.area === 'roof' ? atticX(0, true) : g.x + g.w - 10 - markIn(g), cy = g.area === 'roof' ? atticY : g.y + 10;
         s += C(cx, cy, 6, '#2e7d4f', 'stroke="#fff" stroke-width="1.2"') + PATH(`M${cx - 3} ${cy} l2 2.4 l4 -4.6`, 'none', 'stroke="#fff" stroke-width="1.6" stroke-linecap="round"');
       }
     }
@@ -751,14 +908,14 @@ export function cutaway(h, lv, opts = {}) {
     for (const is of opts.issues) {
       const g = regions.find(x => x.area === is.area) || regions[0];
       const n = seen[g.area] = (seen[g.area] || 0) + 1;
-      s += g.area === 'roof' ? flag(atticX(n), atticY, is.name) : flag(g.x + 10 + (n - 1) * 16, g.y + 10, is.name);
+      s += g.area === 'roof' ? flag(atticX(n), atticY, is.name) : flag(g.x + 10 + markIn(g) + (n - 1) * 16, g.y + 10, is.name);
     }
   }
   if (opts.tappable) {
     for (const g of regions) {
       const sel = opts.selected === g.area ? ' sel' : '';
       s += `<g class="hot${sel}" data-act="area" data-area="${esc(g.area)}" tabindex="0" role="button" aria-label="${esc(g.label)}"><title>${esc(g.label)}</title>`;
-      s += g.area === 'roof' ? P(padRoof(lay.roof, 10), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
+      s += g.area === 'roof' ? P(padRoof(lay.roof, 10), 'transparent', 'class="pad"') + P(lay.roof, 'transparent') : g.pts ? P(g.pts, 'transparent') : R(g.x, g.y, g.w, g.h, 'transparent', 'rx="2"');
       s += '</g>';
     }
   }

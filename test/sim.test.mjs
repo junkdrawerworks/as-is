@@ -979,8 +979,9 @@ test('everything drawn in the basement sits in the slice you tap for it', async 
   const A = await import('../js/art.js');
   const S5 = A.BASEMENT_SLICES;
   assert.deepEqual(Object.keys(S5), ['hvac', 'plumbing', 'electric', 'foundation']);
-  // The cutaway's two basements, and a system's sheet (400 by 200, drawn at two thirds and scaled up).
-  for (const [w, hgt] of [[352, 72], [356, 72], [400 / 1.5, 200 / 1.5]]) {
+  // The cutaway's basements (a colonial's, a Ridgeline one's, a ranch's beside its garage, a bungalow's beside its porch,
+  // a cape's and a Ridgeline ranch's), and a system's sheet (400 by 200, drawn at two thirds and scaled up).
+  for (const [w, hgt] of [[352, 72], [294, 72], [306, 72], [310, 72], [356, 72], [400 / 1.5, 200 / 1.5]]) {
     for (let n = 0; n <= 5; n++) {
       for (const mix of [n, 5 - n]) {
         const lv = Object.fromEntries(AREA_IDS.map(a => [a, a === 'foundation' || a === 'electric' ? mix : n]));
@@ -997,14 +998,19 @@ test('everything drawn in the basement sits in the slice you tap for it', async 
   }
   // The cutaway's tap areas are the same slices, and a tappable cutaway is a group of buttons, not a picture.
   const G = S.newGame(31), h = G.listings[0].house;
-  const cut = A.cutaway(h, h.levels, { tappable: true });
-  assert.match(cut, /^<svg [^>]*role="group" aria-label="[^"]+"/);
+  assert.match(A.cutaway(h, h.levels, { tappable: true }), /^<svg [^>]*role="group" aria-label="[^"]+"/);
   assert.match(A.cutaway(h, h.levels, {}), /^<svg [^>]*role="img"/);
-  const base = h.stories >= 2 ? [24, 352] : [22, 356];
-  for (const [area, [lo, hi]] of Object.entries(S5)) {
-    const m = cut.match(new RegExp(`data-area="${area}"[^>]*>(?:<title>[^<]*</title>)<rect x="([\\d.]+)" y="[\\d.]+" width="([\\d.]+)"`));
-    assert.ok(m, `no tap area for ${area}`);
-    assert.ok(Math.abs(+m[1] - (base[0] + lo * base[1])) < 0.11 && Math.abs(+m[2] - (hi - lo) * base[1]) < 0.11, `${area}'s tap area is ${m[1]}+${m[2]}, not its slice`);
+  // Each style's basement, wherever its house stands in the frame.
+  for (const [style, hood] of [['colonial', 'brookfield'], ['colonial', 'ridgeline'], ['ranch', 'maple'], ['ranch', 'ridgeline'], ['bungalow', 'railside'], ['cape', 'railside']]) {
+    const hs = { ...h, style, hood, stories: style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1, features: [] };
+    const cut = A.cutaway(hs, h.levels, { tappable: true }), b = cut.match(/<svg x="([\d.]+)" y="214" width="([\d.]+)" height="72"/);
+    assert.ok(b, `${style} in ${hood}: no basement`);
+    const base = [+b[1], +b[2]];
+    for (const [area, [lo, hi]] of Object.entries(S5)) {
+      const m = cut.match(new RegExp(`data-area="${area}"[^>]*>(?:<title>[^<]*</title>)<rect x="([\\d.]+)" y="[\\d.]+" width="([\\d.]+)"`));
+      assert.ok(m, `no tap area for ${area}`);
+      assert.ok(Math.abs(+m[1] - (base[0] + lo * base[1])) < 0.11 && Math.abs(+m[2] - (hi - lo) * base[1]) < 0.11, `${style} in ${hood}: ${area}'s tap area is ${m[1]}+${m[2]}, not its slice`);
+    }
   }
 });
 
@@ -1048,13 +1054,16 @@ test('the sign, the house number, a narrow bath, stone and efflorescence are dra
   // The cape's number plate below its eave (the eave is at 139, its gutter just under).
   const cape = A.exterior(house('cape', 1), lv(4));
   assert.ok(+cape.match(/<rect x="[\d.]+" y="([\d.]+)" width="12" height="6" fill="#2b2b2b"/)[1] > 145, 'the cape\'s house number sits on the gutter');
-  // A one-story bath (70 units wide) at its best: two mirrors side by side inside the room, the spout clear of the toilet.
-  const cut = A.cutaway(house('ranch', 1), lv(5), {}), bath = cut.match(/<svg x="228" y="100" width="70" height="104"[^>]*>(.*?)<\/svg>/)[1];
-  const mirrors = [...bath.matchAll(/<ellipse cx="([\d.]+)" cy="[\d.]+" rx="([\d.]+)" ry="[\d.]+" fill="#cfe0e6"/g)].map(m => [+m[1] - +m[2], +m[1] + +m[2]]);
-  assert.equal(mirrors.length, 2);
-  assert.ok(mirrors[0][1] <= mirrors[1][0] && mirrors[1][1] <= 70, `the mirrors overlap or run out of the room: ${JSON.stringify(mirrors)}`);
-  const spout = +bath.match(/<path d="M([\d.]+) [\d.]+ l0 [^"]*" fill="none" stroke="#c8a24a"/)[1];
-  assert.ok(spout <= 70 * 0.47 - 6 - 2, `the spout at ${spout} runs into the toilet`);
+  // A one-story bath at its best, in the narrowest there is (62 units, a ranch's beside its garage and a bungalow's beside
+  // its porch): two mirrors side by side inside the room, the spout clear of the toilet.
+  for (const [style, x] of [['ranch', 204], ['bungalow', 248]]) {
+    const cut = A.cutaway(house(style, 1), lv(5), {}), bath = cut.match(new RegExp(`<svg x="${x}" y="100" width="62" height="104"[^>]*>(.*?)</svg>`))[1];
+    const mirrors = [...bath.matchAll(/<ellipse cx="([\d.]+)" cy="[\d.]+" rx="([\d.]+)" ry="[\d.]+" fill="#cfe0e6"/g)].map(m => [+m[1] - +m[2], +m[1] + +m[2]]);
+    assert.equal(mirrors.length, 2);
+    assert.ok(mirrors[0][1] <= mirrors[1][0] && mirrors[1][1] <= 62, `${style}: the mirrors overlap or run out of the room: ${JSON.stringify(mirrors)}`);
+    const spout = +bath.match(/<path d="M([\d.]+) [\d.]+ l0 [^"]*" fill="none" stroke="#c8a24a"/)[1];
+    assert.ok(spout <= 62 * 0.47 - 6 - 2, `${style}: the spout at ${spout} runs into the toilet`);
+  }
   // Stone veins short and sideways; efflorescence short drips.
   const veins = [...A.detail(house('ranch', 1), lv(5), 'kitchen').matchAll(/<line x1="([\d.]+)" y1="[\d.]+" x2="(-?[\d.]+)" y2="[\d.]+" stroke="#cbc6bc"/g)].map(m => Math.abs(+m[2] - +m[1]));
   assert.ok(veins.length > 20 && veins.every(d => d >= 5.9 && d <= 14.1), `veins: ${veins.length}, ${Math.min(...veins)}-${Math.max(...veins)} sideways`);
@@ -4264,4 +4273,84 @@ test('every hidden problem has its own drawing, on the sheet that finds it and o
   d.pending = { kind: 'inspection', asked: false, found: ['knob', 'sewer', 'hx'].map(iid => ({ iid, name: ISSUES[iid].name, cost: 3000 })) };
   const report = V.sheetHTML(V.decision(G, {}));
   for (const iid of ['knob', 'sewer', 'hx']) assert.ok(report.includes(`<li><span class="pic">${A.problem(d.house, d.levels, iid, { decorative: true })}</span><span>${ISSUES[iid].name}`), `${iid}: not drawn on the inspection report`);
+});
+
+// Each house style looks like itself, and what a listing names shows: in the cutaway, the cape's bedroom is up in a
+// half story under the roof with dormers (its tap area on top of the roof's, and its marks in from its slopes), a
+// bungalow has the end of its porch at its left, a ranch its garage at its right (a carport when the listing says so),
+// a Ridgeline ranch is wider and fills the frame, and a Ridgeline colonial has a family room in a wing. Outside, the
+// carport, a Brookfield colonial's three-car garage, a Ridgeline colonial's wing and a Ridgeline ranch's front gable,
+// and a detached garage set back on the side away from the tree, with the sign clear of the tree and of every garage.
+test('each house style looks like itself, and the garages a listing names are drawn', async () => {
+  const A = await import('../js/art.js');
+  const lv = n => Object.fromEntries(AREA_IDS.map(a => [a, n]));
+  const house = (style, hood, fs = [], tree = 1) => ({ id: 3, style, hood, stories: style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1, address: '42 Depot St', features: fs.map(x => [x, 0]), colors: { siding: '#c9b48f', trim: '#f4efe4', roof: '#5b5550', door: '#7a3b2e', bold: '#1f3a5f', tree } });
+  const kinds = [['ranch', 'maple'], ['ranch', 'maple', ['Carport, no garage']], ['ranch', 'ridgeline'], ['colonial', 'brookfield'], ['colonial', 'brookfield', ['Three-car garage']], ['colonial', 'ridgeline'], ['bungalow', 'railside'], ['bungalow', 'railside', ['Detached garage']], ['cape', 'railside'], ['cape', 'railside', ['Detached garage']]];
+  const hot = (svg, area) => [...svg.matchAll(new RegExp(`<g class="hot[^"]*" data-act="area" data-area="${area}"[^>]*aria-label="([^"]+)"><title>[^<]*</title>(<(?:rect|polygon)[^>]*>)`, 'g'))].map(m => ({ label: m[1], shape: m[2], at: m.index }));
+  // Everything drawn well, with every id its own, at every level, with the tree either side.
+  for (const [style, hood, fs] of kinds) for (const tree of [0, 1]) for (let n = 0; n <= 5; n++) {
+    const h = house(style, hood, fs, tree);
+    for (const svg of [A.exterior(h, lv(n), { phase: 'listed', tappable: true }), A.cutaway(h, lv(n), { tappable: true, furnish: 'staged', progress: { paint: 0.5, roof: 0.3, floors: 1 } }), A.detail(h, lv(n), 'roof')]) {
+      assert.equal(wellFormed(svg), '', `${style} in ${hood} ${fs || ''}: not well-formed`);
+      assert.ok(!svg.includes('NaN') && !svg.includes('undefined'), `${style} in ${hood}: a number went bad`);
+      const ids = [...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+      assert.equal(new Set(ids).size, ids.length, `${style} in ${hood}: an id used twice`);
+    }
+  }
+  // The cape's half story: the bedroom above the eave, cut to its sloping ceiling, its tap area after the roof's (so on
+  // top of it) and tall enough for a thumb (52 units, 44 px on a phone); two dormer windows; its flag and the roof's bar
+  // where they belong.
+  const cape = A.cutaway(house('cape', 'railside'), lv(2), { tappable: true, issues: [{ area: 'paint', name: 'One' }], progress: { roof: 0.5 } });
+  const [bed] = hot(cape, 'paint'), [roofHot] = hot(cape, 'roof');
+  assert.equal(bed.shape, '<polygon points="100,98 100,66 150,46 250,46 300,66 300,98" fill="transparent" />', 'the cape\'s bedroom isn\'t in the half story');
+  assert.ok(bed.at > roofHot.at, 'the roof\'s tap area is over the cape\'s bedroom');
+  assert.equal((cape.match(/<rect x="(109|273)" y="37" width="18" height="16"/g) || []).length, 2, 'no dormer windows');
+  const flagAt = cape.match(/<g class="flag"><rect x="([\d.]+)" y="([\d.]+)"/).slice(1).map(Number);
+  assert.ok(flagAt[0] >= 150 && flagAt[0] + 14 <= 250 && flagAt[1] >= 46, `the bedroom's flag at ${flagAt} is under the slope`);
+  const bar = cape.match(/<rect x="([\d.]+)" y="([\d.]+)" width="60" height="5" fill="#3d352d"/).slice(1).map(Number);
+  assert.ok(bar[1] + 5 <= 46 && bar[0] >= 166 && bar[0] + 60 <= 234, `the roof's bar at ${bar} isn't above the half story, inside the roof`);
+  // The other one-story bedrooms are on the main floor, rectangles.
+  for (const [style, hood] of [['ranch', 'maple'], ['bungalow', 'railside']]) assert.match(hot(A.cutaway(house(style, hood), lv(2), { tappable: true }), 'paint')[0].shape, /^<rect x="[\d.]+" y="100"/);
+  // What stands beside each cutaway, and how wide the house is.
+  const cut = (style, hood, fs) => A.cutaway(house(style, hood, fs), lv(3), { tappable: true });
+  const shell = svg => +svg.match(/<rect x="[\d.]+" y="(?:64|98)" width="([\d.]+)" height="[\d.]+" fill="#f1ece2"/)[1];
+  const car = svg => /<path d="M400 178 L382 178/.test(svg), posts = svg => (svg.match(/<rect x="(343\.5|387\.5)" y="[\d.]+" width="5"/g) || []).length;
+  assert.ok(car(cut('ranch', 'maple')) && !posts(cut('ranch', 'maple')), 'a ranch has no garage beside it');
+  assert.ok(!car(cut('ranch', 'maple', ['Carport, no garage'])) && posts(cut('ranch', 'maple', ['Carport, no garage'])) === 2, 'a ranch with a carport has a garage beside it');
+  assert.ok(!car(cut('ranch', 'ridgeline')) && shell(cut('ranch', 'ridgeline')) > shell(cut('ranch', 'maple')) + 40, 'a Ridgeline ranch isn\'t wider');
+  assert.match(cut('bungalow', 'railside'), /<polygon points="8,174 18,174 16,128 10,128" fill="#f4efe4"/, 'a bungalow has no porch');
+  const fam = hot(cut('colonial', 'ridgeline'), 'floors');
+  assert.deepEqual(fam.map(x => x.label), ['Living room', 'Family room'], 'a Ridgeline colonial has no family room, or it doesn\'t open Floors');
+  assert.deepEqual(hot(cut('colonial', 'brookfield'), 'floors').map(x => x.label), ['Living room']);
+  // Outside.
+  const ext = (style, hood, fs, tree = 1) => A.exterior(house(style, hood, fs, tree), lv(4), { phase: 'listed' });
+  const doors = svg => (svg.match(/<rect x="[\d.]+" y="164" width="33" height="34" fill="#f1ede4"/g) || []).length;
+  assert.match(ext('ranch', 'maple'), /width="62" height="54" fill="#f1ede4"/, 'a ranch without a carport has no garage');
+  assert.ok(!/width="62" height="54" fill="#f1ede4"/.test(ext('ranch', 'maple', ['Carport, no garage'])) && /width="62" height="48" fill="#8b857a"/.test(ext('ranch', 'maple', ['Carport, no garage'])), 'the carport is drawn as a garage');
+  assert.equal(doors(ext('colonial', 'brookfield', ['Three-car garage'])), 3, 'no three-car garage');
+  assert.equal(doors(ext('colonial', 'brookfield')), 0);
+  const body = svg => +svg.match(/<rect x="([\d.]+)" y="92" width="170" height="106"/)[1];
+  assert.ok(body(ext('colonial', 'ridgeline')) > body(ext('colonial', 'brookfield')) && /width="80" height="58"/.test(ext('colonial', 'ridgeline')), 'a Ridgeline colonial has no wing');
+  assert.ok(ext('ranch', 'ridgeline').length > ext('ranch', 'maple').length && /<polygon points="58,132 106,96 154,132"/.test(ext('ranch', 'ridgeline')), 'a Ridgeline ranch has no front gable');
+  for (const style of ['bungalow', 'cape']) for (const tree of [0, 1]) {
+    const svg = ext(style, 'railside', ['Detached garage'], tree), gx = tree % 2 ? 318 : 20;
+    assert.match(svg, new RegExp(`<rect x="${gx}" y="156" width="62" height="34"`), `${style}: no detached garage on the side away from the tree`);
+  }
+  // The sign clear of the tree, of any garage and of the wing, wherever they are.
+  for (const [style, hood, fs] of kinds) for (const tree of [0, 1]) {
+    const svg = ext(style, hood, fs, tree), cx = +svg.match(/<text x="([\d.]+)" y="184"[^>]*>FOR SALE</)[1], board = [cx - 24, cx + 24], tx = tree % 2 ? 30 : 372;
+    assert.ok(board[1] < tx - 30 || board[0] > tx + 30, `${style} in ${hood} ${fs || ''}, tree at ${tx}: the sign is on the tree`);
+    const clear = [...svg.matchAll(/<rect x="([\d.]+)" y="(?:156|164)" width="(62|33)" height="(?:34|26|34)"/g)].map(m => [+m[1], +m[1] + +m[2]]);
+    for (const [a, b] of clear) assert.ok(board[1] <= a || board[0] >= b, `${style} in ${hood} ${fs || ''}: the sign covers a garage door`);
+  }
+  // The roof's work bar on the roof and the yard's on the lawn, for a house moved over for its wing or garage too.
+  const inTri = ([a, b, c], [x, y]) => { const d = [[a, b], [b, c], [c, a]].map(([p, q]) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])); return d.every(v => v >= 0) || d.every(v => v <= 0); };
+  for (const [style, hood, fs] of kinds) {
+    const h = house(style, hood, fs), svg = A.exterior(h, lv(2), { phase: 'reno', progress: { roof: 0.4, curb: 0.5 } });
+    // (The house's own roof: the widest triangle, not a garage's or a wing's.)
+    const roof = [...svg.matchAll(/<clipPath id="[^"]+"><polygon points="([^"]+)"\/>/g)].map(m => m[1].split(' ').map(p => p.split(',').map(Number))).filter(t => t.length === 3).sort((a, b) => (b[2][0] - b[0][0]) - (a[2][0] - a[0][0]))[0];
+    const bars = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="40" height="5" fill="#3d352d"/g)].map(m => [+m[1], +m[2]]);
+    assert.ok([[0, 0], [40, 0], [0, 5], [40, 5]].every(([dx, dy]) => inTri(roof, [bars[0][0] + dx, bars[0][1] + dy])), `${style} in ${hood}: the roof's bar isn't on the roof`);
+    assert.ok(bars[1][1] > 198 && bars[1][1] + 5 < 232, `${style} in ${hood}: the yard's bar isn't on the lawn`);
+  }
 });

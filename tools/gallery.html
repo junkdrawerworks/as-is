@@ -29,6 +29,19 @@ if (what === 'problems') {
     for (const n of lvs) Object.keys(styles).forEach((st, i) => { html += `<div>${problem(house(st, i), lv(n), p)}<small>${st} ${n}</small></div>`; });
     html += '</div>';
   }
+} else if (what === 'kinds') {
+  // ?what=kinds: what a listing can name that changes the house (a carport, a three-car or detached garage) and a
+  // Ridgeline house, outside and in, at two levels (?lv=a,b), with the sale sign and the tree on either side.
+  const lvs = (q.get('lv') || '1,4').split(',').map(Number);
+  const kinds = [['ranch', 'maple', []], ['ranch', 'maple', ['Carport, no garage']], ['ranch', 'ridgeline', []], ['colonial', 'brookfield', []], ['colonial', 'brookfield', ['Three-car garage']], ['colonial', 'ridgeline', []], ['bungalow', 'railside', []], ['bungalow', 'railside', ['Detached garage']], ['cape', 'railside', []], ['cape', 'railside', ['Detached garage']]];
+  kinds.forEach(([st, hood, fs], i) => {
+    html += `<h3>${st}, ${hood}${fs.length ? `, ${fs.join(', ')}` : ''}</h3><div class="row">`;
+    for (const tree of [0, 1]) for (const n of lvs) {
+      const h = { ...house(st, i), hood, features: fs.map(f => [f, 0]), colors: { ...house(st, i).colors, tree } };
+      html += `<div>${exterior(h, lv(n), { phase: n >= 4 ? 'listed' : '' })}<small>tree ${tree % 2 ? 'left' : 'right'}, ${n}</small></div><div>${cutaway(h, lv(n), { furnish: n >= 4 ? 'staged' : 'old' })}</div>`;
+    }
+    html += '</div>';
+  });
 } else if (what === 'flags') {
   // ?what=flags: issue flags where they land. Outside, the roof's and the front's (an inside problem draws nothing
   // there); the roof's detail; the cutaway's roof flag and check mark in the attic; and each area's detail.
@@ -64,7 +77,8 @@ if (what === 'problems') {
   // A one-story house's narrow bathroom in the cutaway, close up: where the double vanity's mirrors and the tub's spout
   // have the least room.
   html += '<h3>one-story bath, in the cutaway</h3><div class="row">';
-  for (const st of ['ranch', 'bungalow', 'cape']) for (const n of [1, 5]) html += `<div>${cutaway(house(st, 1), lv(n), { furnish: n === 5 ? 'staged' : 'old' }).replace('viewBox="0 0 400 300"', 'viewBox="224 96 78 112"')}<small>${st} ${n}</small></div>`;
+  const bathAt = { ranch: '200 96 70 112', bungalow: '244 96 70 112', cape: '278 96 104 112' };
+  for (const st of ['ranch', 'bungalow', 'cape']) for (const n of [1, 5]) html += `<div>${cutaway(house(st, 1), lv(n), { furnish: n === 5 ? 'staged' : 'old' }).replace('viewBox="0 0 400 300"', `viewBox="${bathAt[st]}"`)}<small>${st} ${n}</small></div>`;
   html += '</div>';
 }
 document.getElementById('out').innerHTML = html;
