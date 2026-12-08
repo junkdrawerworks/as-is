@@ -6,9 +6,33 @@ export const GOAL = 1000000;
 export const START_DATE = Date.UTC(2027, 2, 1); // the first Monday of March 2027
 export const BROKE_BELOW = 20000; // with no house and less than this, no lender will touch you
 // The hard-money lender starts small and lends on bigger houses as you prove yourself: on houses priced up to caps[0]
-// until you've sold sold[0] at a profit (over $2,000 made, the ledger's Flipped or Thin), up to caps[1] until sold[1],
-// then on anything. Cash still buys anything.
+// (or the run's mode's lend: see MODES) until you've sold sold[0] at a profit (over $2,000 made, the ledger's Flipped
+// or Thin), up to caps[1] until sold[1], then on anything. Cash still buys anything.
 export const LENDER = { caps: [225000, 425000], sold: [2, 4] };
+
+// How hard a run is, chosen on Start a run and kept on the run (G.mode). Each is a handful of numbers the rules read;
+// none adds a rule. cash: what you start with. ask: sellers' asking prices, against Hard's. give: what a seller takes at
+// the least, against Hard's (under 1, they come down further). hidden: the odds of each hidden problem, against Hard's.
+// credits: what a buyer's inspector asks for, against Hard's. lend: what the hard-money lender lends on until your first
+// sales at a profit (LENDER's first cap). maple: the share of the starter houses dealt in Maple Heights rather than
+// Railside, whose old houses hide the costliest problems. coach: the guided first flip is on when the run starts. A run saved before there were modes has none, and plays by Hard's numbers, which are the game's
+// as it was then (and its start, START_CASH).
+export const MODES = {
+  easy: {
+    name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.5, coach: true,
+    line: 'Sellers come down more, walls hide less, and buyers ask for less.',
+  },
+  standard: {
+    name: 'As-Is', cash: 110000, ask: 0.97, give: 0.985, hidden: 0.85, credits: 0.85, lend: 225000, maple: 0.5, coach: false,
+    line: 'The game as it\'s meant to be played: some flips lose money, for real reasons.',
+  },
+  hard: {
+    name: 'Hard', cash: 110000, ask: 1, give: 1, hidden: 1, credits: 1, lend: 225000, maple: 0.5, coach: false,
+    line: 'Firm sellers, more hidden problems, and buyers who ask for more.',
+  },
+};
+export const MODE_IDS = Object.keys(MODES);
+export const OLD_MODE = 'hard';
 
 // Four neighborhoods. ppsf: what an updated house sells for per square foot when the market index is 1.
 // expect: the finish level buyers here compare against (3 clean, 4 updated, 5 high-end).

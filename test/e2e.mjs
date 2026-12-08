@@ -97,6 +97,11 @@ async function touchSwipe(sel, fx, dx, dy, steps = 8) {
 }
 assert.ok(await page.isVisible('text=Buy it, fix it, sell it'), 'no title screen');
 await page.click('[data-act="new"]');
+// Start a run asks how hard, on one screen with three plain choices; with no past runs, Easier is where to start.
+assert.equal((await page.$$('[data-act="start-run"]')).length, 3, 'Start a run didn\'t ask how hard');
+assert.ok(await page.isVisible('[data-mode="easy"] >> text=Start here'), 'Easier isn\'t marked as the place to start');
+await page.click('[data-act="start-run"][data-mode="standard"]');
+assert.deepEqual(await page.evaluate(() => [window.__asis.G.mode, window.__asis.G.cash, window.__asis.ui.screen]), ['standard', 110000, 'town'], 'choosing As-Is didn\'t start an As-Is run');
 await page.evaluate(seed => { const A = window.__asis; A.G = A.S.newGame(seed); A.commit(); }, SEED);
 assert.ok((await page.$$('.card')).length >= 5, 'no listings');
 // On a phone, the first house for sale is on the first screen, under a line that says what to do first.
@@ -440,6 +445,7 @@ await page.evaluate(() => document.fonts.ready);
 await page.tap('.title [data-act="go"][data-to="record"]');
 assert.ok(await page.isVisible('.flips button'), 'after a reload the finished run\'s record could not be reached');
 await page.tap('.actions [data-act="new-now"]');
+await page.tap('[data-act="start-run"][data-mode="easy"]');
 assert.deepEqual(await page.evaluate(() => [!!window.__asis.G.over, window.__asis.G.flips.length, window.__asis.ui.screen]), [false, 0, 'town'], 'Start a new run on the record did not start one');
 
 // Fits a phone: nothing scrolls sideways.
@@ -474,6 +480,7 @@ for (const [what, text] of [['not JSON', '{"v":1,"cash":'], ['{v:1}', '{"v":1}']
   assert.ok(await p.isVisible('.title >> text=Your saved run couldn\'t be opened. It\'s kept in this browser in case a later version can read it.'), `${what}: the title doesn't say the save couldn't be opened`);
   assert.equal(await stored(p, 'as-is.v1.unreadable'), text, `${what}: the save's text wasn't kept`);
   await p.tap('[data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   assert.ok((await p.$$('.card')).length >= 5, `${what}: Start a run didn't start one`);
   assert.equal(await stored(p, 'as-is.v1.unreadable'), text, `${what}: the kept text was written over`);
   assert.deepEqual(errors, [], `${what}: errors on the page`);
@@ -510,6 +517,7 @@ const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when t
   const { c, p, errors } = await fresh({}, blocked);
   assert.ok(await p.isVisible(`.title >> text=${NO_STORE}`), 'the title doesn\'t say site data isn\'t being kept');
   await p.tap('[data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   assert.equal(await p.$eval('#toast', t => t.textContent), NO_STORE, 'the first save that wasn\'t kept said nothing');
   await p.tap('[data-act="wait"]');
   assert.notEqual(await p.$eval('#toast', t => t.textContent), NO_STORE, 'it said so again on the next save');
@@ -517,6 +525,7 @@ const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when t
   await p.tap('[data-act="title"]');
   await p.tap('[data-act="new"]');
   await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   await p.tap('[data-act="title"]');
   assert.ok(await p.isVisible('.runs >> text=Started over'), 'past runs were lost within the session');
   assert.deepEqual(errors, [], 'errors on the page');
@@ -530,11 +539,13 @@ const NO_STORE = 'This browser isn\'t keeping site data, so this run ends when t
   const { c, p, errors } = await fresh({}, viewer);
   assert.ok(!await p.isVisible(`text=${NO_STORE}`), 'the viewer\'s title says the run ends when the page closes');
   await p.tap('[data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   assert.notEqual(await p.$eval('#toast', t => (t.hidden ? '' : t.textContent)), NO_STORE, 'in the viewer, the first save said it wasn\'t kept');
   await p.evaluate(() => { const A = window.__asis; A.G.flips.push({ address: '1 Test St', hood: 'maple', weeks: 10, profit: 5000, how: 'sold' }); A.commit(); });
   await p.tap('[data-act="title"]');
   await p.tap('[data-act="new"]');
   await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   const seed = await p.evaluate(() => { sessionStorage.setItem('hot', JSON.stringify(window.__snapshot())); return window.__asis.G.seed; });
   await p.reload();
   assert.equal(await p.evaluate(() => window.__asis.G?.seed), seed, 'the viewer\'s snapshot did not hand the run back');
@@ -615,6 +626,7 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   await p.tap('[data-act="title"]');
   await p.tap('[data-act="new"]');
   await p.tap('.confirm [data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="standard"]');
   runs = await runsIn(p);
   assert.deepEqual(runs.map(r => [r.seed, r.result, r.flips, r.end?.result, r.end?.flips]), [[SEED, 'won', 1, 'quit', 2]], 'Start over after a win did not finish its row');
   await p.tap('[data-act="title"]');
@@ -1063,6 +1075,7 @@ else {
   p.on('request', r => { if (!/^(file|data):/.test(r.url())) elsewhere.push(r.url()); });
   await p.goto(pathToFileURL(join(root, 'dist/as-is.html')).href);
   await p.tap('[data-act="new"]');
+  await p.tap('[data-act="start-run"][data-mode="easy"]');
   assert.ok((await p.$$('.card')).length >= 5, 'the one-file copy didn\'t start a run');
   await p.tap('.card');
   assert.ok((await p.$$('svg.art g.hot')).length >= 9, 'the one-file copy didn\'t open a listing');

@@ -2,7 +2,7 @@
 import * as S from './sim.js';
 import { exterior, cutaway, detail, issueList, splitFor } from './art.js';
 import {
-  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, START_CASH,
+  HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, MODES, MODE_IDS,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
 import { tierCost, tierUseful, levelsAfter, planCraft, planCost, round, value, needsPermit, estimateWeeks, crewRate, seasonOf, hmRate, newMarket, HM, COMMISSION, SELL_CLOSING } from './model.js';
@@ -53,7 +53,7 @@ const ICON = {
 
 // ---------- Top bar ----------
 export function header(G, ui) {
-  if (!G || ui.screen === 'title') return '';
+  if (!G || ui.screen === 'title' || ui.screen === 'modes') return '';
   const pct = Math.max(0, Math.min(100, (G.cash / GOAL) * 100));
   const d = G.deal;
   const owed = d?.loan && d.phase !== 'closed' ? d.loan.purchase + d.loan.reno + d.loan.priv : 0;
@@ -79,7 +79,7 @@ export function title(G, ui, runs) {
     <h1>As-Is</h1>
     <p class="tagline">Buy it, fix it, sell it, and see what's left.</p>
     ${slider(exterior(demo, lv(1), { label: 'A rundown bungalow' }), exterior(demo, lv(4), { label: 'The same bungalow, fixed up', phase: 'listed' }), 'Before', 'After', 38)}
-    <p class="lede">You have ${$(START_CASH)} and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell, or go a year with nothing for sale you can finance, and you're out.</p>
+    <p class="lede">You start with cash and a hard-money lender who returns your calls. Find houses in ${TOWN} that are priced right, fix what the neighborhood will pay for, and sell before the carrying costs eat you. Get to ${$(GOAL)}. Fall under ${$(BROKE_BELOW)} with nothing to sell, or go a year with nothing for sale you can finance, and you're out.</p>
     ${ui.unreadable && !G ? `<p class="small muted notice">Your saved run couldn't be opened.${ui.unreadable.kept ? ' It\'s kept in this browser in case a later version can read it.' : ''}</p>` : ''}
     ${ui.noStore ? `<p class="small muted notice">${ui.noStore}</p>` : ''}
     <div class="stack">
@@ -89,14 +89,34 @@ export function title(G, ui, runs) {
       ${G?.over ? '<button class="btn ghost" data-act="go" data-to="record">Your last run\'s record</button>' : ''}
       <button class="btn ghost" data-act="go" data-to="help">How it works</button>
     </div>
-    ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}</p>` : ''}
+    ${runs.length ? `<h3>Past runs</h3>${best ? `<p class="best"><b>Best:</b> ${$(GOAL, { short: true })} in ${(best.weeks / 52).toFixed(1)} years, ${plural(best.flips, 'flip')}${MODES[best.mode] ? `, ${MODES[best.mode].name}` : ''}</p>` : ''}
       <ul class="runs">${runs.slice(0, 8).map(r => `<li>${runLine(r, live && r.seed === G.seed)}</li>`).join('')}</ul>` : ''}
+  </div>`]];
+}
+
+// How hard a new run is: three plain choices on one screen, each starting the run. Easier is marked as the place to
+// start for anyone with no past runs.
+export function modes(G, ui, runs) {
+  const fresh = !runs.length;
+  return [['modes', `<div class="page modes">
+    <button class="back" data-act="title">${ICON.back}<span>Back</span></button>
+    <h2>How hard?</h2>
+    <div class="pick">${MODE_IDS.map(id => {
+      const m = MODES[id];
+      return `<button data-act="start-run" data-mode="${id}"><b>${m.name}${fresh && id === 'easy' ? ' <i class="tag new">Start here</i>' : ''}</b><span>${$(m.cash)} to start. ${m.line}</span></button>`;
+    }).join('')}</div>
+    <p class="small muted">Easier walks you through your first flip; the others offer to.</p>
   </div>`]];
 }
 
 // One past run. A run that made $1M and kept going says how far it went; one that stopped with a house says what it
 // was worth, the house counted at the agent's number less what was owed. The run being played (live) is still going.
+// A run with a mode says it first.
 function runLine(r, live = false) {
+  const line = runText(r, live);
+  return MODES[r.mode] ? `${MODES[r.mode].name} · ${line}` : line;
+}
+function runText(r, live) {
   const short = n => $(n, { short: true }), yrs = w => (w / 52).toFixed(1), e = r.end;
   if (live && r.result === 'won') return `<b>Made ${short(GOAL)}</b> · ${plural(r.flips, 'flip')} · ${yrs(r.weeks)} yrs · still going`;
   const housed = e && Number.isFinite(e.worth) && e.worth !== e.cash;
@@ -120,6 +140,7 @@ export function help(G) {
   return [['help', `<div class="page prose">
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
+    <p><b>How hard.</b> You choose when you start a run: Easier (${$(MODES.easy.cash)} to start, sellers who come down more, fewer hidden problems, buyers who ask for less), As-Is, or Hard (firm sellers, more hidden problems, buyers who ask for more).</p>
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
     <p><b>The market.</b> It moves in stretches of one to three years, each with a headline when it turns: steady, a boom (prices climb fast, more hot listings and bidding wars), cooling (prices slip, more motivated sellers and price cuts) and now and then a bust. Mortgage rates move buyers, and the hard-money rate moves with them.</p>
     <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
@@ -834,7 +855,7 @@ function rentLine(rt) {
 // the credits a buyer's inspector will want for what's known. It follows the typing (data-live).
 // Before you've owned it 91 days, where FHA buyers shop, the weeks count the wait for them (sellWeeks) and say so.
 function saleLine(G, d, price, stage) {
-  const weeks = S.sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week)), credits = S.expectedCredits(d);
+  const weeks = S.sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week)), credits = S.expectedCredits(d, d.levels, G);
   const wait = weeks > S.sellWeeks(d.house) ? ` (FHA buyers can't sign until ${day(S.fhaFrom(d))})` : '';
   const sc = S.stagingCost(d.house), net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? sc.upfront + sc.weekly * weeks : 0);
   const result = !round(net, 500) ? 'At this price the flip about breaks even' : `At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip`;
@@ -999,7 +1020,7 @@ export function decision(G, ui) {
       const mid = round((s.price + p.amount) / 2, 500);
       // What each answer would leave you with if the sale closes, counting the credits their inspector will want for
       // what's known (a counter keeps the same closing-cost request).
-      const credits = S.expectedCredits(d), at = price => S.flipNetAt(G, price, credits + p.concession, p.weeks);
+      const credits = S.expectedCredits(d, d.levels, G), at = price => S.flipNetAt(G, price, credits + p.concession, p.weeks);
       if (credits) body += `<p class="small muted">The figures count about ${$(credits)} in credits for what their inspector will find: ${esc(creditNames(d))}.</p>`;
       opts = opt('decline', 'Turn it down') + (p.kind === 'offer' && p.amount < s.price ? opt('list', `Counter at ${$(s.price)}`, `${gain(at(s.price))} if they take it`) + (mid > p.amount && mid < s.price ? opt('mid', `Counter at ${$(mid)}`, `${gain(at(mid))} if they take it`) : '') : '')
         + opt('accept', `Accept ${$(p.amount)}`, `${p.concession ? `they want ${$(p.concession)} toward closing · ` : ''}${gain(at(p.amount))} on this flip`, true);
@@ -1102,9 +1123,9 @@ export function record(G) {
   // the cash (or, with a house on the go, the cash before it) is taken away.
   const rent = S.rentalsOf(G), inRentals = rent.reduce((s, r) => s + S.ownCash(G, r), 0);
   const before = G.cash - (G.deal ? S.ownCash(G, G.deal) : 0);
-  const fees = round(START_CASH + total + inRentals - before, 10);
+  const fees = round(S.startCash(G) + total + inRentals - before, 10);
   const sumUp = fees >= 50 || rent.length ? `<ul class="sum-up">
-      <li><span>Started with</span><b>${$(START_CASH)}</b></li>
+      <li><span>Started with</span><b>${$(S.startCash(G))}</b></li>
       <li><span>Net from your flips</span><b>${total >= 0 ? '+' : ''}${$(total)}</b></li>
       ${rent.length ? `<li><span>Your rentals so far: what they cost you, less the rent</span><b>${inRentals < 0 ? '−' : '+'}${$(Math.abs(round(inRentals, 10)))}</b></li>` : ''}
       ${fees >= 50 ? `<li><span>Inspection fees on houses you walked away from</span><b>−${$(fees)}</b></li>` : ''}
@@ -1116,7 +1137,7 @@ export function record(G) {
     return `<li><div class="rent-row"><span><b>${esc(r.house.address)}</b><small>${HOODS[r.house.hood].name} · rented ${S.rentSpan(S.rentedWeeks(r.rental, G.week))} · ${!net ? 'breaks even' : net > 0 ? `clears ${$(net)}` : `loses ${$(-net)}`} a month</small></span><em class="${sofar > 2000 ? 'up' : sofar < -2000 ? 'down' : ''}">${sofar >= 0 ? '+' : '−'}${thousands(sofar)}</em></div></li>`;
   }).join('')}</ul>` : '';
   return [['rec', `<div class="page">
-    <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · started with ${$(START_CASH)}</p></div>
+    <div class="headline"><h2>Your record</h2><p>${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}</p></div>
     ${chart(G)}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
@@ -1138,8 +1159,8 @@ function chart(G) {
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(p.c).toFixed(1)}`).join(' ');
   const goalY = y(Math.min(maxC, GOAL));
   const endX = x(G.week), labelX = Math.max(endX, 110);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time, ${$(START_CASH)} to ${$(G.cash)}">
-    <line x1="4" x2="${W - 4}" y1="${y(START_CASH)}" y2="${y(START_CASH)}" class="ref"/>
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time, ${$(S.startCash(G))} to ${$(G.cash)}">
+    <line x1="4" x2="${W - 4}" y1="${y(S.startCash(G))}" y2="${y(S.startCash(G))}" class="ref"/>
     ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/><text x="${W - 6}" y="${goalY - 4}" text-anchor="end">$1M</text>` : ''}
     <path d="${line}" class="cash-line"/>
     <circle cx="${endX.toFixed(1)}" cy="${y(Math.round(G.cash)).toFixed(1)}" r="3" class="cash-dot"/>
@@ -1159,7 +1180,7 @@ export function endCard(G) {
   ], 'decide');
   return sheet('end:won', 'You made it', [
     ['head', `<div class="sheet-head"><h3>${$(GOAL)}</h3></div>`],
-    ['body', `<p>You turned ${$(START_CASH)} into ${$(G.cash)} in ${(G.won.week / 52).toFixed(1)} years and ${plural(G.won.flips, 'flip')}.</p>`],
+    ['body', `<p>You turned ${$(S.startCash(G))} into ${$(G.cash)} in ${(G.won.week / 52).toFixed(1)} years and ${plural(G.won.flips, 'flip')}.</p>`],
     ['opts', '<div class="opts"><button class="btn" data-act="new-now">Start a new run</button><button class="btn primary" data-act="keep-going">Keep flipping</button></div>'],
   ], 'decide');
 }

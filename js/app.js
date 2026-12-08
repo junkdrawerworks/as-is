@@ -77,6 +77,7 @@ function live(el, html) {
 function screen() {
   switch (ui.screen) {
     case 'title': return V.title(G, ui, getRuns());
+    case 'modes': return V.modes(G, ui, getRuns());
     case 'help': return V.help(G);
     case 'town': return V.town(G, ui);
     case 'listing': return V.listing(G, ui);
@@ -90,7 +91,7 @@ function screen() {
 
 // The sheet over the screen, if any, and whether tapping outside it closes it.
 function sheet() {
-  if (!G || ['title', 'help'].includes(ui.screen)) return [null];
+  if (!G || ['title', 'help', 'modes'].includes(ui.screen)) return [null];
   // The end card stays off the record and its ledgers, which it offers to show.
   if ((G.over || (G.won && !G.wonSeen)) && !G.deal && !['record', 'ledger'].includes(ui.screen)) return [V.endCard(G)];
   if (G.deal?.pending && ['deal', 'plan'].includes(ui.screen) && !ui.listing) return [V.decision(G, ui)];
@@ -160,11 +161,11 @@ function dealMoved() {
 function draw() {
   if (ui.area !== lastArea) { ui.split = null; lastArea = ui.area; }
   const toTop = dealMoved();
-  if (G && ui.screen !== 'title' && ui.screen !== 'help') {
+  if (G && !['title', 'help', 'modes'].includes(ui.screen)) {
     if (ui.screen === 'deal' && !G.deal) ui.screen = 'town';
     if (ui.screen === 'plan' && !ui.listing && G.deal?.phase !== 'plan') ui.screen = 'deal';
   }
-  document.body.classList.toggle('show-foot', ['title', 'help'].includes(ui.screen));
+  document.body.classList.toggle('show-foot', ['title', 'help', 'modes'].includes(ui.screen));
   const t = V.header(G, ui);
   if (t !== lastTop) { top.innerHTML = t; lastTop = t; }
   top.hidden = !t;
@@ -215,7 +216,7 @@ function adopt(next, text) {
   ui.running = false;
   G = next; lastText = committed = text;
   Object.assign(ui, { area: null, offer: null, preview: null, confirmNew: false, confirmRent: false, confirmSell: null, listPrice: null });
-  if (!['title', 'help', 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
+  if (!['title', 'help', 'modes', 'record'].includes(ui.screen) && !(ui.screen === 'ledger' && G.flips[ui.flip])) { ui.listing = null; ui.screen = G.deal ? 'deal' : 'town'; }
   render();
   toast(MOVED);
 }
@@ -224,7 +225,7 @@ window.addEventListener('storage', e => {
     if (!e.newValue || e.newValue === lastText) return;
     const next = S.loadSave(e.newValue);
     if (next) adopt(next, e.newValue);
-  } else if (e.key === RUNS) { memRuns = null; if (ui.screen === 'title') render(); }
+  } else if (e.key === RUNS) { memRuns = null; if (['title', 'modes'].includes(ui.screen)) render(); }
 });
 
 // An action (or a week on the clock) that throws partway could leave the run half-changed: it goes back to the run as
@@ -303,11 +304,13 @@ function run() {
 }
 
 // ---------- Runs ----------
-function newRun() {
+// A new run starts on the screen that asks how hard (modes), then here with the mode chosen.
+function chooseMode() { stop(); ui.confirmNew = false; ui.screen = 'modes'; render(); window.scrollTo(0, 0); }
+function newRun(mode) {
   // A run another tab has moved on is taken up, not ended from an old copy of it.
   if (caughtUp()) return;
   if (G && !G.over && G.flips.length + (G.deal ? 1 : 0) + S.rentalsOf(G).length > 0) recordRun('quit');
-  G = S.newGame();
+  G = S.newGame(undefined, { mode });
   Object.assign(ui, { screen: 'town', listing: null, area: null, offer: null, hood: null, tab: 'inside', view: 'after', listPrice: null, stage: false });
   commit();
   window.scrollTo(0, 0);
@@ -335,9 +338,10 @@ function typed() {
 const actions = {
   title: () => { stop(); ui.prev = ui.screen === 'title' ? ui.prev : ui.screen; ui.screen = 'title'; render(); window.scrollTo(0, 0); },
   continue: () => go(G.deal ? 'deal' : 'town'),
-  new: () => { if (G && !G.over && (G.flips.length || G.deal || S.rentalsOf(G).length) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } ui.confirmNew = false; newRun(); },
+  new: () => { if (G && !G.over && (G.flips.length || G.deal || S.rentalsOf(G).length) && !ui.confirmNew) { ui.confirmNew = true; render(); return; } chooseMode(); },
   'keep-run': () => { ui.confirmNew = false; render(); },
-  'new-now': () => newRun(),
+  'new-now': () => chooseMode(),
+  'start-run': el => newRun(el.dataset.mode),
   'keep-going': () => { G.wonSeen = true; recordRun('won'); commit(); },
   back: () => go(G ? (ui.prev && ui.prev !== 'help' && ui.prev !== 'title' ? ui.prev : 'title') : 'title'),
   go: el => { if (el.dataset.to === 'help') ui.prev = ui.screen; go(el.dataset.to); },

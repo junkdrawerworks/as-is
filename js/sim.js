@@ -4,7 +4,7 @@
 import { Rng } from './rng.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, CONTRACTORS, ISSUES, TIER_TARGET,
-  START_CASH, GOAL, BROKE_BELOW, LENDER, isSystem, levelName, tierName,
+  START_CASH, GOAL, BROKE_BELOW, LENDER, MODES, OLD_MODE, isSystem, levelName, tierName,
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice, hiddenOdds, HIDDEN,
@@ -29,11 +29,15 @@ const stagedWeekly = d => d.stageWeekly ?? STAGING.oldWeekly;
 export const PEELING = 0.6;
 
 // ---------- A new run ----------
-export function newGame(seed = (Math.random() * 2 ** 32) >>> 0) {
+// opts.mode: how hard (data.js MODES), kept on the run with what it started with (start). Without one, the run is the
+// game as it was before modes, as a run saved then is: Hard's numbers, from START_CASH.
+export function newGame(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
+  const mode = MODES[opts.mode] ? opts.mode : null, cash = mode ? MODES[mode].cash : START_CASH;
   const G = {
-    v: 1, seed, rng: seed, week: 0, cash: START_CASH, nextId: 1,
+    v: 1, seed, rng: seed, week: 0, cash, nextId: 1,
     market: newMarket(), comps: {}, listings: [], deal: null, flips: [], passed: [],
-    history: [{ w: 0, c: START_CASH }], won: null, over: null, news: [],
+    history: [{ w: 0, c: cash }], won: null, over: null, news: [],
+    ...(mode ? { mode, start: cash } : {}),
   };
   withRng(G, rng => {
     G.comps = makeComps(rng, G.market);
@@ -41,6 +45,10 @@ export function newGame(seed = (Math.random() * 2 ** 32) >>> 0) {
   });
   return G;
 }
+
+// The run's numbers (data.js MODES): its mode's, or Hard's for a run from before modes. What it started with.
+export const modeOf = G => MODES[G?.mode] || MODES[OLD_MODE];
+export const startCash = G => G?.start ?? START_CASH;
 
 // Every address the run has dealt to a house for sale (G.addresses), so no address is dealt twice: a house that got
 // away, sold or became yours keeps its street number. A save from before it was kept starts from the houses it knows:
@@ -59,17 +67,19 @@ const takenBy = G => {
   return used;
 };
 
-// Keep five to seven houses on the market, with something affordable while the bankroll is small.
+// Keep five to seven houses on the market, with something affordable while the bankroll is small (at least three cheap
+// ones). Of the starter houses, the run's share are in Maple Heights (data.js MODES maple) and the rest in Railside. The
+// first board has a house in each neighborhood.
 function refill(G, rng, first = false) {
-  const want = first ? 6 : rng.int(5, 7), used = takenBy(G);
+  const want = first ? 6 : rng.int(5, 7), used = takenBy(G), mode = modeOf(G);
   const cheap = ['railside', 'maple'];
   while (G.listings.length < want) {
     let hood;
     const cheapCount = G.listings.filter(l => cheap.includes(l.house.hood)).length;
     if (first && G.listings.length < 4) hood = HOOD_IDS[G.listings.length];
-    else if (G.cash < 220000 && cheapCount < 3) hood = rng.pick(cheap);
-    else hood = rng.weighted({ railside: 3, maple: 3, brookfield: 2.2, ridgeline: 1.2 });
-    const l = makeListing(rng, hood, G.market, G.week, G.nextId++, G.listings, a => used.has(a));
+    else if (G.cash < 220000 && cheapCount < 3) hood = rng.float() < 1 - mode.maple ? 'railside' : 'maple';
+    else hood = rng.weighted({ railside: 6 * (1 - mode.maple), maple: 6 * mode.maple, brookfield: 2.2, ridgeline: 1.2 });
+    const l = makeListing(rng, hood, G.market, G.week, G.nextId++, G.listings, a => used.has(a), mode);
     G.listings.push(l);
     used.add(l.house.address);
     dealt(G).push(l.house.address);
@@ -105,9 +115,9 @@ function monthly(G, rng) {
     // like a bidding war, and a player who offered near asking overpaid.)
     if (l.kind === 'hot') {
       l.kind = 'normal';
-      const ask = normalAsking(rng, l.house, G.market);
+      const ask = normalAsking(rng, l.house, G.market, modeOf(G).ask);
       if (ask < l.asking) { l.cut = { amount: l.asking - ask, week: G.week }; l.asking = ask; l.reduced = true; }
-      l.reserve = l.asking * clamp(rng.float(0.91, 0.99) - l.dom * 0.0005, 0.84, 1);
+      l.reserve = modeOf(G).give * l.asking * clamp(rng.float(0.91, 0.99) - l.dom * 0.0005, 0.84, 1);
       l.remark = pickRemark(rng, 'cooled', l.house, G.listings.filter(x => x !== l));
     } else if (rng.chance(Math.min(0.9, (l.kind === 'motivated' ? 0.35 : 0.15) * seasonOf(G.market).cuts))) {
       const cut = rng.float(0.03, 0.06), was = l.asking;
@@ -172,7 +182,7 @@ export const soldAtProfit = G => G.flips.filter(atProfit).length;
 // The limit for now: the price it lends up to, and how many sales at a profit lift it (null once it lends on anything).
 export function lenderLimit(G) {
   const n = soldAtProfit(G), i = LENDER.sold.findIndex(k => n < k);
-  return i < 0 ? null : { cap: LENDER.caps[i], sold: LENDER.sold[i], have: n };
+  return i < 0 ? null : { cap: i ? LENDER.caps[i] : modeOf(G).lend, sold: LENDER.sold[i], have: n };
 }
 export const lends = (G, amount) => { const l = lenderLimit(G); return !l || amount <= l.cap; };
 // How a listing is paid for when nothing says otherwise: hard money, or cash over the lender's limit.
@@ -941,7 +951,7 @@ function offerChoice(G, d, p, choice, rng) {
 }
 
 function contractWeek(G, d, rng) {
-  const k = d.contract, h = d.house;
+  const k = d.contract, h = d.house, asks = modeOf(G).credits;
   if (!k.inspected && G.week >= k.start + 1) {
     k.inspected = true;
     if (k.type === 'cash' && rng.chance(0.35)) { note(d, G.week, 'The cash buyer waived the inspection.', 'good'); return; }
@@ -949,7 +959,7 @@ function contractWeek(G, d, rng) {
     for (const a of SYSTEMS) {
       const lv = d.levels[a];
       if (lv > 1) continue;
-      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * tierCost(h, a, 2, lv), 100), area: a, why: 'failing' };
+      const item = { label: `${AREAS[a].name}: ${levelName(a, lv).toLowerCase()}`, amount: round(0.8 * asks * tierCost(h, a, 2, lv), 100), area: a, why: 'failing' };
       const safety = lv === 0 || ['roof', 'electric', 'foundation'].includes(a);
       // An FHA lender wants it brought up to standard, not replaced: the Repair tier, which leaves it serviced.
       sys.push(k.type === 'fha' && safety ? [must, { ...item, fix: round(tierCost(h, a, 1, lv), 100) }] : [items, item]);
@@ -958,9 +968,9 @@ function contractWeek(G, d, rng) {
     for (const [iid, s] of Object.entries(d.issues)) {
       const is = ISSUES[iid], cost = realFix(d, iid);
       let item = null;
-      if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * cost, 100), iid, why: 'disclosed' };
-      else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * cost, 100), iid, why: 'found' }; }
-      else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * cost, 100), iid, why: 'patched' }; }
+      if (s.state === 'known') item = { label: `${is.name} (disclosed)`, amount: round(1.1 * asks * cost, 100), iid, why: 'disclosed' };
+      else if (s.state === 'hidden' && rng.chance(k.type === 'fha' ? 0.7 : 0.6)) { s.buyerFound = true; item = { label: is.name, amount: round(1.4 * asks * cost, 100), iid, why: 'found' }; }
+      else if (s.state === 'patched' && rng.chance(0.45)) { s.buyerFound = true; item = { label: `${is.name} (patched)`, amount: round(1.2 * asks * cost, 100), iid, why: 'patched' }; }
       if (!item) continue;
       item.fix = cost;
       // The part of the house whose work the price includes, for the card to say so (knob-and-tube: the rewire).
@@ -982,7 +992,7 @@ function contractWeek(G, d, rng) {
         if (lv <= 1) must.push({ label: `Peeling paint ${a === 'paint' ? 'inside' : 'outside'} (built before 1978): scrape and repaint`, area: a, why: 'paint', fix: round(PEELING * tierCost(h, a, 1, lv), 100) });
       }
     }
-    if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: rng.int(6, 24) * 100, why: 'small' });
+    if (rng.chance(0.35)) items.push({ label: 'A list of small things: outlets, a dripping faucet, a loose railing', amount: round(rng.int(6, 24) * 100 * asks, 100), why: 'small' });
     // What the FHA appraiser will require is settled now, and asked at the appraisal (fhaItems, kept on the contract).
     if (must.length) k.fhaItems = must;
     if (items.length) ask(d, { kind: 'buyerInspection', items, amount: items.reduce((s, i) => s + i.amount, 0) });
@@ -1143,13 +1153,14 @@ export function flipNetAt(G, price, credits = 0, weeksToClose = 0, asIs = false)
 }
 
 // What a buyer's inspector would ask credits for, from what's known now: failing systems, and problems left and
-// disclosed. The same amounts the buyer's inspection asks, a system whose replacement a problem's fix counts once.
-export function expectedCredits(d, levels = d.levels) {
-  const h = d.house, known = Object.keys(d.issues).filter(iid => d.issues[iid].state === 'known');
+// disclosed. The same amounts the buyer's inspection asks (in the run G's mode), a system whose replacement a problem's
+// fix counts once.
+export function expectedCredits(d, levels = d.levels, G = null) {
+  const h = d.house, known = Object.keys(d.issues).filter(iid => d.issues[iid].state === 'known'), ask = modeOf(G).credits;
   const forced = new Set(known.map(iid => forcedArea(d, iid, levels)).filter(Boolean));
   let c = 0;
-  for (const a of SYSTEMS) if (levels[a] <= 1 && !forced.has(a)) c += round(0.8 * tierCost(h, a, 2, levels[a]), 100);
-  for (const iid of known) c += round(1.1 * realFix(d, iid, levels), 100);
+  for (const a of SYSTEMS) if (levels[a] <= 1 && !forced.has(a)) c += round(0.8 * ask * tierCost(h, a, 2, levels[a]), 100);
+  for (const iid of known) c += round(1.1 * ask * realFix(d, iid, levels), 100);
   return c;
 }
 
@@ -1194,7 +1205,7 @@ export function ownedNet(G, p) {
   const d = G.deal;
   const holdback = d.loan ? round(Math.min(p.cost, Math.max(0, HM.arvCap * p.arv - d.loan.purchase)), 100) : 0;
   const perWeek = sumObj(weeklyHolding(d.house, d.price, d.loan ? d.loan.purchase + 0.6 * holdback : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
-  const credits = expectedCredits(d, levelsAfter(d.levels, d.plan));
+  const credits = expectedCredits(d, levelsAfter(d.levels, d.plan), G);
   return flipNetAt(G, p.arv, credits + p.cost + round(holdback * HM.points, 10)) - perWeek * p.holdWeeks;
 }
 
@@ -1659,7 +1670,7 @@ function summarize(G, d) {
       row.forcedBy = fw.iid;
     }
     // A failing system put right also saved the credit a buyer's inspector would have asked for it.
-    if (L.how === 'sold' && isSystem(a) && start <= 1 && final[a] >= 2) { row.saved = round(0.8 * tierCost(h, a, 2, start), 100); added += row.saved; }
+    if (L.how === 'sold' && isSystem(a) && start <= 1 && final[a] >= 2) { row.saved = round(0.8 * modeOf(G).credits * tierCost(h, a, 2, start), 100); added += row.saved; }
     if (whole && d.tasks.some(x => x.area === a && !x.complete)) row.half = true;
     row.added = Math.round(added);
     perArea.push(row);
@@ -1900,9 +1911,11 @@ export function recordRun(runs, G, result, at = 0) {
   const old = runs[i];
   if (old && (old.end ? old.end.result : old.result !== 'won')) return null;
   const end = { result: result === 'won' ? null : result, weeks: G.week, flips: G.flips.length, cash: Math.round(G.cash), worth: worth(G) };
+  // A run with a mode keeps it on its row (rows from before modes have none).
+  const mode = G.mode ? { mode: G.mode } : {};
   const row = old ? { ...old, end }
-    : G.won ? { seed: G.seed, result: 'won', weeks: G.won.week, flips: G.won.flips, cash: G.won.cash ?? end.cash, at, end }
-    : { seed: G.seed, result, weeks: G.week, flips: end.flips, cash: end.cash, at, end };
+    : G.won ? { seed: G.seed, result: 'won', weeks: G.won.week, flips: G.won.flips, cash: G.won.cash ?? end.cash, at, ...mode, end }
+    : { seed: G.seed, result, weeks: G.week, flips: end.flips, cash: end.cash, at, ...mode, end };
   const list = [row, ...runs.filter((_, j) => j !== i)];
   const best = bestRun(list), kept = list.slice(0, 20);
   return best && !kept.includes(best) ? kept.concat(best) : kept;
@@ -1948,7 +1961,7 @@ export function projections(G, house, levels, plan, contractor, price, financing
   // What it costs besides the price and the work, in the parts the plan screen shows: buying and the loan's points,
   // holding it week by week, selling, and the credits a buyer will want for failing systems left alone.
   const buyCost = price * BUY_CLOSING + (loan + reno) * HM.points, holdCost = sumObj(hold) * holdWeeks;
-  const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan));
+  const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan), modeOf(G).credits);
   const costs = buyCost + holdCost + sellCost + credits;
   const profit = arv - price - cost - costs;
   // What to set aside for surprises, on its own: it isn't in the profit.
@@ -1963,20 +1976,20 @@ export function projections(G, house, levels, plan, contractor, price, financing
 // inspection would likely have found is that much less likely to be there. Read-only.
 export const SURPRISE_WORK = 0.03;
 export function setAside(G, house, levels, plan, contractor) {
-  const d = G.deal?.house === house ? G.deal : null;
+  const d = G.deal?.house === house ? G.deal : null, hid = modeOf(G).hidden;
   const known = d ? Object.keys(d.issues).filter(iid => d.issues[iid].state !== 'hidden') : [];
   let odds = null;
   if (d) {
     odds = {};
     for (const [iid, is] of Object.entries(ISSUES)) {
-      const p = Math.min(0.9, is.p * (HIDDEN.mult[house.kind] ?? 0.9));
+      const p = Math.min(0.9, is.p * (HIDDEN.mult[house.kind] ?? 0.9) * hid);
       const q = d.inspection === 'full' ? Math.min(0.97, (is.scope || is.inspect) + (is.scope ? 0 : 0.2)) : d.inspection === 'general' ? is.inspect : 0;
       odds[iid] = known.includes(iid) ? 0 : p * (1 - q) / (1 - p * q);
     }
   }
   const at = (a, t) => (t ? tierCost(house, a, t, levels[a]) * crewRate(contractor, a, t) : 0);
   let total = 0;
-  for (const [iid, p] of Object.entries(hiddenOdds(house, odds, HIDDEN.max - known.length))) {
+  for (const [iid, p] of Object.entries(hiddenOdds(house, odds, HIDDEN.max - known.length, hid))) {
     const is = ISSUES[iid], have = plan[is.area] && tierUseful(levels, is.area, plan[is.area]) ? plan[is.area] : 0;
     let c = issueCost(house, iid);
     if (is.needs && have < is.needs && tierUseful(levels, is.area, is.needs)) c += round(at(is.area, is.needs) - at(is.area, have), 100);
@@ -1985,9 +1998,9 @@ export function setAside(G, house, levels, plan, contractor) {
   return total + SURPRISE_WORK * planCost(house, levels, plan, contractor);
 }
 
-function expectedCreditsSafe(h, lv) {
+function expectedCreditsSafe(h, lv, ask = 1) {
   let c = 0;
-  for (const a of SYSTEMS) if (lv[a] <= 1) c += 0.8 * tierCost(h, a, 2, lv[a]);
+  for (const a of SYSTEMS) if (lv[a] <= 1) c += 0.8 * ask * tierCost(h, a, 2, lv[a]);
   return c;
 }
 

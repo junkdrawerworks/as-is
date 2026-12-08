@@ -311,8 +311,9 @@ function addressFor(rng, hoodId, extra = 0) {
 }
 
 // taken: says which addresses aren't free (sim.js keeps the run's); the house's is drawn again until it's free, with
-// numbers past the usual ones after 60 tries, so a long career's crowded streets still end.
-export function makeHouse(rng, hoodId, id, market = null, taken = null) {
+// numbers past the usual ones after 60 tries, so a long career's crowded streets still end. hidden: the run's odds of
+// each hidden problem against the usual (data.js MODES).
+export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden = 1) {
   const hood = HOODS[hoodId];
   const style = rng.pick(hood.styles);
   const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
@@ -349,7 +350,7 @@ export function makeHouse(rng, hoodId, id, market = null, taken = null) {
     if (year < is.years[0] || year > is.years[1]) continue;
     if (h.issues.length >= HIDDEN.max) break;
     if (!canHide(iid, L)) continue;
-    if (rng.chance(Math.min(0.9, is.p * mult))) h.issues.push(iid);
+    if (rng.chance(Math.min(0.9, is.p * mult * hidden))) h.issues.push(iid);
   }
   if (h.issues.includes('knob') && h.issues.includes('panel')) h.issues.splice(h.issues.indexOf('panel'), 1);
   return h;
@@ -366,12 +367,12 @@ const canHide = (iid, L) => {
 // list: { iid: chance }. Up to three are dealt in a random order, so a problem's chance is its own odds times the chance
 // fewer than (max) of the others came before it and were dealt (worked out over where it falls in the order: at a
 // point u along it, each other one came before it with chance u). odds: each problem's own odds, when something is
-// already known of them (sim.js setAside); max: how many are left to deal.
-export function hiddenOdds(h, odds = null, max = HIDDEN.max) {
+// already known of them (sim.js setAside); max: how many are left to deal; hidden: the run's odds against the usual.
+export function hiddenOdds(h, odds = null, max = HIDDEN.max, hidden = 1) {
   const mult = HIDDEN.mult[h.kind] ?? 0.9, base = {};
   for (const [iid, is] of Object.entries(ISSUES)) {
     if (h.year < is.years[0] || h.year > is.years[1] || !canHide(iid, h.levels)) continue;
-    base[iid] = odds?.[iid] ?? Math.min(0.9, is.p * mult);
+    base[iid] = odds?.[iid] ?? Math.min(0.9, is.p * mult * hidden);
   }
   const ids = Object.keys(base).filter(i => base[i] > 0), out = {}, STEPS = 40;
   for (const i of ids) {
@@ -418,28 +419,31 @@ export function pickRemark(rng, kind, h, board = []) {
   return remarkText(rng.pick(list).t, h);
 }
 
-// board: the listings already for sale, which its remark doesn't repeat. taken: addresses its house can't have.
-export function makeListing(rng, hoodId, market, week, id, board = [], taken = null) {
-  const house = makeHouse(rng, hoodId, id, market, taken);
+// board: the listings already for sale, which its remark doesn't repeat. taken: addresses its house can't have. mode:
+// the run's numbers (data.js MODES): ask scales what sellers ask, give what they'd take at the least, hidden the odds
+// of what the walls hide.
+export function makeListing(rng, hoodId, market, week, id, board = [], taken = null, mode = null) {
+  const { ask = 1, give = 1, hidden = 1 } = mode || {};
+  const house = makeHouse(rng, hoodId, id, market, taken, hidden);
   // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
   const mix = seasonOf(market).mix;
   const kind = rng.weighted({ motivated: 2.2 * mix.motivated, normal: 5, hot: 2 * mix.hot });
-  const k = { motivated: rng.float(0.69, 0.76), normal: rng.float(0.74, 0.82), hot: rng.float(0.83, 0.9) }[kind];
+  const k = ask * { motivated: rng.float(0.69, 0.76), normal: rng.float(0.74, 0.82), hot: rng.float(0.83, 0.9) }[kind];
   const plan = bestPlan(house, house.levels, market);
   const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });
   // Sellers price off what a regular buyer would pay for it as it stands, or what an investor would, whichever is more.
   const asIs = value(house, house.levels, market, { hidden: false });
-  const q = { motivated: rng.float(0.8, 0.88), normal: rng.float(0.88, 0.96), hot: rng.float(0.97, 1.04) }[kind];
+  const q = ask * { motivated: rng.float(0.8, 0.88), normal: rng.float(0.88, 0.96), hot: rng.float(0.97, 1.04) }[kind];
   const asking = nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * asIs));
   const dom = { motivated: rng.int(35, 150), normal: rng.int(4, 55), hot: rng.int(0, 4) }[kind];
-  const reserve = kind === 'hot' ? asking * rng.float(1.02, 1.09) : asking * clamp(rng.float(0.91, 0.99) - dom * 0.0005, 0.84, 1);
+  const reserve = give * (kind === 'hot' ? asking * rng.float(1.02, 1.09) : asking * clamp(rng.float(0.91, 0.99) - dom * 0.0005, 0.84, 1));
   return { id, house, asking, kind, dom, reserve, week, remark: pickRemark(rng, kind, house, board), lowballs: 0 };
 }
 
 // What an ordinary listing's seller would ask for this house today, priced as makeListing prices one (for a hot listing
-// that lasted a month without its bidding war).
-export function normalAsking(rng, house, market) {
-  const k = rng.float(0.74, 0.82), q = rng.float(0.88, 0.96);
+// that lasted a month without its bidding war). ask: the run's asking prices against the usual.
+export function normalAsking(rng, house, market, ask = 1) {
+  const k = ask * rng.float(0.74, 0.82), q = ask * rng.float(0.88, 0.96);
   const plan = bestPlan(house, house.levels, market);
   const arv = value(house, levelsAfter(house.levels, plan), market, { hidden: false });
   return nice(Math.max(0.33 * arv, k * arv - planCost(house, house.levels, plan), q * value(house, house.levels, market, { hidden: false })));

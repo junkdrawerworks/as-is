@@ -94,6 +94,14 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .runs li b { color: var(--ink); font-weight: 650; }
 .title h3 { margin-top: 26px; text-align: left; }
 .title .best { text-align: left; margin: 6px 0 0; font-size: .9rem; }
+/* How hard: three choices, each starting the run. */
+.modes h2 { margin: 10px 0 14px; font-size: 1.6rem; }
+.modes .pick { gap: 10px; }
+.modes .pick button { padding: 14px 14px; min-height: 64px; gap: 2px; }
+.modes .pick b { font: 700 1.15rem var(--display); display: flex; align-items: center; gap: 8px; }
+.modes .pick b .tag { font-style: normal; }
+.modes .pick span { font-size: .88rem; }
+.modes > p { margin: 14px 0 0; }
 .prose p { margin: 0 0 14px; }
 .prose h2 { margin: 6px 0 14px; font-size: 1.6rem; }
 .fine { color: var(--muted); font-size: .85rem; }

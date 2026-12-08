@@ -3667,3 +3667,72 @@ test('the lender lends on bigger houses as you sell at a profit', () => {
   assert.ok(S.offerTerms(G, big, 230000, 'hard', 'none').ok && S.lenderLine(G) === '');
   assert.ok(!V.town(G, { screen: 'town', open: {} }).map(p => p[1]).join('').includes('Your lender:'), 'the line stays once it lends on anything');
 });
+
+// How hard a run is, chosen when it starts and kept on it: what it starts with, what sellers ask and take, how often
+// the walls hide something, what a buyer's inspector asks for, what the lender lends on at first, and how many of the
+// cheap houses are in Maple Heights. A run from before modes (none kept) plays by Hard's numbers from $110,000, as it
+// always did.
+test('each mode keeps its own numbers, and a run from before modes plays as it did', () => {
+  const E = S.newGame(5, { mode: 'easy' }), A = S.newGame(5, { mode: 'standard' }), H = S.newGame(5, { mode: 'hard' }), O = S.newGame(5);
+  assert.deepEqual([E.mode, E.start, E.cash, E.history[0].c], ['easy', 150000, 150000, 150000]);
+  assert.deepEqual([A.mode, A.start, A.cash], ['standard', 110000, 110000]);
+  assert.deepEqual([H.mode, H.cash], ['hard', 110000]);
+  assert.ok(!('mode' in O) && !('start' in O) && O.cash === 110000, 'a run with no mode changed shape');
+  assert.equal(S.modeOf(O).name, 'Hard');
+  assert.equal(S.startCash(O), 110000);
+  for (const f of readdirSync(new URL('./fixtures/', import.meta.url)).filter(n => n.endsWith('.json'))) {
+    const F = S.loadSave(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8'));
+    assert.ok(!F.mode && S.modeOf(F).ask === 1 && S.startCash(F) === 110000, `${f} doesn't read as it was`);
+  }
+  // The same house from the same draw: Easier's sellers ask less for it (6% less of what it's worth fixed up, so more
+  // off the price of one that needs a lot) and take 3% less again; As-Is's ask a little less.
+  let n = 0;
+  for (let k = 1; k <= 120; k++) {
+    const m = M.newMarket(), hood = ['railside', 'maple', 'brookfield', 'ridgeline'][k % 4];
+    const at = mode => M.makeListing(new M.Rng(k), hood, m, 0, 1, [], null, mode);
+    const h = at(null), e = at({ ask: 0.94, give: 0.97 }), a = at({ ask: 0.97, give: 0.985 }), e2 = at({ give: 0.97 });
+    assert.equal(e.house.address, h.house.address);
+    assert.ok(e.asking < h.asking && e.asking > h.asking * 0.8 && a.asking < h.asking && a.asking > e.asking, `asks ${e.asking}, ${a.asking}, ${h.asking}`);
+    assert.ok(Math.abs(e2.reserve / h.reserve - 0.97) < 1e-9 && e2.asking === h.asking, 'easy sellers don\'t come down further');
+    n++;
+  }
+  assert.equal(n, 120);
+  // A new run in each mode uses its numbers.
+  const easyBoard = S.newGame(5, { mode: 'easy' }).listings, hardBoard = S.newGame(5, { mode: 'hard' }).listings;
+  assert.equal(easyBoard[0].house.address, hardBoard[0].house.address);
+  assert.ok(easyBoard[0].asking < hardBoard[0].asking, 'a new Easier run\'s first house asks no less');
+  // Fewer hidden problems: over many houses, Easier's walls hide about 60% as many.
+  const count = hidden => { const rng = new M.Rng(99); let c = 0; for (let i = 0; i < 600; i++) c += M.makeHouse(rng, ['railside', 'maple', 'brookfield', 'ridgeline'][i % 4], i, null, null, hidden).issues.length; return c; };
+  const ratio = count(0.6) / count(1);
+  assert.ok(ratio > 0.5 && ratio < 0.75, `hidden problems ${ratio}`);
+  // What a buyer's inspector asks for, and so what the plans count for it, is 60% of Hard's in Easier.
+  const G = S.newGame(7, { mode: 'easy' }), O2 = S.newGame(7);
+  const l = G.listings[0];
+  const d = { house: l.house, levels: { ...l.house.levels, roof: 1, hvac: 0 }, issues: {} };
+  const hardAsk = S.expectedCredits(d, d.levels, O2), easyAsk = S.expectedCredits(d, d.levels, G);
+  assert.ok(hardAsk > 3000 && Math.abs(easyAsk / hardAsk - 0.6) < 0.03, `credits ${easyAsk} against ${hardAsk}`);
+  assert.equal(S.expectedCredits(d), hardAsk, 'no run given should read as Hard');
+  // The lender lends on houses up to $250,000 at first in Easier.
+  assert.equal(S.lenderLimit(G).cap, 250000);
+  assert.equal(S.lenderLimit(A).cap, 225000);
+});
+
+// Start a run asks how hard, on one screen with three plain choices; Easier is where to start with no past runs. Past
+// runs keep their mode and say it.
+test('starting a run asks how hard, and past runs say which', () => {
+  const html = runs => V.modes(null, {}, runs).map(p => p[1]).join('');
+  const fresh = html([]);
+  assert.equal((fresh.match(/data-act="start-run"/g) || []).length, 3);
+  for (const [id, name, cash] of [['easy', 'Easier', '$150,000'], ['standard', 'As-Is', '$110,000'], ['hard', 'Hard', '$110,000']]) {
+    assert.ok(new RegExp(`data-mode="${id}"><b>${name}[^]*?<span>\\${cash} to start\\.`).test(fresh), `${name} isn't offered with ${cash}`);
+  }
+  assert.ok(/data-mode="easy"><b>Easier <i class="tag new">Start here<\/i>/.test(fresh), 'Easier isn\'t marked as the place to start');
+  assert.ok(!html([{ seed: 1, result: 'quit', weeks: 10, flips: 0, cash: 1 }]).includes('Start here'), 'Start here with past runs');
+  const G = S.newGame(3, { mode: 'easy' });
+  const runs = S.recordRun([], G, 'quit');
+  assert.equal(runs[0].mode, 'easy');
+  assert.match(V.title(null, {}, runs).map(p => p[1]).join(''), /<li>Easier · <b>Started over<\/b>/);
+  assert.ok(!('mode' in S.recordRun([], S.newGame(4), 'quit')[0]), 'a run with no mode got one');
+  // The record says the mode and what it started with.
+  assert.match(V.record(G).map(p => p[1]).join(''), /Easier · started with \$150,000/);
+});
