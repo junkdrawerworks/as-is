@@ -210,9 +210,19 @@ if (await page.$('[data-act="take-counter"]')) await page.click('[data-act="take
 assert.ok(await page.evaluate(() => !!window.__asis.G.deal?.owned), 'the offer did not buy the house');
 // With the inspection waived it closes at once, and says so.
 assert.match(await page.$eval('#toast', t => t.textContent), /^Accepted at \$[\d,]+ and closed\. You own it\.$/);
-// The top bar says the cash and what's owed side by side, and to whom.
+// The top bar says the cash and what's owed side by side, and to whom. On a phone, only that line (and the goal under
+// it) stays pinned: scrolled down, the tabs and the line on who it's owed to have gone up with the page. On a computer
+// the whole bar stays.
 assert.match(await page.$eval('.pin .owe', e => e.textContent), /^Owe\$\d+K$/);
 assert.match(await page.$eval('.owing', e => e.textContent), /^Hard money \$\d+K on /);
+const pinned = () => page.evaluate(() => { scrollTo(0, 500); const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: Math.round(r('.pin').top), pinH: Math.round(r('.pin').height), tabs: Math.round(r('.tabs').bottom) }; });
+let pin = await pinned();
+assert.ok(pin.pin === 0 && pin.pinH <= 64 && pin.tabs <= 0, `on a phone the cash line should stay and the tabs go: ${JSON.stringify(pin)}`);
+await page.setViewportSize({ width: 1280, height: 800 });
+pin = await pinned();
+assert.ok(pin.pin === 0 && pin.tabs > pin.pinH, `on a computer the tabs should stay: ${JSON.stringify(pin)}`);
+await page.setViewportSize({ width: 390, height: 844 });
+await page.evaluate(() => scrollTo(0, 0));
 
 // Once it's yours, the plan is still open: a row opens the sheet with its tiers, and a choice shows in the list.
 await page.click('.row[data-area="baths"]');

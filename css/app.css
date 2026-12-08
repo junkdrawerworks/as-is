@@ -65,6 +65,14 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 32px; }
 .tabs { max-width: 640px; margin: 0 auto; display: flex; gap: 4px; padding: 0 12px; }
 .tabs button { flex: 1; min-height: 44px; border: 0; background: none; padding: 8px 4px 9px; font-weight: 600; font-size: .9rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
 .tabs button.on { color: var(--ink); border-color: var(--accent); }
+/* On a phone (or a screen this short), only the cash line and the goal under it stay pinned: the line on who it's owed to
+   and the tabs scroll away with the page. */
+@media (max-width: 599px), (max-height: 500px) {
+  .top { display: contents; }
+  .pin { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding-top: env(safe-area-inset-top); box-shadow: 0 1px 0 var(--line); }
+  .tabs { border-bottom: 1px solid var(--line); }
+  html { scroll-padding-top: calc(78px + env(safe-area-inset-top)); }
+}
 @media (max-width: 360px) {
   .bar { gap: 10px; }
   .money { gap: 10px; }
