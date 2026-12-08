@@ -2633,6 +2633,39 @@ test('a save from before market seasons picks one up quietly', () => {
   assert.ok(card().includes(`${expect}</b><span>since `), card());
 });
 
+// A tab still running the version from before seasons (its market card shows market.mood, and its line on the ready
+// and listed screens calls market.mood.toLowerCase()) picks up a run this version saved, through the 'moved on in
+// another tab' sync: every save carries a mood in that version's words, from the season and the month's headline.
+test('a save from this version has a market mood the version before seasons can draw', () => {
+  const OLD = ['Cooling', 'Flat', 'Steady', 'Hot'];
+  const oldViews = m => `<div><small>Market</small><b>${m.mood}</b></div><p class="small market-line">Market ${m.mood.toLowerCase()} · rates ${m.rate.toFixed(2)}%</p>`;
+  const seen = new Set();
+  let jumps = 0;
+  for (const seed of [3, 41, 977]) {
+    const G = S.newGame(seed);
+    for (let i = 0; i < 130; i++) {
+      const saved = JSON.parse(JSON.stringify(G));
+      assert.ok(OLD.includes(saved.market.mood), `month ${i}: mood ${saved.market.mood}`);
+      assert.doesNotThrow(() => oldViews(saved.market));
+      assert.ok(!oldViews(saved.market).includes('undefined'));
+      seen.add(saved.market.mood);
+      const kind = M.seasonOf(G.market).name.toLowerCase(), headline = G.week && G.news[0]?.w === G.week ? G.news[0].text : '';
+      if (/Mortgage rates jumped/.test(headline)) { jumps++; assert.ok(['Cooling', 'Flat'].includes(G.market.mood), `a jump in rates read ${G.market.mood}`); }
+      else if (!/Rates dropped/.test(headline)) assert.equal(G.market.mood, { boom: 'Hot', steady: 'Steady', cooling: 'Cooling', bust: 'Cooling' }[kind], `a ${kind} month read ${G.market.mood}`);
+      S.waitMonth(G);
+    }
+  }
+  assert.ok(seen.size >= 3 && jumps > 0, `only ${[...seen]} and ${jumps} jumps in rates`);
+  // A save made after seasons came in and before the mood was kept again gets one when it's opened, without changing
+  // what it was handed.
+  const G = S.newGame(5);
+  for (let i = 0; i < 20; i++) S.waitMonth(G);
+  delete G.market.mood;
+  const L = S.loadSave(JSON.stringify(G));
+  assert.ok(OLD.includes(L.market.mood) && OLD.includes(JSON.parse(JSON.stringify(L)).market.mood));
+  assert.ok(!('mood' in G.market), 'loading changed the run it was handed');
+});
+
 // Prices used to stop dead at 2.5 times where they started, which most 30-year careers reached around year 26: from
 // then on they sat frozen about a quarter of the months. They now level off near 1.9 times and keep moving, and the
 // first ten years play as they did (median 1.39 at year 10).

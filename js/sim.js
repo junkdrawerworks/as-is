@@ -8,7 +8,7 @@ import {
 } from './data.js';
 import {
   clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
-  makeListing, makeComps, newMarket, stepMarket, seasonOf, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
+  makeListing, makeComps, newMarket, stepMarket, seasonOf, moodOf, MOODS, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
   needsPermit, crewRate, hmRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
 
@@ -1607,6 +1607,9 @@ export function loadSave(text) {
   G = { ...G, deal: d ?? null };
   for (const k of ['flips', 'passed', 'news']) if (!Array.isArray(G[k])) G[k] = [];
   if (!Array.isArray(G.history)) G.history = [{ w: G.week, c: Math.round(G.cash) }];
+  // A save from after seasons came in and before the old word for the market was kept again gets one, so the save this
+  // page writes next can be drawn by a tab running the version from before seasons (see moodOf).
+  if (!MOODS.includes(G.market.mood)) G.market = { ...G.market, mood: moodOf(G.market) };
   return G;
 }
 

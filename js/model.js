@@ -246,12 +246,24 @@ export const sumObj = o => Object.values(o).reduce((s, v) => s + v, 0);
 // ---- Market ----
 // season: the stretch the market is in (data.js SEASONS), the week it began and the week it ends (null until the first
 // month draws it).
+// mood: what an older version of the game calls the market (see moodOf).
 export function newMarket() {
-  return { index: 1, trend: 0.003, rate: 6.4, news: '', season: { kind: 'steady', since: 0, until: null }, history: [{ w: 0, i: 1, r: 6.4 }] };
+  return { index: 1, trend: 0.003, rate: 6.4, mood: 'Steady', news: '', season: { kind: 'steady', since: 0, until: null }, history: [{ w: 0, i: 1, r: 6.4 }] };
 }
 // The season's kind. A save from before seasons were kept is in the one its trend says, until its next month starts it.
 const seasonKind = m => (SEASONS[m.season?.kind] ? m.season.kind : m.trend > 0.006 ? 'boom' : m.trend < -0.002 ? 'cooling' : 'steady');
 export const seasonOf = m => SEASONS[seasonKind(m)];
+// The market in one of the words the game used before seasons (its market card and its line on the ready and listed
+// screens read market.mood, and a tab still running that version can pick up a run this one saved). Kept in every save,
+// though nothing here reads it: from the season, and from the month's headline the way the old mood took it (a jump in
+// rates makes it at most Flat, Cooling for a jump of 0.6 points or more; a drop, at least Steady).
+export const MOODS = ['Cooling', 'Flat', 'Steady', 'Hot'];
+export function moodOf(m, shock = 0, jump = 0) {
+  let mood = { boom: 3, steady: 2, cooling: 0, bust: 0 }[seasonKind(m)];
+  if (shock > 0) mood = jump >= 0.6 ? 0 : Math.min(mood, 1);
+  if (shock < 0) mood = Math.max(mood, 2);
+  return MOODS[mood];
+}
 // Once a month: rates move, and prices drift with a trend that wanders toward where the market's season takes it. A rate
 // jump cools demand and dents the trend. When a season runs out, the next one starts, with a headline (and the market
 // card names it: it used to show a mood read off the trend each month, which a season makes redundant). Returns the
@@ -263,6 +275,7 @@ export const seasonOf = m => SEASONS[seasonKind(m)];
 export const ceilingPull = index => (index > 1.4 ? 0.0028 * Math.log(index / 1.4) / Math.log(1.9 / 1.4) : 0);
 export function stepMarket(m, rng, week) {
   let news = '';
+  const was = m.rate;
   const shock = rng.chance(0.05) ? (rng.chance(0.55) ? 1 : -1) : 0;
   let dr = rng.normal(0, 0.07) + 0.08 * (6.6 - m.rate);
   if (shock > 0) { dr += rng.float(0.45, 0.8); news = 'Mortgage rates jumped. Buyers are pulling back.'; }
@@ -280,6 +293,7 @@ export function stepMarket(m, rng, week) {
   m.trend = clamp(m.trend + rng.normal(0, 0.0016) + 0.12 * (seasonOf(m).trend - ceilingPull(m.index) - m.trend) - dr * 0.004, -0.012, 0.012);
   m.index = clamp(m.index * (1 + m.trend + rng.normal(0, 0.004)), 0.6, 4);
   m.news = [turn, news].filter(Boolean).join(' ');
+  m.mood = moodOf(m, shock, m.rate - was);
   m.history.push({ w: week, i: m.index, r: m.rate });
   if (m.history.length > 160) m.history.shift();
   return shock;
