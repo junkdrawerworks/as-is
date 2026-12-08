@@ -16,7 +16,7 @@
 
 ## How it plays
 
-- **Choose how hard.** Easier (sellers come down more, walls hide less, buyers ask for less, and most starter houses are in Maple Heights), As-Is, or Hard (the game as it first was). Easier walks you through your first flip one step at a time, a line at the top of each screen; the others offer to.
+- **Choose how hard.** Easier (sellers come down more, walls hide less, buyers ask for less, and most starter houses are in Maple Heights), As-Is (in between), or Hard (firm sellers, more hidden problems, buyers who ask for more: the game as it was before the modes). Easier walks you through your first flip one step at a time, a line at the top of each screen; the others offer to.
 - **Every house is drawn from its condition.** Each area (kitchen, baths, floors, paint, curb appeal, roof, heating, electrical, plumbing, foundation) has a level from gutted to high-end, and the drawings show it. Pick a tier and a slider shows the area now and after.
 - **The neighborhood sets the ceiling.** Buyers in each one expect a finish level. Fall short and they pay much less; go past it and they barely pay more. Recent sales are there to read.
 - **Sellers price houses, not you.** Most listings don't pencil out. Each one says what it takes to close and what it's like, in the seller's agent's words. A hot listing takes one blind offer, until a month goes by without its bidding war; a stale one takes a lowball. Waiting a month is free, and afterward the new houses and the price cuts are marked. A plan says what you'd make, and what to set aside for what the walls are hiding.
