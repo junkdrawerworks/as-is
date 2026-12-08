@@ -4489,3 +4489,58 @@ test('the guided first flip says what to do after a turn-down or on a hot house'
   assert.equal(line(G, ui, { amount: low + 1000 }), '5 Pick an inspection, then send it.', 'going up wasn\'t the next step');
   assert.ok(V.sheetHTML(V.offerSheet(G, { ...ui, offer: { amount: low, financing: S.payWith(G, low), inspection: 'general', result: null } })).includes('<b>4 of 7</b> Turned down. Go up'), 'the offer sheet after Try again doesn\'t say it');
 });
+
+// The seller's counter and the inspection report each say what the plan makes: the counter at their number, against
+// the 70% rule; the report with what the inspector found fixed (each problem at what its fix comes to with the plan,
+// on the right, with its own part under its name), against what it made at the offer. (They asked for a decision with
+// no figure: the offer sheet said $40,000, and the house's screen right after closing said $17,000.)
+test('the seller\'s counter and the inspection report say what the plan makes', () => {
+  const none = Object.fromEntries(AREA_IDS.map(a => [a, 0]));
+  let counter = null, report = null;
+  for (let seed = 1; seed < 600 && !(counter && report); seed++) {
+    const G = S.newGame(seed, { mode: 'easy' });
+    for (const l of G.listings.filter(x => x.kind !== 'hot')) {
+      l.draft = { plan: { ...none, kitchen: 1, paint: 1, curb: 1 }, contractor: 'gc' };
+      if (!counter) {
+        const amount = Math.round(l.asking * 0.9 / 500) * 500;
+        const T = JSON.parse(JSON.stringify(G));
+        if (S.offerTerms(T, l, amount, 'hard', 'general').ok && S.makeOffer(T, l.id, amount, 'hard', 'general').status === 'countered') counter = { G: T, id: l.id };
+      }
+      if (!report && l.house.issues.some(i => ISSUES[i].needs)) {
+        const T = JSON.parse(JSON.stringify(G));
+        T.cash = 1e6;
+        const r = S.makeOffer(T, l.id, Math.round(l.asking * 1.02 / 500) * 500, 'cash', 'full');
+        const d = T.deal;
+        if (r.status === 'accepted' && d.pending?.found.some(f => S.estimateFix(d, f.iid) > f.cost) && S.projections(T, d.house, d.levels, d.plan, d.contractor, d.price, d.financing).profit > 5000) report = T;
+      }
+    }
+  }
+  assert.ok(counter && report, 'setup: no counter, or no report with a fix that forces more work');
+  {
+    const { G, id } = counter, l = G.listings.find(x => x.id === id), c = l.counter;
+    const html = V.sheetHTML(V.offerSheet(G, { listing: id, offer: { amount: c.amount, financing: c.financing, inspection: c.inspection, result: { status: 'countered', amount: c.amount, text: S.counterText(c) } } }));
+    const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', c.amount, c.financing), rule = V.ruleLine(p), o = V.outlook(p, c.amount);
+    const make = S.money(M.round(Math.abs(p.profit), 1000));
+    const want = o === 'loss' ? `At ${S.money(c.amount)} your plan loses about <b class="down">${make}</b>. The 70% rule says ${S.money(rule)}.`
+      : `At ${S.money(c.amount)} your plan makes about <b class="${o === 'good' ? 'up' : 'thin'}">${make}</b>, ${o === 'good' ? `within the 70% rule (${S.money(rule)})` : `${S.money(c.amount - rule)} over the 70% rule (${S.money(rule)})`}.`;
+    assert.ok(html.includes(want), `the counter doesn't say what the plan makes: ${html.match(/counter-net[^]*?<\/p>/)?.[0]}`);
+    assert.ok(html.includes('data-act="take-counter"'), 'the counter lost its Take it');
+  }
+  {
+    const G = report, d = G.deal, html = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', open: {} }));
+    let fix = 0;
+    for (const f of d.pending.found) {
+      const full = S.estimateFix(d, f.iid);
+      fix += full;
+      assert.ok(html.includes(`<b>${S.money(full)}</b></li>`), `${f.name}: the row's figure isn't what fixing it comes to`);
+      if (full > f.cost) assert.ok(html.includes(`<span class="small muted">${S.money(f.cost)}, plus `), `${f.name}: the problem's own part isn't under it`);
+    }
+    const p = S.projections(G, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
+    const now = M.round(p.profit - fix, 1000), was = M.round(p.profit, 1000);
+    assert.ok(was > 0, 'setup: the plan lost money at the offer');
+    const o = V.outlook({ ...p, profit: p.profit - fix, max70: Math.max(0, p.max70 - fix) }, d.price);
+    const want = `With ${d.pending.found.length > 1 ? 'all of it' : 'it'} fixed, your plan ${now < 0 ? 'loses' : 'makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${S.money(Math.abs(now))}</b> (it was ${S.money(was)}).`;
+    assert.ok(html.includes(want), `the report doesn't say what the plan makes with what was found: ${html.match(/insp-net[^]*?<\/p>/)?.[0]}`);
+    assert.ok(now < was, 'fixing what was found didn\'t cost anything');
+  }
+});

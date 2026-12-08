@@ -774,6 +774,14 @@ export const outlook = (p, price) => (p.profit < 0 ? 'loss' : price <= ruleLine(
 // is the ledger's word, for a profit under 5% of the sale: the two aren't the same, and a plan over the rule can still
 // make a good deal.)
 const overRule = (p, price) => `over the 70% rule by ${$(price - ruleLine(p))}`;
+// What the plan makes at one price, in a line, coloured like the verdict: 'At $129,000 your plan makes about $42,000,
+// $12,000 over the 70% rule ($117,000).' (The seller's counter.)
+function atPrice(p, price) {
+  const o = outlook(p, price), make = round(Math.abs(p.profit), 1000), rule = $(ruleLine(p));
+  if (!make) return `At ${$(price)} your plan about breaks even. The 70% rule says ${rule}.`;
+  if (o === 'loss') return `At ${$(price)} your plan loses about <b class="down">${$(make)}</b>. The 70% rule says ${rule}.`;
+  return `At ${$(price)} your plan makes about <b class="${o === 'good' ? 'up' : 'thin'}">${$(make)}</b>, ${o === 'good' ? `within the 70% rule (${rule})` : `${$(price - ruleLine(p))} over the 70% rule (${rule})`}.`;
+}
 function verdict(p, price) {
   const make = $(round(Math.abs(p.profit), 1000)), rule = $(ruleLine(p));
   const text = {
@@ -818,9 +826,11 @@ export function offerSheet(G, ui) {
     step && ['coach', step],
   ];
   if (r?.status === 'countered') {
-    // A counter over the lender's limit is for cash: what that takes, when it's more than you have.
+    // A counter over the lender's limit is for cash: what that takes, when it's more than you have. With a plan, what it
+    // makes at their number, against the 70% rule.
     const c = l.counter, cash = c?.over && S.offerTerms(G, l, c.amount, 'cash', c.inspection), noCash = cash && !cash.ok;
-    parts.push(['result', `<div class="result"><p>${esc(r.text)}</p><p class="small muted">${noCash ? `Paying cash takes ${$(cash.need)} at closing, and you have ${$(G.cash)}.` : 'Their number, take it or leave it.'}</p></div>
+    const at = planned(l) ? S.projections(G, l.house, l.house.levels, l.draft.plan, l.draft.contractor, r.amount, c?.financing || o.financing) : null;
+    parts.push(['result', `<div class="result"><p>${esc(r.text)}</p>${at ? `<p class="small counter-net" data-verdict="${outlook(at, r.amount)}">${atPrice(at, r.amount)}</p>` : ''}<p class="small muted">${noCash ? `Paying cash takes ${$(cash.need)} at closing, and you have ${$(G.cash)}.` : 'Their number, take it or leave it.'}</p></div>
       <div class="actions"><button class="btn" data-act="walk-counter">Walk away</button><button class="btn primary" data-act="take-counter"${noCash ? ' disabled' : ''}>Take it at ${$(r.amount)}${c?.over ? ' in cash' : ''}</button></div>`]);
   } else if (r && ['rejected', 'lost', 'error'].includes(r.status)) {
     parts.push(['result', `<div class="result bad"><p>${esc(r.text)}</p></div><div class="actions"><button class="btn" data-act="close">OK</button>${r.status === 'rejected' ? '<button class="btn primary" data-act="offer-again">Try again</button>' : ''}</div>`]);
@@ -1069,13 +1079,14 @@ export function decision(G, ui) {
   switch (p.kind) {
     case 'inspection': {
       head = 'The inspection report';
-      // Each problem with its picture, the one the sheet that finds it shows.
+      // Each problem with its picture, the one the sheet that finds it shows, and what fixing it comes to with the plan
+      // as it stands, on the right: some fixes force more work (a rewire, a repipe), and the problem's own part is said
+      // under its name. Then what the plan makes with all of it fixed, against what it made at your offer.
       body = p.found.length
         ? `<p>The inspector found:</p><ul class="items found">${p.found.map(f => {
-          // Some fixes force more work (a rewire, a repipe): say what fixing it would come to with the plan as it stands.
           const full = S.estimateFix(d, f.iid), is = ISSUES[f.iid];
-          return `<li><span class="pic">${problem(h, d.levels, f.iid, { decorative: true })}</span><span>${esc(f.name)}${full > f.cost ? `<br><span class="small muted">plus ${FORCES[is.area]?.[is.needs] || 'the work it forces'}: about ${$(full)} in all</span>` : ''}</span><b>${$(f.cost)}</b></li>`;
-        }).join('')}</ul><p class="small muted">Inspections never find everything.</p>`
+          return `<li><span class="pic">${problem(h, d.levels, f.iid, { decorative: true })}</span><span>${esc(f.name)}${full > f.cost ? `<br><span class="small muted">${$(f.cost)}, plus ${FORCES[is.area]?.[is.needs] || 'the work it forces'}</span>` : ''}</span><b>${$(full)}</b></li>`;
+        }).join('')}</ul>${withFound(G, d, p.found)}<p class="small muted">Inspections never find everything.</p>`
         : '<p>Nothing major turned up. That doesn\'t mean nothing is there.</p>';
       if (p.refused) body += '<p class="warn">The seller won\'t give a credit.</p>';
       opts = `<button class="btn" data-act="insp-choice" data-c="walk"><span>Walk away</span><small>lose the ${$(d.ledger.inspection)} fee</small></button>
@@ -1178,6 +1189,20 @@ export function decision(G, ui) {
     ['body', body],
     ['opts', `<div class="opts">${opts}</div>`],
   ], 'decide');
+}
+
+// On the inspection report, with a plan: what it makes with what the inspector found fixed (each at what its fix
+// comes to with the plan, as the rows say), against what it made at your offer, coloured like the offer sheet's verdict
+// with the fixes counted as work: 'With all of it fixed, your plan makes about $17,000 (it was $40,000).'
+function withFound(G, d, found) {
+  if (!AREA_IDS.some(a => d.plan[a])) return '';
+  const p = S.projections(G, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
+  const fix = found.reduce((t, f) => t + S.estimateFix(d, f.iid), 0), now = p.profit - fix;
+  const o = outlook({ ...p, profit: now, max70: Math.max(0, p.max70 - fix) }, d.price);
+  const amt = n => $(round(Math.abs(n), 1000)), was = round(p.profit, 1000);
+  const then = !was ? 'it about broke even' : was > 0 ? `it was ${amt(was)}` : `it lost about ${amt(was)}`;
+  const text = !round(now, 1000) ? `your plan about breaks even (${then})` : `your plan ${now < 0 ? 'loses' : 'makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${amt(now)}</b> (${then})`;
+  return `<p class="small insp-net" data-verdict="${o}">With ${found.length > 1 ? 'all of it' : 'it'} fixed, ${text}.</p>`;
 }
 
 // ---------- The ledger ----------
