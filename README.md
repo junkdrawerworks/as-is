@@ -25,9 +25,11 @@
 - **The job runs week by week.** Crews differ in price, speed and how often they cut corners or walk off. Permits take weeks. Demo finds knob-and-tube wiring, rotted subfloors and mold. Every week costs interest, taxes, insurance and utilities, and running out of cash means a private lender at 15% or a sale to an investor at a discount.
 - **Selling is its own fight.** Offers come from cash, conventional and FHA buyers. Their inspectors find what you skipped, appraisals come in low, FHA lenders require repairs.
 - **Or keep it as a rental.** Once a tenant can live in it, rent a house out and it runs on its own, rent in and repairs out each week, while you flip the next one. Each rental has a line on the listings and in your record saying what it rents for and clears a month. Once the year's lease is up you can sell it the usual way.
-- **The ledger.** Each flip ends with every dollar in and out, what each part of the work cost against what it added to the price, and a few lines on what went right or wrong.
+- **The ledger.** Each flip ends with every dollar in and out, what each part of the work cost against what it added to the price, a few lines on what went right or wrong, and where it ranks among your flips. Save the before and after keeps the two drawings, the stamp and the profit as a picture, for the share sheet or as a download.
+- **Your record.** Net worth over the run (cash, plus each house at the agent's number less what's owed), with cash behind it, a dot at each sale and the point where $1M came; the flips by neighborhood; and the best flip.
 - **Money at a glance, and milestones.** The top bar says your cash and everything you owe side by side, and who it's owed to (the hard-money loan as drawn, a private loan, the rentals' mortgages, and while the work runs, what's left of the lender's money for it); on a phone only that line stays pinned. Milestones on the way to $1M (the first flip that made money, each neighborhood, each step of the lender's ladder, $250,000 and $500,000) are said once and kept in your record, and after $1M the goal moves to $2.5M, then $5M.
-- No account and no server. The run is saved in your browser. It works offline and installs to a phone's home screen.
+- **Past runs.** The last five runs that ended keep their records and ledgers, read-only, a tap away on the menu. Any past run's town can be played again from the start (the same first houses for sale and recent sales, until your choices take you elsewhere), or shared as a link that starts a run there.
+- No account and no server. The run is saved in your browser. Copy this run puts it on the clipboard as a code, and Open a run, on another device, takes it. It works offline and installs to a phone's home screen.
 
 ## Running it
 
@@ -50,7 +52,7 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 - `js/data.js`: the town, the neighborhoods, the parts of a house, costs, crews, the hidden problems, and the numbers each mode changes.
 - `js/model.js`: what a house is worth, what work costs and how long it takes, the market, and how listings are priced.
-- `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, rentals and the ledger), and opens a saved run, keeping one it can't read.
+- `js/sim.js`: the game (offers, inspections, closing, the weekly job, selling, rentals and the ledger); opens a saved run, keeping one it can't read; keeps past runs' records; and turns a run into a code and back.
 - `js/rng.js`: the seeded random numbers. The run's generator is saved with it, so the same choices from the same save always play out the same way.
 - `js/art.js`: the drawings, all SVG made from the house's numbers.
 - `js/views.js` and `js/app.js`: the screens and what the buttons do.
