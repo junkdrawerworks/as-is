@@ -12,7 +12,7 @@ export const BROKE_BELOW = 20000; // with no house and less than this, no lender
 export const HOODS = {
   railside: {
     name: 'Railside', short: 'Starter homes by the tracks',
-    blurb: 'Small 1920s–40s houses near the rail yard. First-time buyers, many with FHA loans that come with strict appraisals. The old houses often hide expensive problems, like a sewer line or the wiring, that asking prices don\'t allow for.',
+    blurb: 'Small 1920s–40s houses near the rail yard. First-time buyers, many with FHA loans, which come with strict appraisals and a federal rule that keeps them out for the first 90 days after you buy. The old houses often hide expensive problems, like a sewer line or the wiring, that asking prices don\'t allow for.',
     ppsf: 172, expect: 3.0, ceiling: 255000, heat: 1.1, costF: 0.95, rentYield: 0.105, tax: 0.022,
     sqft: [820, 1320], years: [1916, 1948], styles: ['bungalow', 'cape'], beds: [2, 3], baths: [1, 1.5],
     buyers: { fha: 0.55, conventional: 0.35, cash: 0.10 },

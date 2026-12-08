@@ -2043,6 +2043,40 @@ test('the FHA repair card comes with the appraisal, and one waiting in an older 
   assert.equal(G.deal.log.filter(x => /^Made the repairs the FHA appraiser required/.test(x.text)).length, 1, 'the older save got the card twice');
 });
 
+// FHA won't insure a loan on a house resold 90 days or less after the seller bought it, from the seller's closing to the
+// day the new contract is signed (24 CFR 203.37a(b)(2)). In the first 13 weeks after your closing a week that would
+// bring an FHA buyer brings no offer, and the listed screen says from when they can sign, where FHA buyers shop.
+test('no FHA buyer signs in the first 90 days after you bought the house, and the listed screen says when they can', () => {
+  let early = 0, later = 0;
+  for (let s = 1; s <= 30; s++) {
+    playRun(s * 7919, {
+      style: 'casual', maxWeeks: 300,
+      stop: G => { const d = G.deal, p = d?.pending; if (p?.kind === 'offer' && p.type === 'fha') { if ((G.week - d.ownedWeek) * 7 <= 90) early++; else later++; } return false; },
+    });
+  }
+  assert.equal(early, 0, `${early} FHA offers came in the first 90 days`);
+  assert.ok(later > 30, `only ${later} FHA offers after the 90 days`);
+  const text = G => V.deal(G, { screen: 'deal', tab: 'outside', open: {} }).map(p => p[1]).join('').replace(/<[^>]+>/g, '');
+  let n = 0;
+  for (let seed = 1; seed <= 20 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 13 + 1);
+    if (G?.deal?.phase !== 'ready' || !HOODS[G.deal.house.hood].buyers.fha) continue;
+    const d = G.deal;
+    S.listHouse(G, S.agentRange(G, d).mid, false);
+    d.ownedWeek = G.week - 2;
+    assert.equal(S.fhaFrom(d), G.week + 11);
+    const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(S.dateOf(G.week + 11));
+    assert.ok(text(G).includes(`FHA buyers can sign from ${when}, once you've owned it more than 90 days.`), `seed ${seed}: no line saying when FHA buyers can sign`);
+    d.ownedWeek = G.week - 13;
+    assert.ok(!text(G).includes('FHA buyers can sign'), 'the line stays after the 90 days');
+    d.ownedWeek = G.week - 2; d.house.hood = 'ridgeline';
+    assert.ok(!text(G).includes('FHA buyers can sign'), 'the line shows where no FHA buyers shop');
+    n++;
+  }
+  assert.equal(n, 3);
+  assert.match(V.help()[0][1], /keeps them from signing in the first 90 days after you buy a house/);
+});
+
 test('an offer says what kind of buyer made it, with the right article', () => {
   assert.deepEqual(['fha', 'conventional', 'cash'].map(S.buyerLabel), ['an FHA-loan buyer', 'a conventional-loan buyer', 'a cash buyer']);
   let seen = 0;

@@ -712,6 +712,12 @@ export function listHouse(G, price, staged) {
 export const STALE_FLOOR = 0.05;
 export const listedValue = (G, d) => saleValue(G, d) * Math.max(STALE_FLOOR, 1 - 0.004 * Math.max(0, d.sale.weeks - 5));
 
+// FHA won't insure a loan on a house resold 90 days or less after the seller bought it, counted from the seller's
+// closing to the day the new contract is signed (24 CFR 203.37a(b)(2)). The first week an FHA buyer can sign: 13 weeks
+// (91 days) after you closed.
+export const FHA_WAIT = 90;
+export const fhaFrom = d => d.ownedWeek + Math.floor(FHA_WAIT / 7) + 1;
+
 function listedWeek(G, d, rng) {
   const s = d.sale, hood = HOODS[d.house.hood];
   s.weeks++;
@@ -725,9 +731,11 @@ function listedWeek(G, d, rng) {
   if (early) early.showings += shows;
   const lambda = 0.42 * heat * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
   if (!rng.chance(1 - Math.exp(-lambda))) return;
+  const type = rng.weighted(Object.fromEntries(Object.entries(hood.buyers).filter(([, w]) => w > 0)));
+  // In the first 90 days an FHA buyer can't sign, so the week brings no offer.
+  if (type === 'fha' && d.ownedWeek != null && G.week < fhaFrom(d)) return;
   // Whoever made the offer came to see it.
   if (!shows) { s.showings++; s.lastShowings = 1; if (early) early.showings++; }
-  const type = rng.weighted(Object.fromEntries(Object.entries(hood.buyers).filter(([, w]) => w > 0)));
   const multiple = ratio < 0.975 && rng.chance(0.6);
   let amt = P * rng.normal(0.975, 0.02);
   if (multiple) amt = Math.max(amt, s.price * rng.float(1.0, 1.04));

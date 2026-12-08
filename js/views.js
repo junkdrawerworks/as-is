@@ -119,7 +119,7 @@ export function help() {
       <dt>Points</dt><dd>A lender's fee, paid up front. One point is 1% of the loan.</dd>
       <dt>The 70% rule</dt><dd>Pay no more than 70% of what it will sell for fixed up, less the work. The other 30% covers buying, holding and selling it, the surprises, and your profit.</dd>
       <dt>Comps</dt><dd>Recent sales of similar houses in the neighborhood. The agent prices from them, and so do buyers and appraisers.</dd>
-      <dt>FHA buyers</dt><dd>Buyers with a loan insured by the Federal Housing Administration and a small down payment. Their appraiser can require safety repairs before the loan closes.</dd>
+      <dt>FHA buyers</dt><dd>Buyers with a loan insured by the Federal Housing Administration and a small down payment. Their appraiser can require safety repairs before the loan closes. A federal rule against quick flips keeps them from signing in the first 90 days after you buy a house.</dd>
       <dt>Appraisal</dt><dd>The buyer's lender's own estimate of what the house is worth. If it comes in under the price you agreed, the lender won't lend on the gap.</dd>
       <dt>Staging</dt><dd>Renting furniture so the house shows like a home: ${$(S.STAGING.upfront)} up front and ${$(S.STAGING.weekly)} a week. Buyers pay a little more and show up a little faster.</dd>
       <dt>Selling as-is</dt><dd>Selling to an investor without finishing or listing it. Fast and cheap to close, at the investor's price, which leaves room for their profit.</dd>
@@ -688,6 +688,7 @@ function listed(G, d, ui) {
       <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
     </div>
     <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
+    ${HOODS[d.house.hood].buyers.fha && d.ownedWeek != null && G.week < S.fhaFrom(d) ? `<p class="small">FHA buyers can sign from ${day(S.fhaFrom(d))}, once you've owned it more than 90 days.</p>` : ''}
     ${marketLine(G, s.week, 'listed')}
     ${KEEP_GOING}
   </div>`],
