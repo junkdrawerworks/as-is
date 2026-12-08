@@ -638,9 +638,9 @@ export function plan(G, ui) {
     ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
     <p class="caption">Tap a room, the roof or anything in the basement to choose what to do with it.</p></div>`]);
   const hd = HOODS[h.hood];
-  // In Easier, and during the guided first flip, one button fills in the plan buyers here expect (sim.js
-  // expectedPlan), every tile still yours to change.
-  const quick = G.mode === 'easy' || guided(G);
+  // In Easier and As-Is, and during the guided first flip in Hard, one button fills in the plan buyers here expect
+  // (sim.js expectedPlan), every tile still yours to change. Hard is where planning is the skill.
+  const quick = G.mode === 'easy' || G.mode === 'standard' || guided(G);
   out.push(['list', `<div class="page">
     <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; above it they barely pay more.</p>
     ${quick ? `<div class="quick-plan"><button class="btn" data-act="plan-expected">Plan it the way buyers here expect</button><p class="small muted">Each room to what buyers here expect and Repair on anything failing${t.deal && AREA_IDS.some(a => needsFor(t.deal, a)) ? ', and what the problems found need' : ''}. Every tile stays yours to change.</p></div>` : ''}

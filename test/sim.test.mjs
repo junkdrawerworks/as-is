@@ -4665,19 +4665,28 @@ test('a failing system marks the tile that passes inspection, and a problem foun
   assert.ok(!rows().includes('row-note'), 'Replace still said it won\'t fix it');
 });
 
-// In Easier and during the guided first flip, the plan screen has one button that fills in the plan buyers here expect:
-// each finish to the tile marked Expected, Repair on anything Failing or Failed, and on your own house the tile a
-// problem found needs. It's the plan the newcomer bot plays (one function for both), and every tile stays adjustable.
-test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easier and the guided first flip', async () => {
+// In Easier and As-Is, and during the guided first flip in Hard, the plan screen has one button that fills in the plan
+// buyers here expect: each finish to the tile marked Expected, Repair on anything Failing or Failed, and on your own
+// house the tile a problem found needs. It's the plan the newcomer bot plays (one function for both), and every tile
+// stays adjustable. Hard, and a run from before modes, which plays as Hard, plan room by room.
+test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easier, As-Is and Hard\'s guided first flip', async () => {
   const { newcomerPlan } = await import('./bot.mjs');
-  const E = S.newGame(20261206, { mode: 'easy' }), A = S.newGame(20261206, { mode: 'standard' });
+  const E = S.newGame(20261206, { mode: 'easy' }), A = S.newGame(20261206, { mode: 'standard' }), H = S.newGame(20261206, { mode: 'hard' }), O = S.newGame(20261206);
   const button = (G, l) => V.plan(G, { screen: 'plan', listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('').includes('data-act="plan-expected"');
   assert.ok(button(E, E.listings[0]), 'no button in Easier');
-  assert.ok(!button(A, A.listings[0]), 'a button in As-Is with the steps not taken');
-  A.coach = 'sales';
-  assert.ok(button(A, A.listings[0]), 'no button during the guided first flip');
+  assert.ok(button(A, A.listings[0]), 'no button in As-Is');
   A.flips.push({ profit: 1 });
-  assert.ok(!button(A, A.listings[0]), 'still a button in As-Is after the first sale');
+  assert.ok(button(A, A.listings[0]), 'no button in As-Is after the first sale');
+  assert.ok(!button(H, H.listings[0]), 'a button in Hard with the steps not taken');
+  assert.ok(!button(O, O.listings[0]), 'a button in a run from before modes');
+  H.coach = 'sales';
+  assert.ok(button(H, H.listings[0]), 'no button during the guided first flip in Hard');
+  H.flips.push({ profit: 1 });
+  assert.ok(!button(H, H.listings[0]), 'still a button in Hard after the first sale');
+  // On the house you own too.
+  const own = playRun(4242, { mode: 'standard', stop: G => G.deal?.phase === 'plan' });
+  assert.equal(own.deal?.phase, 'plan', 'setup: no house to plan');
+  assert.ok(V.plan(own, { screen: 'deal', tab: 'inside', open: {} }).map(x => x[1]).join('').includes('data-act="plan-expected"'), 'no button on your own house in As-Is');
   // The plan: what the tiles marked Expected and Passes inspection say, for every listing of a few runs, and the bot's.
   for (let seed = 1; seed <= 10; seed++) {
     const G = S.newGame(seed * 101, { mode: 'easy' });
