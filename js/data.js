@@ -182,6 +182,9 @@ export const LANES = {
   finish: ['kitchen', 'baths', 'paint', 'floors'],
 };
 
+// How much better the top crew's finish work counts with buyers, in levels: workmanship they notice and pay for.
+export const CRAFT = 0.5;
+
 export const CONTRACTORS = {
   budget: {
     name: 'Dale & Son Handyman', short: 'Budget crew',
@@ -198,8 +201,9 @@ export const CONTRACTORS = {
   },
   premium: {
     name: 'Halvorsen Design-Build', short: 'Top crew',
-    blurb: 'The best crew in town, and they know it. Fast once they start, in five weeks.',
-    cost: 1.25, speed: 2.9, outside: 1.3, start: 5,
+    blurb: 'The best crew in town, and they know it. Buyers pay more for their updated and high-end finishes. Five weeks out.',
+    // craft: the finishes this crew updates or takes high-end count CRAFT of a level better with buyers (model.js crafted).
+    cost: 1.15, speed: 2.9, outside: 1.3, start: 5, craft: true,
     risk: { noshow: 0, sloppy: 0.02, walkoff: 0, inspect: 0.05 },
   },
 };

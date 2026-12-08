@@ -7,7 +7,7 @@ import {
   START_CASH, GOAL, BROKE_BELOW, isSystem, levelName, tierName,
 } from './data.js';
 import {
-  clamp, round, value, bestPlan, levelsAfter, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
+  clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
   makeListing, makeComps, newMarket, stepMarket, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
   needsPermit, crewRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
@@ -249,7 +249,7 @@ export function startWork(G) {
     d.estimate = {
       weeks: estimateWeeks(h, d.levels, d.plan, d.contractor),
       cost: d.tasks.reduce((s, t) => s + t.cost, 0),
-      arv: value(h, levelsAfter(d.levels, d.plan), G.market, { hidden: false }),
+      arv: value(h, levelsAfter(d.levels, d.plan), G.market, { hidden: false, craft: planCraft(d.levels, d.plan, d.contractor) }),
     };
     if (d.loan) {
       const room = Math.max(0, HM.arvCap * d.estimate.arv - d.loan.purchase);
@@ -537,6 +537,9 @@ function finishTask(G, d, t, rng) {
     }
   }
   d.levels[t.area] = Math.max(d.levels[t.area], TIER_TARGET[t.tier]);
+  // The top crew's updates and high-end finishes, kept with the level they left (buyers count them better while they're
+  // there: see value).
+  if (crafted(d.workers, t.area, t.tier)) (d.craft ||= {})[t.area] = d.levels[t.area];
   // A repair (a task with nothing planned, or one reopened for it) says what was fixed, not that the area is done.
   const repair = (t.fix && !t.tier) || t.reopened;
   note(d, G.week, !repair ? `${AREAS[t.area].name}: done. Now ${levelName(t.area, d.levels[t.area]).toLowerCase()}.`
@@ -678,7 +681,7 @@ export const newCrewExtra = (d, to) => d.tasks.reduce((s, t) => s + (t.complete 
 
 // ---------- Selling ----------
 export function saleValue(G, d, hidden = true) {
-  let v = value(d.house, d.levels, G.market, { hidden });
+  let v = value(d.house, d.levels, G.market, { hidden, craft: d.craft });
   if (d.staged) v *= 1.015;
   return v;
 }
@@ -1308,7 +1311,7 @@ function summarize(G, d) {
   const say = (kind, v, text) => lessons.push({ kind, v, text });
   const m = G.market;
   const whole = L.how === 'wholesale';
-  const val = lv => value(h, lv, m, { hidden: false });
+  const val = lv => value(h, lv, m, { hidden: false, craft: d.craft });
   // On a sale to an investor, the work is worth what the investor paid for it, and half-done work earns nothing.
   const worth = whole ? lv => investorPrice(h, lv, m, 0.72) : val;
   const final = d.levels, base = worth(final);
@@ -1593,7 +1596,7 @@ export function weeks(n) {
 export function projections(G, house, levels, plan, contractor, price, financing) {
   const cost = planCost(house, levels, plan, contractor);
   const weeks = estimateWeeks(house, levels, plan, contractor);
-  const arv = value(house, levelsAfter(levels, plan), G.market, { hidden: false });
+  const arv = value(house, levelsAfter(levels, plan), G.market, { hidden: false, craft: planCraft(levels, plan, contractor) });
   const loan = financing === 'hard' ? Math.min(HM.ltv * price, HM.arvCap * lenderArv(G, house, levels)) : 0;
   const reno = financing === 'hard' ? Math.min(cost, Math.max(0, HM.arvCap * arv - loan)) : 0;
   const hold = weeklyHolding(house, price, loan + reno * 0.6);

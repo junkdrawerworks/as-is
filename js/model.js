@@ -2,7 +2,7 @@
 import { Rng } from './rng.js';
 import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, COST, LANES, CONTRACTORS, ISSUES, REMARKS, COLORS,
-  TIER_TARGET, isSystem,
+  TIER_TARGET, CRAFT, isSystem,
 } from './data.js';
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -62,6 +62,17 @@ export function levelsAfter(levels, plan) {
   return out;
 }
 
+// Whether a crew's work on an area at a tier is the kind buyers count better: the top crew's updates and high-end
+// finishes (a refresh is paint and hardware, with little workmanship to see).
+export const crafted = (contractor, area, tier) => !!CONTRACTORS[contractor]?.craft && FINISHES.includes(area) && tier >= 2;
+// The finishes a plan would have the top crew do that way, with the level each would reach (for value's craft), or null.
+export function planCraft(levels, plan, contractor) {
+  if (!CONTRACTORS[contractor]?.craft) return null;
+  const out = {};
+  for (const a of FINISHES) if (crafted(contractor, a, plan[a]) && tierUseful(levels, a, plan[a])) out[a] = TIER_TARGET[plan[a]];
+  return out;
+}
+
 export function planCost(h, levels, plan, contractor = 'gc') {
   let total = 0;
   for (const a of AREA_IDS) if (plan[a] && tierUseful(levels, a, plan[a])) total += round(tierCost(h, a, plan[a], levels[a]) * crewRate(contractor, a, plan[a]), 100);
@@ -90,11 +101,12 @@ export function softCap(x, cap) {
 export const featureMult = h => h.features.reduce((m, [, f]) => m * (1 + f), 1);
 
 // What the house would sell for to an ordinary buyer today. hidden: include the things only the market knows
-// (light, layout, the neighbors) that no estimate catches.
-export function value(h, levels, market, { hidden = true } = {}) {
+// (light, layout, the neighbors) that no estimate catches. craft: the finishes the top crew did, each with the level it
+// left them at, which buyers count CRAFT of a level better while they're still at it.
+export function value(h, levels, market, { hidden = true, craft = null } = {}) {
   const hood = HOODS[h.hood];
   let F = 0, S = 0;
-  for (const a of FINISHES) F += AREAS[a].w * curve(levels[a] - hood.expect);
+  for (const a of FINISHES) F += AREAS[a].w * curve(levels[a] + (craft?.[a] != null && levels[a] >= craft[a] ? CRAFT : 0) - hood.expect);
   for (const a of SYSTEMS) S += AREAS[a].bump[Math.round(levels[a])] * (h.hood === 'ridgeline' ? 1.5 : 1);
   let v = h.sqft * hood.ppsf * market.index * featureMult(h) * (1 + F + S) * (hidden ? h.factor : 1);
   v = softCap(v, hood.ceiling * market.index * (hidden ? h.factor : 1));

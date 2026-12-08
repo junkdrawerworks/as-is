@@ -724,6 +724,21 @@ test('random choices at every turn never break a ledger or leave a run stuck', (
     scan('the record', html(V.record(G)));
   }
   assert.ok(flips > 150 && rented > 5 && asIs > 5, `only ${flips} flips (${rented} rented, ${asIs} as-is)`);
+  // A low appraisal comes on about one financed sale in ten, mostly over a price buyers bid up, so these runs can miss
+  // it: when they do, one is drawn and answered on a contract of its own, priced over what recent sales support.
+  for (let seed = 3; !kinds.has('appraisal') && seed < 40; seed++) {
+    const G = fhaContract(seed), d = G.deal;
+    d.contract.type = 'conventional'; d.contract.inspected = true; d.contract.price = M.round(1.15 * d.contract.price, 500);
+    for (let i = 0; i < 4 && !d.pending; i++) S.tick(G);
+    if (d.pending?.kind !== 'appraisal') continue;
+    const sheet = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} }));
+    assert.ok(!BAD.exec(sheet), `the appraisal decision drew '${BAD.exec(sheet)?.[0]}'`);
+    const offered = [...sheet.matchAll(/data-act="resolve" data-c="([^"]+)"/g)].map(m => m[1]);
+    assert.deepEqual(offered.sort(), ['hold', 'match', 'split']);
+    S.resolve(G, offered[seed % 3]);
+    assert.ok(d.pending?.kind !== 'appraisal', 'answering the appraisal left it pending');
+    kinds.add('appraisal');
+  }
   for (const k of ['inspection', 'issue', 'sloppy', 'walkoff', 'done', 'crisis', 'wholesale', 'offer', 'final', 'buyerInspection', 'fha', 'appraisal', 'news']) assert.ok(kinds.has(k), `no ${k} decision drawn`);
   assert.ok(drawn > 5000, `only ${drawn} drawings`);
 });
@@ -1132,6 +1147,50 @@ test('the budget crew pays licensed rates for work that needs a permit', () => {
   const d = { house: h, levels: lv, startLevels: lv, plan: { ...plan, electric: 1 }, contractor: 'budget' };
   const at = (t, f) => M.tierCost(h, 'electric', t, 1) * f;
   assert.equal(S.estimateFix(d, 'knob'), M.issueCost(h, 'knob') + M.round(at(2, 1) - at(1, 0.85), 100));
+});
+
+// The top crew charged 25% more, usually finished later, and never out-earned Northgate. Its updated and high-end
+// finishes now count half a level better with buyers while they're there, and it charges 15% more; a refresh gets no
+// such credit. That's tuned so it out-earns Northgate on most big Ridgeline jobs and on no small house.
+test('the top crew\'s updated and high-end finishes count half a level better, so it pays on big Ridgeline jobs only', () => {
+  const G0 = S.newGame(5), h = G0.listings[0].house, m = G0.market, lv = { ...h.levels, kitchen: 4, baths: 3 };
+  assert.equal(M.value(h, lv, m, { craft: { kitchen: 4 } }), M.value(h, { ...lv, kitchen: 4.5 }, m), 'the kitchen should count half a level better');
+  assert.equal(M.value(h, { ...lv, kitchen: 3 }, m, { craft: { kitchen: 4 } }), M.value(h, { ...lv, kitchen: 3 }, m), 'work no longer there still counted');
+  assert.equal(CONTRACTORS.premium.cost, 1.15);
+  // Played: the kitchen update is kept as the crew's work, the baths' refresh isn't, and the agent's number counts it.
+  let n = 0;
+  for (const seed of [3, 7, 11, 19]) {
+    const G = S.newGame(seed);
+    G.cash = 900000;
+    const l = G.listings.find(x => x.house.levels.kitchen <= 2 && x.house.levels.baths <= 2);
+    if (!l) continue;
+    l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 2, baths: 1 }, contractor: 'premium' };
+    S.makeOffer(G, l.id, Math.ceil(l.reserve * 1.01 / 500) * 500, 'cash', 'none');
+    const d = G.deal;
+    S.startWork(G);
+    for (let i = 0; i < 200 && d.phase === 'reno'; i++) { const q = d.pending; if (q) S.resolve(G, { sloppy: 'redo', issue: 'fix', crisis: 'borrow' }[q.kind] || 'ok'); else S.tick(G); }
+    assert.equal(d.phase, 'ready', `seed ${seed}: the job didn't finish`);
+    assert.deepEqual(d.craft, { kitchen: 4 }, `seed ${seed}: the crew's update should be kept, and only that`);
+    const plain = M.value(d.house, d.levels, G.market, { hidden: false });
+    assert.ok(S.saleValue(G, d, false) > plain + 100, `seed ${seed}: the agent's number doesn't count the crew's kitchen`);
+    n++;
+  }
+  assert.ok(n >= 3, `only ${n} jobs played`);
+  // The same plans, Northgate against Halvorsen: ahead on most big Ridgeline jobs, on no small house.
+  const big = [], small = [];
+  for (let s = 0; s < 80; s++) {
+    const G = S.newGame(50000 + s);
+    for (const l of G.listings) {
+      const plan = M.bestPlan(l.house, l.house.levels, G.market);
+      for (const a of AREA_IDS) if (plan[a] && !M.tierUseful(l.house.levels, a, plan[a])) plan[a] = 0;
+      if (!AREA_IDS.some(a => plan[a])) continue;
+      const [gc, top] = ['gc', 'premium'].map(c => S.projections(G, l.house, l.house.levels, plan, c, l.asking, 'hard'));
+      if (l.house.hood === 'ridgeline' && gc.cost > 100000) big.push(top.profit > gc.profit);
+      if (l.house.sqft < 1300) small.push(top.profit > gc.profit);
+    }
+  }
+  assert.ok(big.length > 40 && big.filter(Boolean).length > 0.6 * big.length, `Halvorsen ahead on ${big.filter(Boolean).length} of ${big.length} big Ridgeline jobs`);
+  assert.ok(small.length > 100 && !small.some(Boolean), `Halvorsen ahead on ${small.filter(Boolean).length} of ${small.length} small houses`);
 });
 
 // A house just bought (inspection waived), with the plan a sharp investor would run, before the work starts.
