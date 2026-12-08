@@ -896,9 +896,11 @@ const crewUp = (d, t, to) => round((t.cost - t.spent) * ((crewRate(to, t.area, t
 export const newCrewExtra = (d, to) => d.tasks.reduce((s, t) => s + (t.complete ? 0 : crewUp(d, t, to)), 0);
 
 // ---------- Selling ----------
+// What staging adds to what buyers pay.
+export const STAGED_LIFT = 1.015;
 export function saleValue(G, d, hidden = true) {
   let v = value(d.house, d.levels, G.market, { hidden, craft: d.craft });
-  if (d.staged) v *= 1.015;
+  if (d.staged) v *= STAGED_LIFT;
   return v;
 }
 
@@ -1240,7 +1242,8 @@ const forcedArea = (d, iid, levels = d.levels) => {
 // sign (fhaFrom), and takes that kind's weeks to close (cash 3, conventional 5, FHA 6); one financed sale in 25 falls
 // through the week before closing, and it starts over. listAt: how many weeks after you bought it the house goes on
 // the market. opts: market (today's rates and trend; without one, the ones a run starts with), from (the week it's
-// listed, for the months), since (the weeks it has been listed already, priced at the agent's number now), staged.
+// listed, for the months), since (the weeks it has been listed already, priced at the agent's number now), staged, and
+// under: the list price against what buyers would pay for it as it's shown (below 1, under it).
 const CLOSE_WEEKS = { cash: 3, conventional: 5, fha: 6 };
 export const FELL_THROUGH = 0.04;
 // How much buyers like a house against its comps (makeHouse factor: about 1, give or take 3%), as five points and their
@@ -1248,7 +1251,7 @@ export const FELL_THROUGH = 0.04;
 const LIKED = [[-2.857, 0.0113], [-1.3556, 0.2221], [0, 0.5333], [1.3556, 0.2221], [2.857, 0.0113]];
 // December and January's fewer buyers over a year, for a listing whose week isn't known.
 const WINTER = 1 - 0.3 * 62 / 365;
-export function sellWeeks(h, listAt = Infinity, { market = null, from = null, since = 0, staged = false } = {}) {
+export function sellWeeks(h, listAt = Infinity, { market = null, from = null, since = 0, staged = false, under = 1 } = {}) {
   const hood = HOODS[h.hood], mix = Object.entries(hood.buyers).filter(([, w]) => w > 0), fha = hood.buyers.fha || 0;
   const closing = list => list.reduce((s, [t, w]) => s + w * CLOSE_WEEKS[t], 0) / list.reduce((s, [, w]) => s + w, 0);
   const close = closing(mix), closeNoFha = fha < 1 ? closing(mix.filter(([t]) => t !== 'fha')) : close;
@@ -1259,7 +1262,7 @@ export function sellWeeks(h, listAt = Infinity, { market = null, from = null, si
     let left = 1, sum = 0;
     for (let t = 1; t <= 260 && left > 1e-5; t++) {
       const winter = from == null ? WINTER : [11, 0].includes(monthOf(from + t)) ? 0.7 : 1;
-      const ratio = staleShare(since) / (f * staleShare(since + t) * (1 + trend) ** (t / 4));
+      const ratio = under * staleShare(since) / (f * staleShare(since + t) * (1 + trend) ** (t / 4));
       const lambda = 0.42 * heat * winter * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
       const blocked = listAt + t < FHA_WEEKS, p = (1 - Math.exp(-lambda)) * (blocked ? 1 - fha : 1);
       sum += left * p * (t + (blocked ? closeNoFha : close));
@@ -1272,9 +1275,12 @@ export function sellWeeks(h, listAt = Infinity, { market = null, from = null, si
 }
 // The weeks the ready and listed screens count for the sale of the house you own, from now (weeks), and without the
 // FHA buyers' wait (usual): listed this week at the agent's number, or on a listing, priced at it as it stands after
-// the weeks it has sat. staged: whether it is (on the ready screen, whether it would be).
+// the weeks it has sat. staged: whether it is (on the ready screen, whether it would be). On the ready screen the
+// agent's number is before staging, which has buyers pay STAGED_LIFT more: staged at that price, it's listed under
+// what they'd pay, and sells sooner.
 export function saleWeeksNow(G, d, staged = !!d.staged) {
-  const at = { market: G.market, from: G.week, since: d.phase === 'listed' ? d.sale?.weeks || 0 : 0, staged };
+  const listed = d.phase === 'listed';
+  const at = { market: G.market, from: G.week, since: listed ? d.sale?.weeks || 0 : 0, staged, under: staged && !listed && !d.staged ? 1 / STAGED_LIFT : 1 };
   return { weeks: sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week), at), usual: sellWeeks(d.house, Infinity, at) };
 }
 

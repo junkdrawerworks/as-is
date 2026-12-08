@@ -3501,6 +3501,32 @@ test('a sale takes about as long as the estimate says', () => {
   }
 });
 
+// On the ready screen the agent's number is before staging, and staging has buyers pay 1.5% more: staged at that
+// price, a house is listed under what buyers would pay, and draws offers sooner than one at its own number. The ready
+// screen's estimate counts that (it counted staging's extra showings only, and said a week or two too long in a cooling
+// market). Listed staged, the agent's number counts the staging, and the listed screen's estimate is at it.
+test('staged at the ready screen\'s price, the sale estimate counts buyers paying more', () => {
+  let n = 0, sooner = 0;
+  for (let seed = 1; seed <= 60 && n < 6; seed++) {
+    const G = boughtAndBuilt(seed * 13 + 1);
+    if (!G) continue;
+    const d = G.deal, listAt = G.week - d.ownedWeek;
+    for (const trend of [0.003, -0.003, -0.008]) {
+      G.market.trend = trend;
+      const at = { market: G.market, from: G.week, staged: true }, now = S.saleWeeksNow(G, d, true).weeks;
+      assert.equal(now, S.sellWeeks(d.house, listAt, { ...at, under: 1 / S.STAGED_LIFT }));
+      assert.ok(now <= S.sellWeeks(d.house, listAt, at));
+      if (now < S.sellWeeks(d.house, listAt, at)) sooner++;
+      assert.equal(S.saleWeeksNow(G, d, false).weeks, S.sellWeeks(d.house, listAt, { market: G.market, from: G.week }), 'unstaged changed');
+    }
+    S.listHouse(G, S.agentRange(G, d).mid, true);
+    assert.equal(S.saleWeeksNow(G, d).weeks, S.sellWeeks(d.house, listAt, { market: G.market, from: G.week, staged: true }), 'the listed screen');
+    n++;
+  }
+  assert.equal(n, 6, 'setup');
+  assert.ok(sooner >= 6, `staged sold no sooner in ${18 - sooner} of 18`);
+});
+
 test('an offer says what kind of buyer made it, with the right article', () => {
   assert.deepEqual(['fha', 'conventional', 'cash'].map(S.buyerLabel), ['an FHA-loan buyer', 'a conventional-loan buyer', 'a cash buyer']);
   let seen = 0;
