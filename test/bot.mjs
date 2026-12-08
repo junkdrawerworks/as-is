@@ -1,17 +1,80 @@
 // A simple player, for tests and for balancing: plays whole runs and reports how they went.
 import * as S from '../js/sim.js';
-import { bestPlan } from '../js/model.js';
-import { AREA_IDS } from '../js/data.js';
+import { bestPlan, tierUseful } from '../js/model.js';
+import { AREA_IDS, FINISHES, SYSTEMS, HOODS, TIER_TARGET } from '../js/data.js';
+
+// A first-time player's plan, the way the screens lead one: each finish taken to the tile marked Expected (the first that
+// reaches what the neighborhood's buyers expect), each failing system (Failing or Failed) repaired, everything else left.
+export function newcomerPlan(h) {
+  const plan = Object.fromEntries(AREA_IDS.map(a => [a, 0])), expect = HOODS[h.hood].expect, lv = h.levels;
+  for (const a of FINISHES) {
+    const n = [0, 1, 2, 3].find(t => tierUseful(lv, a, t) && (t ? Math.max(lv[a], TIER_TARGET[t]) : lv[a]) >= expect - 1e-9);
+    if (n) plan[a] = n;
+  }
+  for (const a of SYSTEMS) if (lv[a] <= 1 && tierUseful(lv, a, 1)) plan[a] = 1;
+  return plan;
+}
 
 // opts.game plays on from a saved run instead of a new one; opts.stop(G) ends the run early when it returns true.
+// opts.mode: how hard (data.js MODES), for a new run.
 export function playRun(seed, opts = {}) {
   const { maxWeeks = 520, style = 'sensible', inspection = 'general', contractor = 'gc', log = false } = opts;
-  const G = opts.game || S.newGame(seed);
+  const G = opts.game || S.newGame(seed, opts.mode ? { mode: opts.mode } : undefined);
+  // How a house is paid for when nothing says otherwise (hard money, or cash over the lender's limit; a version of the
+  // game from before the lender's ladder has only hard money).
+  const pay = amount => (S.payWith ? S.payWith(G, amount) : 'hard');
   let guard = 0;
   while (!G.over && G.week < maxWeeks && guard++ < 20000) {
     if (opts.stop?.(G)) break;
     if (G.won && !opts.keepGoing) break;
     const d = G.deal;
+    if (!d && style === 'newcomer') {
+      // A first-time player: the cheapest house the offer sheet says they can buy, at the offer the sheet starts at with
+      // its own choices (the general inspection), at asking if that's turned down, taking a counter; the plan the
+      // screens lead to; the licensed contractor.
+      const ok = G.listings.filter(l => S.offerTerms(G, l, S.startingOffer(l), pay(S.startingOffer(l)), 'general').ok).sort((a, b) => a.asking - b.asking);
+      if (!ok.length) { S.waitMonth(G); continue; }
+      const l = ok[0];
+      l.draft = { plan: newcomerPlan(l.house), contractor: 'gc' };
+      let res = S.makeOffer(G, l.id, S.startingOffer(l), pay(S.startingOffer(l)), 'general');
+      if (res.status === 'rejected' && l.kind !== 'hot') res = S.makeOffer(G, l.id, Math.round(l.asking / 500) * 500, pay(l.asking), 'general');
+      if (res.status === 'countered') res = S.takeCounter(G, l.id);
+      if (log) console.log(G.week, 'offer', l.house.hood, l.kind, l.asking, res.status);
+      if (!G.deal) S.waitMonth(G);
+      continue;
+    }
+    if (d && style === 'newcomer') {
+      const p = d.pending;
+      if (p) {
+        // Each card's main choice: go ahead and close, fix it, make them redo it, hire the licensed crew, borrow, give
+        // the credit, do the repairs, drop to the appraisal. The first offer within 3% of the list price is taken; a
+        // lower one gets the card's counter halfway, and the buyer's last offer is taken within 6%.
+        const within = k => p.amount >= d.sale?.price * (1 - k);
+        const c = {
+          inspection: 'proceed', issue: 'fix', sloppy: 'redo', walkoff: 'gc', crisis: p.canBorrow ? 'borrow' : 'sell', done: 'ok',
+          offer: within(0.03) ? 'accept' : 'mid', final: within(0.06) ? 'accept' : 'decline', buyerInspection: 'credit', fha: 'fix', appraisal: 'match', news: 'ok', wholesale: 'keep',
+        }[p.kind];
+        if (!c) throw new Error('no handler for ' + p.kind);
+        if (p.kind === 'inspection') S.inspectionChoice(G, c); else S.resolve(G, c);
+        continue;
+      }
+      if (d.phase === 'plan') { S.startWork(G); continue; }
+      if (d.phase === 'ready') { S.listHouse(G, S.agentRange(G, d).mid, false); continue; }
+      // Where the page's Keep going stops on a listing (six and twelve weeks with no offer, then every thirteen; or
+      // thirteen weeks since the last offer), the price goes to the agent's number as it stands then.
+      if (d.phase === 'listed') {
+        const s = d.sale, since = s.weeks - (s.lastOfferWeek ?? 0);
+        const stop = s.weeks && (!s.offers ? [6, 12].includes(s.weeks) || (s.weeks > 12 && (s.weeks - 12) % 13 === 0) : since > 0 && since % 13 === 0);
+        if (stop && !d.dropAt?.[s.weeks]) {
+          (d.dropAt ||= {})[s.weeks] = true;
+          const mid = S.agentRange(G, d).mid;
+          if (mid < s.price) S.listHouse(G, mid, false);
+        }
+      }
+      if (d.phase === 'closed') { S.finishDeal(G); continue; }
+      if (S.canTick(G)) S.tick(G); else throw new Error('stuck in ' + d.phase);
+      continue;
+    }
     if (!d) {
       let best = null;
       // A casual player: picks whatever affordable house catches their eye, offers a little under asking,
