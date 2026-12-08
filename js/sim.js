@@ -49,7 +49,7 @@ export function newGame(seed = (Math.random() * 2 ** 32) >>> 0, opts = {}) {
     ...(town != null ? { town } : {}),
   };
   withRng(G, rng => {
-    G.comps = makeComps(rng, G.market);
+    G.comps = makeComps(rng, G.market, null, modeOf(G).work);
     refill(G, rng, true);
   });
   return G;
@@ -105,7 +105,7 @@ function monthly(G, rng) {
   }
   // The comps' recent sales are other houses: none has the address of one the run has dealt.
   const dealtNow = new Set(dealt(G));
-  G.comps = makeComps(rng, G.market, a => dealtNow.has(a));
+  G.comps = makeComps(rng, G.market, a => dealtNow.has(a), modeOf(G).work);
   for (const l of G.listings.slice()) {
     if (G.deal && G.deal.listingId === l.id) continue;
     // A seller's counter is an answer for now, not an option to hold: it lapses when the month turns.

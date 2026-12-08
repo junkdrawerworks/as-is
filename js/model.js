@@ -35,8 +35,9 @@ export function tierCost(h, area, tier, from = h.levels[area]) {
 }
 
 // What work costs on a house follows the market as it stood when the house came on the market (costIdx, kept on the
-// house): prices up 30% means work up about 23%. A house from a save made before it was kept costs what it did.
-export const costIndex = market => Math.round(1000 * market.index ** 0.8) / 1000;
+// house): prices up 30% means work up about 23%. work: how far, against that (the run's mode's, data.js MODES; at 0, work
+// costs what it did when the run started, at prices of 1). A house from a save made before it was kept costs what it did.
+export const costIndex = (market, work = 1) => Math.round(1000 * market.index ** (0.8 * work)) / 1000;
 const workIndex = h => h.costIdx ?? 1;
 
 // Crew-weeks of work: a crew that does two crew-weeks a week finishes a four-crew-week kitchen in two.
@@ -312,8 +313,8 @@ function addressFor(rng, hoodId, extra = 0) {
 
 // taken: says which addresses aren't free (sim.js keeps the run's); the house's is drawn again until it's free, with
 // numbers past the usual ones after 60 tries, so a long career's crowded streets still end. hidden: the run's odds of
-// each hidden problem against the usual (data.js MODES).
-export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden = 1) {
+// each hidden problem against the usual, and work how far its work costs follow prices (data.js MODES).
+export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden = 1, work = 1) {
   const hood = HOODS[hoodId];
   const style = rng.pick(hood.styles);
   const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
@@ -343,7 +344,7 @@ export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden =
     issues: [],
   };
   if (taken) for (let i = 0; taken(h.address); i++) h.address = addressFor(rng, hoodId, i < 60 ? 0 : 100 * Math.ceil((i - 59) / 40));
-  if (market) h.costIdx = costIndex(market);
+  if (market) h.costIdx = costIndex(market, work);
   // What's behind the walls. Rougher houses hide more.
   const mult = HIDDEN.mult[kind];
   for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
@@ -421,10 +422,10 @@ export function pickRemark(rng, kind, h, board = []) {
 
 // board: the listings already for sale, which its remark doesn't repeat. taken: addresses its house can't have. mode:
 // the run's numbers (data.js MODES): ask scales what sellers ask, give what they'd take at the least, hidden the odds
-// of what the walls hide.
+// of what the walls hide, work how far work costs follow prices.
 export function makeListing(rng, hoodId, market, week, id, board = [], taken = null, mode = null) {
-  const { ask = 1, give = 1, hidden = 1 } = mode || {};
-  const house = makeHouse(rng, hoodId, id, market, taken, hidden);
+  const { ask = 1, give = 1, hidden = 1, work = 1 } = mode || {};
+  const house = makeHouse(rng, hoodId, id, market, taken, hidden, work);
   // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
   const mix = seasonOf(market).mix;
   const kind = rng.weighted({ motivated: 2.2 * mix.motivated, normal: 5, hot: 2 * mix.hot });
@@ -450,14 +451,15 @@ export function normalAsking(rng, house, market, ask = 1) {
 }
 
 // Recent sales in a neighborhood, for the comps list: a spread of conditions, priced by the same model.
-// taken: addresses a comp can't have (a house for sale, or one the run has dealt); no two comps share one either.
-export function makeComps(rng, market, taken = null) {
+// taken: addresses a comp can't have (a house for sale, or one the run has dealt); no two comps share one either. work:
+// how far work costs follow prices in the run (data.js MODES), for what a failing roof takes off a comp's price.
+export function makeComps(rng, market, taken = null, work = 1) {
   const comps = {}, seen = new Set();
   for (const hid of HOOD_IDS) {
     const hood = HOODS[hid];
     const list = [];
     for (const lvl of rng.shuffle([1.4, 2, 3, 3.6, 4, 4.6, 5]).slice(0, 4)) {
-      const h = makeHouse(rng, hid, 0, market, a => seen.has(a) || !!taken?.(a));
+      const h = makeHouse(rng, hid, 0, market, a => seen.has(a) || !!taken?.(a), 1, work);
       seen.add(h.address);
       const L = {};
       for (const a of FINISHES) L[a] = clamp(Math.round(lvl + rng.normal(0, 0.35)), 0, 5);

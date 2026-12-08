@@ -15,19 +15,21 @@ export const LENDER = { caps: [225000, 425000], sold: [2, 4] };
 // the least, against Hard's (under 1, they come down further). hidden: the odds of each hidden problem, against Hard's.
 // credits: what a buyer's inspector asks for, against Hard's. lend: what the hard-money lender lends on until your first
 // sales at a profit (LENDER's first cap). maple: the share of the starter houses dealt in Maple Heights rather than
-// Railside, whose old houses hide the costliest problems. coach: the guided first flip is on when the run starts. A run saved before there were modes has none, and plays by Hard's numbers, which are the game's
-// as it was then (and its start, START_CASH).
+// Railside, whose old houses hide the costliest problems. coach: the guided first flip is on when the run starts. work:
+// how far work costs follow house prices, against Hard's (model.js costIndex; at 0 they stay what they were when the run
+// started, so a long career gets easier as prices climb). A run saved before there were modes has none, and plays by
+// Hard's numbers, which are the game's as it was then (and its start, START_CASH).
 export const MODES = {
   easy: {
-    name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.8, coach: true,
+    name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.8, coach: true, work: 0,
     line: 'Sellers come down more, walls hide less, and buyers ask for less.',
   },
   standard: {
-    name: 'As-Is', cash: 110000, ask: 0.97, give: 0.985, hidden: 0.85, credits: 0.85, lend: 225000, maple: 0.5, coach: false,
+    name: 'As-Is', cash: 110000, ask: 0.97, give: 0.985, hidden: 0.85, credits: 0.85, lend: 225000, maple: 0.5, coach: false, work: 1,
     line: 'The game as it\'s meant to be played: some flips lose money, for real reasons.',
   },
   hard: {
-    name: 'Hard', cash: 110000, ask: 1, give: 1, hidden: 1, credits: 1, lend: 225000, maple: 0.5, coach: false,
+    name: 'Hard', cash: 110000, ask: 1, give: 1, hidden: 1, credits: 1, lend: 225000, maple: 0.5, coach: false, work: 1,
     line: 'Firm sellers, more hidden problems, and buyers who ask for more.',
   },
 };

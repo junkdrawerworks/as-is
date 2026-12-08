@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import * as M from '../js/model.js';
-import { AREA_IDS, AREAS, CONTRACTORS, FINISHES, HOODS, ISSUES, SEASONS } from '../js/data.js';
+import { AREA_IDS, AREAS, CONTRACTORS, FINISHES, HOODS, ISSUES, MODES, SEASONS } from '../js/data.js';
 import { playRun } from './bot.mjs';
 import * as V from '../js/views.js';
 
@@ -3652,6 +3652,25 @@ test('work costs follow the market a house came on the market in', () => {
   Object.assign(m, { index: 3.9, trend: 0.012 });
   for (let mo = 1; mo <= 24; mo++) { M.stepMarket(m, new M.Rng(mo), mo * 4); m.trend = 0.012; }
   assert.ok(m.index > 2.5 && m.index <= 4, `index ${m.index}`);
+});
+
+// In Easier, work costs stay what they were when the run started (data.js MODES work), so a long career there gets
+// gentler as prices climb. In As-Is and Hard they follow prices, and a run from before modes plays as Hard.
+test('in Easier, work costs stay at the prices the run started with', () => {
+  const at = mode => { const m = M.newMarket(); m.index = 1.3; return M.makeListing(new M.Rng(4242), 'railside', m, 0, 1, [], null, mode ? MODES[mode] : null).house; };
+  assert.equal(at('easy').costIdx, 1);
+  for (const mode of ['standard', 'hard', null]) assert.equal(at(mode).costIdx, M.round(1.3 ** 0.8, 0.001), `${mode}`);
+  // Same draws either way: only what the work costs differs.
+  assert.equal(at('easy').address, at('standard').address);
+  // In a run, prices up about 30%: the new listings' work costs follow them, except in Easier.
+  for (const mode of ['easy', 'standard', null]) {
+    const G = S.newGame(31, mode ? { mode } : undefined);
+    G.market.index = 1.3;
+    for (let i = 0; i < 3; i++) S.waitMonth(G);
+    const fresh = G.listings.filter(l => l.week > 0);
+    assert.ok(fresh.length, `${mode}: new listings`);
+    for (const l of fresh) assert.ok(mode === 'easy' ? l.house.costIdx === 1 : l.house.costIdx > 1.15, `${mode}: ${l.house.address} at ${l.house.costIdx}`);
+  }
 });
 
 // A headline reaches the house you're on: it's in the notes the week it comes out, bad news for a jump, good for a drop,

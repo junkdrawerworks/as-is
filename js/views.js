@@ -263,7 +263,7 @@ export function help(G) {
   return [['help', `<div class="page prose">
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
-    <p><b>How hard.</b> You choose when you start a run: Easier (${$(MODES.easy.cash)} to start, sellers who come down more, fewer hidden problems, buyers who ask for less), As-Is, or Hard (firm sellers, more hidden problems, buyers who ask for more).</p>
+    <p><b>How hard.</b> You choose when you start a run: Easier (${$(MODES.easy.cash)} to start, sellers who come down more, fewer hidden problems, buyers who ask for less, and work that stays at the prices the run started with), As-Is, or Hard (firm sellers, more hidden problems, buyers who ask for more).</p>
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
     <p><b>The market.</b> It moves in stretches of one to three years, each with a headline when it turns: steady, a boom (prices climb fast, more hot listings and bidding wars), cooling (prices slip, more motivated sellers and price cuts) and now and then a bust. Mortgage rates move buyers, and the hard-money rate moves with them.</p>
     <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
