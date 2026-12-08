@@ -1095,7 +1095,7 @@ function buyerInspectionChoice(G, d, p, choice, rng) {
   if (choice === 'credit') {
     d.ledger.credits.push({ label: 'Credit for the buyer\'s inspection', amount: p.amount, k: k.start, items: creditItems(p, p.amount) });
     k.credit = (k.credit || 0) + p.amount;
-    note(d, G.week, `Gave the buyer a ${money(p.amount)} credit.`, 'money');
+    note(d, G.week, `Gave the buyer ${an(money(p.amount))} ${money(p.amount)} credit.`, 'money');
     return next(d);
   }
   if (choice === 'half') {
@@ -1779,7 +1779,7 @@ function summarize(G, d) {
   const over = L.how === 'sold' && !rented && paid > rule * 1.04;
   const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;
   if (over && profit < 0) say('70', paid - rule, `Paid ${paidText}. With what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}.`);
-  else if (over && profit < THIN * L.sale) say('70', (paid - rule) / 4, `A thin margin: ${money(profit)} on a ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.`);
+  else if (over && profit < THIN * L.sale) say('70', (paid - rule) / 4, `A thin margin: ${money(profit)} on ${an(money(L.sale))} ${money(L.sale)} sale. You paid ${paidText}; with what it cost to fix and what it sold for, the 70% rule said ${money(Math.max(0, round(rule, 1000)))}, which leaves room for what goes wrong.`);
 
   lessons.push(...saleLessons(G, d));
   // The best offer you let go, when the house sold later for clearly less: what it was, and what holding on cost.
@@ -2144,6 +2144,10 @@ export function money(n, opts = {}) {
   return `${neg ? '−' : ''}$${s}`;
 }
 const listify = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+// 'a' or 'an' before an amount as it's said aloud: 'an $800 credit', 'an $8,500 credit', 'an $11,000 credit', 'an
+// 8.25% mortgage', and 'a $1,800 credit' (one thousand...), 'a $110,000 sale'. What decides it is the first group of
+// digits (before a comma or a point): one starting with 8 (eight, eighty, eight hundred), or eleven or eighteen.
+export const an = amount => { const g = String(amount).replace(/^[^\d]*/, '').split(/[,.]/)[0]; return g[0] === '8' || g === '11' || g === '18' ? 'an' : 'a'; };
 // Weeks rented out, in words, to the nearest month: 'a year', '8 months', '2 years', '2 years and 3 months'.
 export function rentSpan(w) {
   const months = Math.max(1, Math.round(w * 12 / 52)), y = Math.floor(months / 12), mo = months % 12;

@@ -4741,3 +4741,18 @@ test('until the first sale the screens show less, each thing a tap away', () => 
   }
   assert.ok(!V.help()[0][1].includes('Halvorsen fits you in'), 'How it works still lists each crew\'s perks');
 });
+
+// 'an $800 credit', not 'a $800 credit': the article before an amount goes by how it's said aloud. And the foundation's
+// problem, which turns up late in the job as often as early, doesn't say it comes before anything else.
+test('an amount said with a vowel sound takes an, and the foundation problem doesn\'t claim to come first', () => {
+  const cases = { '$800': 'an', '$850': 'an', '$8,000': 'an', '$8,500': 'an', '$11,000': 'an', '$11,500': 'an', '$18,000': 'an', '$80,000': 'an', '$89,999': 'an', '$800,000': 'an', '8.25': 'an', '11.75': 'an', '$18': 'an',
+    '$1,800': 'a', '$180': 'a', '$110,000': 'a', '$180,000': 'a', '$1,100': 'a', '$90,000': 'a', '$7,800': 'a', '6.40': 'a', '$100': 'a', '$118,000': 'a' };
+  for (const [amount, want] of Object.entries(cases)) assert.equal(S.an(amount), want, amount);
+  const G = playRun(4242, { stop: G => G.deal?.phase === 'contract' });
+  assert.equal(G.deal?.phase, 'contract', 'setup: not under contract');
+  for (const [amount, word] of [[800, 'an'], [1800, 'a'], [8400, 'an'], [11000, 'an'], [2500, 'a']]) {
+    G.deal.pending = { kind: 'buyerInspection', items: [{ label: 'Roof', amount }], amount, halfTried: false };
+    assert.ok(V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', open: {} })).includes(`They want ${word} <b>${S.money(amount)}</b> credit at closing.`), `${amount}`);
+  }
+  assert.ok(!ISSUES.settle.text.includes('before anything else'));
+});

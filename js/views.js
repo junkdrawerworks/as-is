@@ -1016,7 +1016,7 @@ function ready(G, d, ui) {
     })()}
     <div class="actions"><button class="btn primary wide" data-act="list" data-live="list">List it at ${$(price)}</button></div>
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
-      <p><b>Rent it out</b> at about ${$(rt.rent)} a month. It joins your rentals and runs on its own while you buy the next house; you can sell it once the year's lease is up. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
+      <p><b>Rent it out</b> at about ${$(rt.rent)} a month. It joins your rentals and runs on its own while you buy the next house; you can sell it once the year's lease is up. ${d.loan ? `The hard money gets refinanced into ${S.an(rt.rate.toFixed(2))} ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
       ${rentLine(rt)}
       <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it out' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
@@ -1230,7 +1230,7 @@ export function decision(G, ui) {
       break;
     }
     case 'buyerInspection': head = 'The buyer\'s inspection';
-      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}${includes(i)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want a <b>${$(p.amount)}</b> credit at closing.</p>`
+      body = `<p>Their inspector wrote up:</p><ul class="items">${p.items.map(i => `<li><span>${esc(i.label)}${includes(i)}</span><b>${$(i.amount)}</b></li>`).join('')}</ul><p>They want ${S.an($(p.amount))} <b>${$(p.amount)}</b> credit at closing.</p>`
         // Offered half and turned down: the sheet comes back without that choice, and says why.
         + (p.halfTried ? `<p class="warn">They turned down ${$(round(p.amount / 2, 100))}. They want the full ${$(p.amount)}.</p>` : '');
       {

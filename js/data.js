@@ -300,7 +300,7 @@ export const ISSUES = {
   asbestos: { name: 'Asbestos floor tile', area: 'floors', also: ['kitchen'], years: [1920, 1980], p: 0.3, inspect: 0.5, extra: 4800, weeks: 0.7,
     text: 'Under the carpet, 9-by-9 asbestos tile. It has to be abated by a licensed crew before anyone touches it.' },
   settle: { name: 'Foundation settlement', area: 'foundation', also: ['floors'], years: [1900, 2000], p: 0.12, inspect: 0.7, extra: 4000, weeks: 1, needs: 2, safety: true,
-    text: 'A corner of the house is sinking. It needs helical piers before anything else.' },
+    text: 'A corner of the house is sinking. It needs helical piers.' },
   water: { name: 'Basement water intrusion', area: 'foundation', years: [1900, 2000], p: 0.25, inspect: 0.45, extra: 6500, weeks: 1, leaks: 0.04,
     text: 'The first heavy rain put two inches of water in the basement. It needs drainage and a sump.' },
   hx: { name: 'Cracked heat exchanger', area: 'hvac', years: [1900, 2005], p: 0.15, inspect: 0.8, extra: 0, weeks: 0.2, needs: 2, safety: true,
