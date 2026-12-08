@@ -1487,7 +1487,12 @@ test('the offer sheet is green only within the 70% rule, thin past it, and says 
     assert.match(sheetAt(at70), /data-verdict="good"/, `seed ${seed}: an offer at the 70% line isn't green`);
     // The line is the number the sheet says, down to the $1,000: past it, by as little as $500, it isn't green.
     assert.match(sheetAt(at70 + 500), /data-verdict="thin"/, `seed ${seed}: an offer past the 70% line said on screen is still green`);
-    assert.match(sheetAt(thin), /data-verdict="thin"[^>]*><b>Thin\.<\/b>/, `seed ${seed}: an offer between the 70% line and break-even isn't thin`);
+    assert.match(sheetAt(thin), /data-verdict="thin"[^>]*><b>Over the 70% rule\.<\/b>/, `seed ${seed}: an offer between the 70% line and break-even isn't over the rule`);
+    // It says by how much, the same in the verdict and in the line under the amount, and never 'thin' (the ledger's word
+    // for a profit under 5% of the sale).
+    const by = S.money(thin - at70);
+    assert.ok(sheetAt(thin).includes(`${by} over the rule's ${S.money(at70)}.`) && sheetAt(thin).includes(`at this price, over the 70% rule by ${by}`), `seed ${seed}: the sheet doesn't say how far over the rule it is`);
+    assert.ok(!/thin margin|Thin\./.test(sheetAt(thin)), 'the offer sheet calls a price over the rule thin');
     const lose = sheetAt(loss);
     assert.match(lose, /data-verdict="loss"[^>]*>At \$[\d,]+ your plan would lose about <b>\$[\d,]+<\/b>/, `seed ${seed}: a losing offer doesn't say lose`);
     for (const html of [sheetAt(at70), sheetAt(thin), lose]) {
@@ -2371,10 +2376,17 @@ test('a planned listing\'s card says what the plan makes or loses at the asking 
   const cards = () => V.town(G, {}).map(p => p[1]).join('');
   const line = p => {
     const o = V.outlook(p, l.asking);
-    return `Your plan: ${S.money(p.cost)} of work · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${S.money(M.round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}</div>`;
+    return `Your plan: ${S.money(p.cost)} of work · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${S.money(M.round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? `, over the 70% rule by ${S.money(l.asking - V.ruleLine(p))}` : ''}</div>`;
   };
   assert.ok(at(l.asking).profit > 0);
   assert.ok(cards().includes(line(at(l.asking))), 'the card doesn\'t say what the plan makes');
+  // Asking $5,000 over the 70% rule and still making money: amber, saying by how much (not 'a thin margin', the
+  // ledger's words for a profit under 5% of the sale).
+  const asked = l.asking;
+  l.asking = V.ruleLine(at(l.asking)) + 5000;
+  assert.ok(at(l.asking).profit > 1000, 'setup: not making money over the rule');
+  assert.ok(cards().includes(line(at(l.asking))) && cards().includes('at asking, over the 70% rule by $5,000</div>'), 'the card doesn\'t say how far over the rule the asking is');
+  l.asking = asked;
   // Everything high-end: a loss, in red.
   for (const a of AREA_IDS) l.draft.plan[a] = M.tierUseful(l.house.levels, a, 3) ? 3 : 0;
   assert.ok(at(l.asking).profit < 0);

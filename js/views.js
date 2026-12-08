@@ -469,7 +469,7 @@ function planWords(G, l, work = c => `Your plan: ${$(c)} of work`) {
   const h = l.house, p = S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)), o = outlook(p, l.asking);
   // A figure that rounds to nothing is 'about breaks even', not 'makes about $0'.
   if (!round(p.profit, 1000)) return `${work(p.cost)} · <b class="thin">about breaks even</b> at asking`;
-  return `${work(p.cost)} · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? ', a thin margin' : ''}`;
+  return `${work(p.cost)} · <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[o]}">${p.profit < 0 ? 'loses' : 'makes'} about ${$(round(Math.abs(p.profit), 1000))}</b> at asking${o === 'thin' ? `, ${overRule(p, l.asking)}` : ''}`;
 }
 const planLine = (G, l) => `<div class="meta draft">${planWords(G, l)}</div>`;
 // The bar pinned to the foot of the screen on a listing and a plan, like the week clock on the job: one line on what the
@@ -571,7 +571,7 @@ function projBox(p, price, label) {
     <div><span>Selling it<small>commission and closing costs, ${Math.round((COMMISSION + SELL_CLOSING) * 100)}%</small></span><b>${$(p.sellCost)}</b></div>
     ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
   </div>
-  <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', a thin margin' : ''}</span></div></div>
+  <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? `, ${overRule(p, price)}` : ''}</span></div></div>
   ${asideLine(p.profit, p.aside)}
   <p class="small muted">${RULE70} For this plan that's <b>${$(ruleLine(p))}</b>. Delays and a soft market aren't in these numbers.</p>`;
 }
@@ -763,18 +763,22 @@ function arvDelta(G, t, a) {
 }
 
 // ---------- Offer ----------
-// What the plan makes at a price, said plainly: green only within the 70% rule, amber ('Thin') between that and
-// breaking even, red for a loss. The rule is the game's own: 70% of what it will sell for fixed up, less the work.
+// What the plan makes at a price, said plainly: green only within the 70% rule, amber ('Over the 70% rule') between
+// that and breaking even, red for a loss. The rule is the game's own: 70% of what it will sell for fixed up, less the work.
 export const RULE70 = 'The 70% rule: pay no more than 70% of what it will sell for, less the work.';
 // The rule's number as the screens say it, down to the $1,000 (the coach, the plan and the verdict all use this one),
 // and judged by the same number: an offer at the number shown is within the rule, and a dollar over it isn't.
 export const ruleLine = p => Math.floor(p.max70 / 1000) * 1000;
 export const outlook = (p, price) => (p.profit < 0 ? 'loss' : price <= ruleLine(p) ? 'good' : 'thin');
+// A price past the rule that still makes money says by how much it's past it: 'over the 70% rule by $15,000'. ('Thin'
+// is the ledger's word, for a profit under 5% of the sale: the two aren't the same, and a plan over the rule can still
+// make a good deal.)
+const overRule = (p, price) => `over the 70% rule by ${$(price - ruleLine(p))}`;
 function verdict(p, price) {
   const make = $(round(Math.abs(p.profit), 1000)), rule = $(ruleLine(p));
   const text = {
     good: `At ${$(price)} your plan would make about <b>${make}</b> if nothing goes wrong, and you're within the 70% rule (${rule}), which leaves room for surprises.`,
-    thin: `<b>Thin.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong. The 70% rule (${rule}) leaves room for surprises, a slow sale and a buyer's credits.`,
+    thin: `<b>Over the 70% rule.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong, ${$(price - ruleLine(p))} over the rule's ${rule}. The rule leaves room for surprises, a slow sale and a buyer's credits.`,
     loss: `At ${$(price)} your plan would lose about <b>${make}</b>, before any surprises. The 70% rule says ${rule}.`,
   }[outlook(p, price)];
   return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p>${asideLine(p.profit, p.aside)}<p class="small muted">${RULE70}</p>`;
@@ -802,7 +806,7 @@ export function offerSheet(G, ui) {
   // price, in the verdict's words and colours, and what's left in the bank, in red when it isn't enough.
   const out = proj && outlook(proj, o.amount);
   const makes = proj && !round(proj.profit, 1000) ? 'About breaks even at this price'
-    : proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? ', a thin margin' : ''}`
+    : proj ? `${out === 'loss' ? 'Loses' : 'Makes'} about <b class="${{ good: 'up', thin: 'thin', loss: 'down' }[out]}">${$(round(Math.abs(proj.profit), 1000))}</b> at this price${out === 'good' ? ', within the 70% rule' : out === 'thin' ? `, ${overRule(proj, o.amount)}` : ''}`
     : 'Plan the work first to see what it makes';
   const left = terms.capped ? `<b class="down">over your lender's ${$(terms.capped)} limit</b>` : terms.left < 0 ? `<b class="down">${$(-terms.left)} short at closing</b>` : !terms.ok ? `<b class="down">leaves ${$(terms.left)}, under the lender's reserve</b>`
     : short ? `<b class="down">leaves ${$(terms.left)} for ${$(fromCash)} of work</b>` : `leaves ${$(terms.left)}`;
