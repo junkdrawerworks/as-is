@@ -1297,13 +1297,15 @@ test('a listing remembers the offer you made', () => {
   S.makeOffer(G, l.id, low, 'hard', 'general');
   const said = `You offered ${S.money(low)} (${pct}% of asking) in Mar 2027. Turned down.`;
   assert.deepEqual(l.offered, { amount: low, week: 0, pct, status: 'rejected' });
-  assert.ok(card().includes(`on market · <i>${said}</i>`), 'the card doesn\'t say what you offered');
+  // (The card says it short, so it stays quick to scan: the share of asking and the month are on the listing.)
+  assert.ok(card().includes(`on market · <i>You offered ${S.money(low)}. Turned down.</i>`), 'the card doesn\'t say what you offered, short');
   assert.ok(page().includes(`<p class="small offered">${said}</p>`), 'the listing doesn\'t say what you offered');
   assert.ok(sheet().includes(`<p class="small offered">${said}</p>`), 'the offer sheet doesn\'t say what you offered');
   // Not over the answer it just gave, which says the number itself.
   assert.ok(!sheet({ status: 'rejected', text: 'x' }).includes('You offered'));
   S.makeOffer(G, l.id, low, 'hard', 'general');
   assert.ok(page().includes(`You offered ${S.money(low)} (${pct}% of asking) in Mar 2027. Turned down again.</p>`));
+  assert.ok(card().includes(`<i>You offered ${S.money(low)}. Turned down again.</i>`));
   // Saved and opened again, it's still there.
   const L = S.loadSave(JSON.stringify(G));
   assert.deepEqual(L.listings.find(x => x.id === l.id).offered, l.offered);

@@ -306,7 +306,7 @@ function card(G, l, far = false) {
       <div class="price">${$(l.asking)} ${tag}</div>
       <div class="addr">${esc(h.address)} <span>${hd.name}</span></div>
       <div class="meta">${facts(h)}</div>
-      <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.offered ? offeredLine(l) : l.remark)}</i></div>
+      <div class="meta">${plural(l.dom, 'day')} on market · <i>${esc(l.offered ? offeredLine(l, true) : l.remark)}</i></div>
       ${planned(l) ? planLine(G, l) : ''}
       <div class="meta close">${far ? `<b>Out of reach:</b> ${need} to close` : `About ${need} to close`}</div>
     </div>
@@ -315,15 +315,16 @@ function card(G, l, far = false) {
 
 // The last offer you made on a listing and what came of it, on its card (in the remark's place), its page and the
 // offer sheet: 'You offered $74,000 (70% of asking) in Mar 2027. Turned down.' A seller who turns down offer after
-// offer is getting firmer, so the line says how many. A counter says whether it still stands.
+// offer is getting firmer, so the line says how many. A counter says whether it still stands. short: the card's,
+// without the share of asking and the month ('You offered $74,000. Turned down.'), so the card stays quick to scan.
 const NTH = ['', '', 'again', 'a third time', 'a fourth time'];
-function offeredLine(l) {
+function offeredLine(l, short = false) {
   const o = l.offered;
   if (!o) return '';
   const n = l.lowballs || 1;
   const what = o.status === 'countered' ? `The seller countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`
     : `Turned down${n > 1 ? ` ${NTH[n] || `for the ${n}th time`}` : ''}.`;
-  return `You offered ${$(o.amount)} (${o.pct}% of asking) in ${when(o.week)}. ${what}`;
+  return `You offered ${$(o.amount)}${short ? '' : ` (${o.pct}% of asking) in ${when(o.week)}`}. ${what}`;
 }
 
 // What the plan costs and what it would make at the asking price, worded and coloured as the offer sheet does it:
