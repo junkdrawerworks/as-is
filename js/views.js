@@ -316,13 +316,16 @@ function card(G, l, far = false) {
 // The last offer you made on a listing and what came of it, on its card (in the remark's place), its page and the
 // offer sheet: 'You offered $74,000 (70% of asking) in Mar 2027. Turned down.' A seller who turns down offer after
 // offer is getting firmer, so the line says how many. A counter says whether it still stands. short: the card's,
-// without the share of asking and the month ('You offered $74,000. Turned down.'), so the card stays quick to scan.
+// without the share of asking and the month ('You offered $74,000. Turned down.', 'Countered at $84,000; you walked
+// away.'), so the card stays quick to scan.
 const NTH = ['', '', 'again', 'a third time', 'a fourth time'];
 function offeredLine(l, short = false) {
   const o = l.offered;
   if (!o) return '';
   const n = l.lowballs || 1;
-  const what = o.status === 'countered' ? `The seller countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`
+  const what = o.status === 'countered'
+    ? (short ? `Countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? '; you walked away.' : ', since lapsed.'}`
+      : `The seller countered at ${$(o.counter)}${l.counter ? '.' : o.walked ? ', and you walked away.' : ', which lapsed when the month turned.'}`)
     : `Turned down${n > 1 ? ` ${NTH[n] || `for the ${n}th time`}` : ''}.`;
   return `You offered ${$(o.amount)}${short ? '' : ` (${o.pct}% of asking) in ${when(o.week)}`}. ${what}`;
 }

@@ -1323,14 +1323,18 @@ test('a listing remembers the offer you made', () => {
       const p = () => V.listing(H, { listing: x.id, tab: 'inside', open: {} }).map(q => q[1]).join('');
       const head = `You offered ${S.money(amount)} (${Math.round(100 * amount / x.asking)}% of asking) in Mar 2027. The seller countered at ${S.money(r.amount)}`;
       const J = JSON.parse(JSON.stringify(H));
+      // (The card says it short: 'You offered $80,000. Countered at $84,000.')
+      const cardOf = K => V.town(K, { screen: 'town', open: {} }).map(q => q[1]).join('').match(new RegExp(`data-id="${x.id}"[\\s\\S]*?</button>`))?.[0] || '';
+      const short = `<i>You offered ${S.money(amount)}. Countered at ${S.money(r.amount)}`;
       S.makeOffer(H, x.id, amount, 'hard', 'general');
       assert.ok(p().includes(`${head}.</p>`) && !p().includes('class="countered"'), 'a standing counter isn\'t said once');
+      assert.ok(cardOf(H).includes(`${short}.</i>`), 'the card doesn\'t say the standing counter, short');
       S.walkCounter(H, x.id);
-      assert.ok(p().includes(`${head}, and you walked away.</p>`));
+      assert.ok(p().includes(`${head}, and you walked away.</p>`) && cardOf(H).includes(`${short}; you walked away.</i>`));
       S.makeOffer(J, x.id, amount, 'hard', 'general');
       J.cash = 5e6; S.waitMonth(J);
       const y = J.listings.find(z => z.id === x.id);
-      if (y) assert.ok(V.listing(J, { listing: x.id, tab: 'inside', open: {} }).map(q => q[1]).join('').includes(`${head}, which lapsed when the month turned.</p>`));
+      if (y) assert.ok(V.listing(J, { listing: x.id, tab: 'inside', open: {} }).map(q => q[1]).join('').includes(`${head}, which lapsed when the month turned.</p>`) && cardOf(J).includes(`${short}, since lapsed.</i>`));
       return;
     }
   }
