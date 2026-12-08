@@ -1051,12 +1051,13 @@ function rentLine(rt) {
   return `<p class="small rent-line">Rent ${$(rt.rent)}. ${rt.monthly.interest ? 'Mortgage, tax' : 'Tax'}, insurance, upkeep and repairs about ${$(round(rt.monthly.total, 100))}. ${result}${left}</p>${rt.short ? '<p class="small down rent-short">That won\'t buy any house for sale now.</p>' : ''}`;
 }
 
-// What the flip comes to at a list price, if it sells there and closes in the usual time for the neighborhood, after
-// the credits a buyer's inspector will want for what's known. It follows the typing (data-live).
-// Before you've owned it 91 days, where FHA buyers shop, the weeks count the wait for them (sellWeeks) and say so.
+// What the flip comes to at a list price, if it sells there and closes in about the time a house at the agent's number
+// takes (sim.js saleWeeksNow: from this week, staged or not, and on a listing after the weeks it has sat), after the credits
+// a buyer's inspector will want for what's known. It follows the typing (data-live). Before you've owned it 91 days,
+// where FHA buyers shop, the weeks count the wait for them and say so.
 function saleLine(G, d, price, stage) {
-  const weeks = S.sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week)), credits = S.expectedCredits(d, d.levels, G);
-  const wait = weeks > S.sellWeeks(d.house) ? ` (FHA buyers can't sign until ${day(S.fhaFrom(d))})` : '';
+  const { weeks, usual } = S.saleWeeksNow(G, d, d.phase === 'listed' ? !!d.staged : !!stage), credits = S.expectedCredits(d, d.levels, G);
+  const wait = weeks > usual ? ` (FHA buyers can't sign until ${day(S.fhaFrom(d))})` : '';
   const sc = S.stagingCost(d.house), net = S.flipNetAt(G, price, credits, weeks) - (stage && d.phase === 'ready' ? sc.upfront + sc.weekly * weeks : 0);
   const result = !round(net, 500) ? 'At this price the flip about breaks even' : `At this price you'd ${net < 0 ? 'lose' : 'make'} about <b class="${net < 0 ? 'down' : 'up'}">${$(round(Math.abs(net), 500))}</b> on this flip`;
   return `<p class="small sale-line" data-live="${d.phase === 'ready' ? 'lp-net' : 'rp-net'}">${result}, if it sells and closes in about ${plural(weeks, 'week')}${wait}${credits ? `, after about ${$(credits)} in credits for what the buyer's inspector will find` : ''}.</p>`;

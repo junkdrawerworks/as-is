@@ -1231,26 +1231,50 @@ const forcedArea = (d, iid, levels = d.levels) => {
   return is?.needs && levels[is.area] < TIER_TARGET[is.needs] ? is.area : null;
 };
 
-// About how long a house takes to sell and close here, once it's listed near the agent's number: 7 weeks, less where
-// buyers are keen and more where they aren't. listAt: how many weeks after you bought it the house goes on the market.
-// Where FHA buyers shop and that's before they can sign (fhaFrom), the wait is counted too (fhaDelay).
-export const sellWeeks = (h, listAt = Infinity) => Math.round(7 / HOODS[h.hood].heat + fhaDelay(h, listAt));
-// The weeks the FHA rule adds to a sale, on average, for a house listed listAt weeks after you bought it: offers come
-// at about the rate a house at the agent's number draws them (listedWeek, at a price that matches what buyers would
-// pay), but until the first week an FHA buyer can sign, an offer that would have been theirs doesn't come, and the
-// buyers who can sign take their usual weeks to close (cash 3, conventional 5, FHA 6).
+// About how long a house takes to sell and close once it's listed at the agent's number, in weeks, from the game's own
+// chances (listedWeek and contractWeek). Each week an offer comes with the chance a house at that price draws one: lower
+// for a house buyers like less than its comps (which no estimate sees, so it's averaged over how much they might),
+// lower as the listing goes stale and higher as prices climb under it, at today's mortgage rates, with fewer buyers in
+// December and January. The buyer is of each kind in the neighborhood's mix, none of them FHA before FHA buyers can
+// sign (fhaFrom), and takes that kind's weeks to close (cash 3, conventional 5, FHA 6); one financed sale in 25 falls
+// through the week before closing, and it starts over. listAt: how many weeks after you bought it the house goes on
+// the market. opts: market (today's rates and trend; without one, the ones a run starts with), from (the week it's
+// listed, for the months), since (the weeks it has been listed already, priced at the agent's number now), staged.
 const CLOSE_WEEKS = { cash: 3, conventional: 5, fha: 6 };
-export function fhaDelay(h, listAt) {
-  const hood = HOODS[h.hood], f = hood.buyers.fha || 0;
-  // Listed in week listAt, it can draw an offer from the week after; an FHA buyer's can come from week FHA_WEEKS on.
-  const blocked = FHA_WEEKS - 1 - listAt;
-  if (!f || !(blocked > 0)) return 0;
-  const q = 1 - Math.exp(-0.42 * hood.heat * Math.exp(-14 * 0.015)), q1 = q * (1 - f);
-  const close = Object.entries(hood.buyers).reduce((s, [t, w]) => s + w * CLOSE_WEEKS[t], 0);
-  const closeNoFha = (close - f * CLOSE_WEEKS.fha) / (1 - f);
-  let left = 1, sum = 0;
-  for (let t = 1; t <= blocked; t++) { sum += left * q1 * (t + closeNoFha); left *= 1 - q1; }
-  return sum + left * (blocked + 1 / q + close) - (1 / q + close);
+export const FELL_THROUGH = 0.04;
+// How much buyers like a house against its comps (makeHouse factor: about 1, give or take 3%), as five points and their
+// weights (Gauss-Hermite).
+const LIKED = [[-2.857, 0.0113], [-1.3556, 0.2221], [0, 0.5333], [1.3556, 0.2221], [2.857, 0.0113]];
+// December and January's fewer buyers over a year, for a listing whose week isn't known.
+const WINTER = 1 - 0.3 * 62 / 365;
+export function sellWeeks(h, listAt = Infinity, { market = null, from = null, since = 0, staged = false } = {}) {
+  const hood = HOODS[h.hood], mix = Object.entries(hood.buyers).filter(([, w]) => w > 0), fha = hood.buyers.fha || 0;
+  const closing = list => list.reduce((s, [t, w]) => s + w * CLOSE_WEEKS[t], 0) / list.reduce((s, [, w]) => s + w, 0);
+  const close = closing(mix), closeNoFha = fha < 1 ? closing(mix.filter(([t]) => t !== 'fha')) : close;
+  const heat = hood.heat * demand(market || newMarket()) * (staged ? 1.15 : 1), trend = (market || newMarket()).trend;
+  let weeks = 0;
+  for (const [x, share] of LIKED) {
+    const f = clamp(1 + 0.03 * x, 0.92, 1.08);
+    let left = 1, sum = 0;
+    for (let t = 1; t <= 260 && left > 1e-5; t++) {
+      const winter = from == null ? WINTER : [11, 0].includes(monthOf(from + t)) ? 0.7 : 1;
+      const ratio = staleShare(since) / (f * staleShare(since + t) * (1 + trend) ** (t / 4));
+      const lambda = 0.42 * heat * winter * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
+      const blocked = listAt + t < FHA_WEEKS, p = (1 - Math.exp(-lambda)) * (blocked ? 1 - fha : 1);
+      sum += left * p * (t + (blocked ? closeNoFha : close));
+      left *= 1 - p;
+    }
+    weeks += share * (sum + left * (260 + close));
+  }
+  const fell = FELL_THROUGH * (1 - (hood.buyers.cash || 0));
+  return Math.round((weeks + fell * (close - 1)) / (1 - fell));
+}
+// The weeks the ready and listed screens count for the sale of the house you own, from now (weeks), and without the
+// FHA buyers' wait (usual): listed this week at the agent's number, or on a listing, priced at it as it stands after
+// the weeks it has sat. staged: whether it is (on the ready screen, whether it would be).
+export function saleWeeksNow(G, d, staged = !!d.staged) {
+  const at = { market: G.market, from: G.week, since: d.phase === 'listed' ? d.sale?.weeks || 0 : 0, staged };
+  return { weeks: sellWeeks(d.house, G.week - (d.ownedWeek ?? G.week), at), usual: sellWeeks(d.house, Infinity, at) };
 }
 
 // A house you own, before the work starts: what the plan would leave you with if it sold at the agent's middle
@@ -2194,7 +2218,8 @@ export function projections(G, house, levels, plan, contractor, price, financing
   // The sale, from the week the work is done: for the house you own, counting the weeks you've had it, since the FHA
   // rule counts from when you bought it.
   const owned = G.deal?.owned && G.deal.house === house ? G.week - (G.deal.ownedWeek ?? G.week) : 0;
-  const sold = sellWeeks(house, owned + weeks), fhaWait = sold - sellWeeks(house);
+  const at = { market: G.market, from: G.week + weeks };
+  const sold = sellWeeks(house, owned + weeks, at), fhaWait = sold - sellWeeks(house, Infinity, at);
   const holdWeeks = weeks + sold;
   // What it costs besides the price and the work, in the parts the plan screen shows: buying and the loan's points,
   // holding it week by week, selling, and the credits a buyer will want for failing systems left alone.
