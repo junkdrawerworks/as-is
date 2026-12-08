@@ -4428,3 +4428,52 @@ test('an offer at the 70% rule\'s number on screen reads green, on the same numb
   }
   assert.ok(n > 150, `only ${n} listings checked`);
 });
+
+// The guided first flip has a plan B. On a hot listing whose 70% rule is under asking, the coach says it goes to the best
+// sealed offer and to try a house that isn't Hot (and the listings say to open one that isn't). After a turn-down it
+// says to go up or try another house, and an amount already turned down (or less) isn't the next step; more is. A hot
+// house lost to another buyer is said on the listings. (It used to say the same $92,000 the seller had turned down,
+// and send you to lose a hot house at the rule.)
+test('the guided first flip says what to do after a turn-down or on a hot house', () => {
+  const line = (G, ui, offer) => V.coachStep(G, ui, offer)?.join(' ');
+  const town = { screen: 'town', open: {} };
+  let hot = null, plain = null;
+  for (let seed = 1; seed < 400 && !(hot && plain); seed++) {
+    const G = S.newGame(seed, { mode: 'easy' });
+    G.coach = 'sales';
+    for (const l of G.listings) {
+      l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1, curb: 1 }, contractor: 'gc' };
+      const r = V.ruleLine(S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(G, l.asking)));
+      if (!S.offerTerms(G, l, r, S.payWith(G, r), 'general').ok) continue;
+      if (!hot && l.kind === 'hot' && r < l.asking && r > 30000) hot = { G, l, r };
+      if (!plain && l.kind !== 'hot' && r < l.asking * 0.9 && r > 30000 && G.listings.some(x => x.kind === 'hot')) plain = { G, l, r };
+    }
+  }
+  assert.ok(hot && plain, 'setup: no hot listing, or no ordinary one beside a hot one');
+  // The listings, with a hot one among them, say to open one that isn't Hot.
+  assert.equal(line(plain.G, town), '2 Open a house you can afford that isn\'t Hot.');
+  // A hot listing under its rule: the page and the sheet say to try another house, whatever the amount.
+  const H = { screen: 'listing', listing: hot.l.id, open: {} };
+  const hotLine = `4 Hot: it goes to the best sealed offer, usually over asking. The 70% rule says ${S.money(hot.r)}, so try a house that isn't Hot.`;
+  assert.equal(line(hot.G, H), hotLine);
+  assert.equal(line(hot.G, H, { amount: hot.r }), hotLine, 'on a hot house the rule\'s number was the next step');
+  // Lost to another buyer: the listings say so, that week.
+  const lostG = JSON.parse(JSON.stringify(hot.G));
+  assert.equal(S.makeOffer(lostG, hot.l.id, hot.r, S.payWith(lostG, hot.r), 'general').status, 'lost', 'setup: the hot house wasn\'t lost');
+  assert.equal(line(lostG, town), '2 That one went to another buyer. Open another house.');
+  lostG.week += 4;
+  assert.match(line(lostG, town), /^2 Open a house you can afford/, 'the lost house is still talked about a month on');
+  // Turned down: the coach says to go up or try another house, on the page and on the sheet at that amount or less;
+  // more than that is the next step.
+  const { G, l, r } = plain, ui = { screen: 'listing', listing: l.id, open: {} };
+  assert.equal(line(G, ui), `4 Offer ${S.money(r)} or less: the 70% rule.`);
+  const low = Math.round(l.reserve * 0.8 / 1000) * 1000;
+  assert.equal(S.makeOffer(G, l.id, low, S.payWith(G, low), 'general').status, 'rejected', 'setup: not turned down');
+  const no = '4 Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.';
+  assert.equal(line(G, ui), no);
+  assert.equal(line(G, { ...ui, screen: 'plan' }), no);
+  assert.equal(line(G, ui, { amount: low }), no, 'the amount turned down was the next step');
+  assert.equal(line(G, ui, { amount: low - 1000 }), no);
+  assert.equal(line(G, ui, { amount: low + 1000 }), '5 Pick an inspection, then send it.', 'going up wasn\'t the next step');
+  assert.ok(V.sheetHTML(V.offerSheet(G, { ...ui, offer: { amount: low, financing: S.payWith(G, low), inspection: 'general', result: null } })).includes('<b>4 of 7</b> Turned down. Go up'), 'the offer sheet after Try again doesn\'t say it');
+});

@@ -938,8 +938,9 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
 }
 
 // The guided first flip in Easier, on a phone, the way a newcomer plays it: the coach's 70% number is the one the plan
-// and the offer sheet say, and an offer at it reads green, within the rule. (A house whose seller turns that number
-// down flat, found from the start of a run in Easier.)
+// and the offer sheet say, and an offer at it reads green, within the rule. When the seller turns it down, the coach
+// says to go up or try another house. (A house whose seller turns that number down flat, found from the start of a
+// run in Easier.)
 {
   const { c, p, errors } = await fresh();
   const found = await p.evaluate(async () => {
@@ -979,6 +980,17 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   assert.equal(await p.$eval('[data-verdict]', e => e.dataset.verdict), 'good', 'an offer at the coach\'s number isn\'t green');
   assert.match(await p.$eval('.offer-live', e => e.textContent), /, within the 70% rule ·/, 'the line under the amount doesn\'t say it\'s within the rule');
   assert.ok(await p.isVisible('.sheet .coach >> text=5 of 7'), 'the coach didn\'t move on at its own number');
+  // This seller turns it down flat. Try again brings the sheet back on the same amount, and the coach says to go up or
+  // try another house, not to send it again; going up is the next step.
+  await p.tap('[data-act="send-offer"]');
+  assert.ok(await p.isVisible(`.sheet .result >> text=The seller turned down ${money(found.line)} flat.`), 'the seller didn\'t turn it down');
+  await p.tap('.sheet [data-act="offer-again"]');
+  const coachLine = () => p.$eval('.sheet .coach p', e => e.textContent);
+  assert.equal(await coachLine(), '4 of 7 Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.', 'after a turn-down the coach said to send the same amount again');
+  await p.tap('.sheet [data-act="amt"][data-d="5000"]');
+  assert.equal(await coachLine(), '5 of 7 Pick an inspection, then send it.', 'going up wasn\'t the next step');
+  await p.tap('.sheet [data-act="close"]');
+  assert.match(await p.$eval('.coach p', e => e.textContent), /^4 of 7 Turned down\. Go up/, 'the listing\'s coach forgot the turn-down');
   assert.deepEqual(errors, [], 'errors on the page');
   await c.close();
 }

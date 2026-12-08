@@ -84,6 +84,8 @@ export function header(G, ui) {
 // Until the first sale, a line at the top of each screen on what to do next, step by step (G.coach: 'on', 'sales' once
 // a neighborhood's sales have been read, 'offer' where it's offered and not taken, 'off' once dismissed; a run from
 // before it has none). One line, with a way to dismiss it. offer: the offer sheet's (its amount, against the 70% rule).
+// It has a plan B: a hot house is for elsewhere, an offer turned down means going up or trying another house, and a
+// hot house lost is said on the listings.
 const STEPS = 7;
 export function coachStep(G, ui, offer = null) {
   if (!G || !['on', 'sales'].includes(G.coach) || G.flips.length) return null;
@@ -98,7 +100,13 @@ export function coachStep(G, ui, offer = null) {
     if (['listed', 'contract'].includes(d.phase)) return [7, 'Take an offer near your price.'];
     return null;
   }
-  if (ui.screen === 'town') return G.coach === 'sales' ? [2, 'Open a house you can afford.'] : [1, 'Read a neighborhood\'s sales, under the houses.'];
+  if (ui.screen === 'town') {
+    // A hot house just lost to another buyer's sealed offer: say so, and send them on to another.
+    const lost = G.passed[0];
+    if (G.coach === 'sales' && lost?.w === G.week && /^Went to another buyer/.test(lost.text)) return [2, 'That one went to another buyer. Open another house.'];
+    // A hot listing goes to the best of several sealed offers, usually over asking: a first flip starts elsewhere.
+    return G.coach === 'sales' ? [2, `Open a house you can afford${G.listings.some(x => x.kind === 'hot') ? ' that isn\'t Hot' : ''}.`] : [1, 'Read a neighborhood\'s sales, under the houses.'];
+  }
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
   if (!planned(l)) return [3, 'Plan it: each room\'s Expected tile.'];
@@ -106,6 +114,15 @@ export function coachStep(G, ui, offer = null) {
   // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
   // comes out over its asking price isn't offered more than it asks.
   const over = l.kind !== 'hot' && line >= l.asking;
+  // A hot one whose rule is under asking won't be won at the rule: it goes to the best sealed offer, usually over asking.
+  if (l.kind === 'hot' && line < l.asking) return [4, `Hot: it goes to the best sealed offer, usually over asking. The 70% rule says ${$(line)}, so try a house that isn't Hot.`];
+  // Turned down (and the asking still over what was offered): go up or go elsewhere. An amount already turned down,
+  // or less, isn't the next step; more is.
+  const no = l.offered?.status === 'rejected' && l.offered.amount < l.asking ? l.offered.amount : null;
+  if (no != null) {
+    if (offer && offer.amount > no && offer.amount <= l.asking) return [5, 'Pick an inspection, then send it.'];
+    return [4, 'Turned down. Go up (the line under the amount says what each price makes) or try another house; each lowball firms the seller.'];
+  }
   if (offer && offer.amount <= (over ? l.asking : line)) return [5, 'Pick an inspection, then send it.'];
   if (over) return [4, `Offer under asking: the 70% rule allows ${$(line)}.`];
   return [4, `Offer ${$(line)} or less: the 70% rule.`];
