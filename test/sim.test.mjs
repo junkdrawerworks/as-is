@@ -4579,6 +4579,11 @@ test('selling, the coach says what near your price means and what comes next, an
   assert.deepEqual(primary(), ['accept'], 'an offer 2% under: Accept should stand out');
   p.amount = Math.round(price * 0.93 / 500) * 500;
   assert.deepEqual(primary(), ['mid'], 'an offer 7% under: the halfway counter should stand out');
+  // The coach's own number decides it: at it, Accept; $500 under it (about 4% under), the counter, as the coach says.
+  p.amount = near;
+  assert.deepEqual(primary(), ['accept'], 'an offer at the coach\'s number: Accept should stand out');
+  p.amount = near - 500;
+  assert.deepEqual(primary(), ['mid'], 'an offer under the coach\'s number: the counter the coach says should stand out');
   assert.ok(card().includes('data-c="accept"') && card().includes('data-c="list"') && card().includes('data-c="decline"'), 'a choice went missing');
   // Not in the guided flip: no line, the same buttons.
   G.coach = 'off';
