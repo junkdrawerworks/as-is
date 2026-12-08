@@ -524,6 +524,31 @@ body:has(main .stepper input:focus) main > section[data-k="clock"] { position: s
 /* The chart's labels are in its own units, so they grow with it: about 12px on a phone and on a desktop alike. */
 @media (min-width: 600px) { .chart text { font-size: 7px; } }
 .chart .cash-dot { fill: var(--accent); }
+/* Net worth is the line; cash is faint behind it; a dot at each sale, in its verdict's colour; a ring where $1M came. */
+.chart .cash-line.faint { stroke: var(--muted); stroke-width: 1.3; opacity: .45; }
+.chart .worth-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; }
+.chart .worth-dot { fill: var(--accent); }
+.chart .sale { fill: var(--card); stroke-width: 1.6; stroke: var(--muted); }
+.chart .sale.up { stroke: var(--up); }
+.chart .sale.thin { stroke: var(--thin); }
+.chart .sale.down { stroke: var(--down); }
+.chart .won { fill: none; stroke: var(--up); stroke-width: 2; }
+.chart .won-label { paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+.chart-key { margin: 6px 0 2px; flex-wrap: wrap; }
+.chart-key i:first-child { margin-left: 0; }
+.chart-key i.k-worth { height: 3px; background: var(--accent); }
+.chart-key i.k-cash { height: 2px; background: var(--muted); opacity: .45; }
+.chart-key i.k-sale { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--up); background: var(--card); }
+.chart + .chart-key + p.small { margin: 0 0 4px; }
+/* The flips by neighborhood. */
+.by-hood { width: 100%; border-collapse: collapse; font-size: .85rem; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.by-hood th, .by-hood td { padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.by-hood th:first-child { text-align: left; font-weight: 600; }
+.by-hood thead th { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+.by-hood tbody tr { border-top: 1px solid var(--line); }
+.by-hood td { font-weight: 650; }
+/* Where a flip ranks among the run's, under its stamp. */
+.rank { margin: 6px 0 0; text-align: center; font-size: .85rem; font-weight: 650; color: var(--muted); }
 .sum-up { list-style: none; padding: 10px 14px; margin: 10px 0 0; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); font-size: .88rem; }
 .sum-up li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
 .sum-up li b { white-space: nowrap; font-weight: 650; }

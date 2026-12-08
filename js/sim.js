@@ -451,7 +451,9 @@ export function tick(G, rngIn) {
       crisis(G, d);
     }
     rentalShort(G);
-    if (G.week % 2 === 0) G.history.push({ w: G.week, c: Math.round(G.cash) });
+    // Every other week, the cash, and the run's net worth where a house makes it differ (n; points saved before it was
+    // kept have none, and read as their cash).
+    if (G.week % 2 === 0) { const c = Math.round(G.cash), n = worth(G); G.history.push(n !== c ? { w: G.week, c, n } : { w: G.week, c }); }
   };
   if (rngIn) run(rngIn); else withRng(G, run);
 }
@@ -2085,7 +2087,7 @@ const isLedger = f => isObj(f) && isObj(f.house) && isObj(f.levels) && isObj(f.s
 export function readRecords(list) {
   if (!Array.isArray(list)) return [];
   return list.filter(e => isObj(e) && Number.isFinite(e.seed) && Number.isInteger(e.week) && Number.isFinite(e.cash) && Number.isFinite(e.start)
-    && Array.isArray(e.flips) && e.flips.every(isLedger) && Array.isArray(e.history) && e.history.every(p => isObj(p) && Number.isFinite(p.w) && Number.isFinite(p.c))
+    && Number.isFinite(e.worth) && Array.isArray(e.flips) && e.flips.every(isLedger) && Array.isArray(e.history) && e.history.every(p => isObj(p) && Number.isFinite(p.w) && Number.isFinite(p.c) && (p.n == null || Number.isFinite(p.n)))
     && Array.isArray(e.marks) && e.marks.every(m => isObj(m) && typeof m.id === 'string' && Number.isFinite(m.w)) && Array.isArray(e.rentRows)
     && Number.isFinite(e.inRentals) && Number.isFinite(e.before));
 }

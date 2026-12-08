@@ -2223,11 +2223,15 @@ test('the record\'s chart ends at today\'s cash, the sale just made included', (
   assert.ok(G, 'every run happens to have today stored already');
   const last = G.history[G.history.length - 1];
   const svg = V.record(G)[0][1];
-  const path = svg.match(/<path d="([^"]+)" class="cash-line"/)[1].trim().split(/[ML]/).filter(Boolean).map(p => p.trim().split(' ').map(Number));
-  const dot = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)"/).slice(1).map(Number);
-  assert.deepEqual(path[path.length - 1], dot, 'the line doesn\'t end at the dot');
+  const pathOf = cls => svg.match(new RegExp(`<path d="([^"]+)" class="${cls}"`))[1].trim().split(/[ML]/).filter(Boolean).map(p => p.trim().split(' ').map(Number));
+  const worth = pathOf('worth-line'), cash = pathOf('cash-line faint');
+  const dot = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="3" class="worth-dot"/).slice(1).map(Number);
+  assert.deepEqual(worth[worth.length - 1], dot, 'the line doesn\'t end at the dot');
   assert.ok(Math.abs(dot[0] - (4 + 332 * G.week / Math.max(52, G.week))) < 0.1, 'the line doesn\'t end at today');
-  assert.ok(svg.includes(`aria-label="Cash over time, $110,000 to ${S.money(G.cash)}"`));
+  assert.equal(cash[cash.length - 1][0], dot[0], 'the cash behind it doesn\'t end at today');
+  // (No house on the go: net worth is the cash.)
+  assert.equal(S.worth(G), Math.round(G.cash));
+  assert.ok(svg.includes(`aria-label="Net worth over time, $110,000 to ${S.money(G.cash)}, with cash behind it (${S.money(G.cash)} now) and a dot at each sale"`));
   assert.equal(G.history[G.history.length - 1], last, 'drawing the chart changed the save');
 });
 
@@ -2496,6 +2500,46 @@ test('Start over and the end card say what happens to the ledgers', () => {
   assert.ok(V.sheetHTML(V.endCard(G)).includes('The ledgers stay in your record, and under Past runs once you start a new one.'));
 });
 
+// The record reads as a career: net worth (cash plus the house at the agent's number, less what's owed) as the line with
+// cash faint behind it, a dot at each sale, the point where $1M came; the flips by neighborhood; the best flip, opening
+// its ledger; and each ledger says where it ranks. Net worth is saved with the cash every other week where it differs.
+test('the record charts net worth, sums up each neighborhood, and ranks each flip', () => {
+  const G = playRun(41, { style: 'sensible', maxWeeks: 400, mode: 'standard', keepGoing: true });
+  assert.ok(G.won && G.flips.length >= 6, `${G.flips.length} flips, won ${!!G.won}`);
+  // History: net worth where a house made it differ, never otherwise.
+  const withHouse = G.history.filter(p => p.n != null);
+  assert.ok(withHouse.length > G.history.length / 3, 'net worth wasn\'t kept');
+  assert.ok(G.history.every(p => p.n == null || p.n !== p.c), 'net worth kept where it\'s the cash');
+  const rec = V.record(G)[0][1];
+  assert.ok(/<path d="M[^"]+" class="cash-line faint"\/>\s*<path d="M[^"]+" class="worth-line"\/>/.test(rec), 'no net worth line over a faint cash line');
+  assert.equal((rec.match(/class="sale (up|thin|down|even)"/g) || []).length, G.flips.length, 'not a dot for each sale');
+  assert.ok(rec.includes('class="won"') && rec.includes(`$1M, ${V.when(G.won.week)}</text>`), 'the win isn\'t marked');
+  assert.ok(rec.includes('Net worth is the cash plus what the houses would sell for'), 'net worth isn\'t explained');
+  // By neighborhood.
+  for (const h of new Set(G.flips.map(f => f.hood))) {
+    const l = G.flips.filter(f => f.hood === h), net = l.reduce((t, f) => t + f.profit, 0);
+    const row = new RegExp(`<tr><th>${HOODS[h].name}</th><td>${l.length}</td><td class="[a-z]*">[+−]\\$[\\d.]+[KM]</td><td>${Math.round(l.reduce((t, f) => t + f.weeks, 0) / l.length)}</td></tr>`);
+    assert.ok(row.test(rec), `no row for ${h} (${l.length} flips, ${net})`);
+  }
+  // The best flip opens its ledger.
+  const best = G.flips.reduce((b, f, i) => (f.profit > G.flips[b].profit ? i : b), 0);
+  assert.ok(rec.includes(`<h3 class="h">Best flip</h3><ul class="flips"><li><button data-act="flip" data-i="${best}">`), 'the best flip doesn\'t open its ledger');
+  // Each ledger ranks its flip; one just closed counts itself.
+  const order = G.flips.map(f => f.profit).sort((a, b) => b - a);
+  const said = i => V.ledger(G, {}, G.flips[i], false).map(p => p[1]).join('').match(/<p class="rank">([^<]*)<\/p>/)?.[1];
+  assert.equal(said(best), 'Your best flip so far');
+  const third = G.flips.findIndex(f => f.profit === order[2]);
+  assert.equal(said(third), `3rd of ${G.flips.length} by profit`);
+  const one = { ...G, flips: G.flips.slice(0, 1) };
+  assert.equal(V.ledger(one, {}, G.flips[0], false).map(p => p[1]).join('').includes('class="rank"'), false, 'a first flip is ranked');
+  assert.match(V.ledger(one, {}, G.flips[1], true).map(p => p[1]).join(''), /<p class="rank">(Your best flip so far|2nd of 2 by profit)<\/p>/);
+  assert.equal(V.ledger(G, {}, G.flips[best], false, true).map(p => p[1]).join('').match(/<p class="rank">([^<]*)<\/p>/)[1], 'The run\'s best flip');
+  // A save from before net worth was kept draws its points as cash.
+  const old = JSON.parse(JSON.stringify(G));
+  for (const p of old.history) delete p.n;
+  assert.ok(/class="worth-line"/.test(V.record(S.loadSave(JSON.stringify(old)))[0][1]));
+});
+
 // A run copies to another device as a code: gzipped where the browser can, plain where it can't, either read back as the
 // save it was, whatever spaces and line breaks a message app adds; a save pasted as stored reads too, and anything else
 // (a cut-off code, other text) reads as nothing.
@@ -2571,7 +2615,8 @@ test('the last five runs that ended keep their records, and each opens read-only
   const live = V.record(played)[0][1], past = V.record(stored[0], runs[0])[0][1];
   assert.ok(past.includes('<h2>A past run</h2>') && past.includes('Started over'), 'the past record doesn\'t say which run it is');
   assert.equal(strip(past).replace(/Its |its |it walked/g, m => m.replace(/Its/, 'Your').replace(/its/, 'your').replace('it walked', 'you walked')), strip(live), 'the past record doesn\'t say what the run\'s record said');
-  assert.equal((past.match(/data-act="past-flip"/g) || []).length, played.flips.length, 'a past flip doesn\'t open its ledger');
+  // (Each flip, and the best one again above them.)
+  assert.equal((past.match(/data-act="past-flip"/g) || []).length, played.flips.length + 1, 'a past flip doesn\'t open its ledger');
   assert.ok(!past.includes('new-now'), 'a past record offers to start a new run');
   const led = V.ledger(stored[0], {}, stored[0].flips[0], false, true).map(p => p[1]).join('');
   assert.ok(led.includes(`data-act="past" data-seed="${played.seed}"`) && !led.includes('data-to="record"'), 'a past ledger doesn\'t lead back to its run');

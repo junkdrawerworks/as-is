@@ -1164,13 +1164,15 @@ export function ledger(G, ui, sum, fresh, past = false) {
   const out = [];
   // The stamp and the profit's colour: green for a flip, amber for a thin one (under 5% of the sale), red for a flop.
   const verdict = S.verdictOf(sum), tone = S.VERDICT_TONE[verdict];
+  // (A ledger just closed isn't among the run's flips yet.)
+  const rank = rankLine(sum, fresh ? G.flips.concat(sum) : G.flips, past);
   out.push(['head', `<div class="page">${past ? `<button class="back" data-act="past" data-seed="${G.seed}">${ICON.back}<span>The run's record</span></button>` : ''}<div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
     <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}. ` : sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
       // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
       sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
         : sum.profit >= 0 ? `A ${Math.round(sum.roi * 100)}% return on the ${$(sum.invested, { short: true })} of your cash it tied up.`
           // A loss says what came back of the cash put in (a percentage of a loss read 100% whenever none did).
-          : `You put ${$(sum.invested, { short: true })} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${$(sum.invested + sum.profit, { short: true })} back`}.`}</small></div></div>`]);
+          : `You put ${$(sum.invested, { short: true })} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${$(sum.invested + sum.profit, { short: true })} back`}.`}</small></div>${rank ? `<p class="rank">${rank}</p>` : ''}</div>`]);
   // The house as you bought it against as you sold it, outside or in: on the inside when nothing outside changed (curb
   // appeal, the roof). Sold furnished if it was staged, otherwise empty; an investor's sale has no sign. The choice is
   // this ledger's own, kept while it's open.
@@ -1221,6 +1223,9 @@ export function record(G, row = null) {
   // so they're what's left of the start plus every flip and what your rentals have moved (bought, fixed, rented), once
   // the cash (or, with a house on the go, the cash before it) is taken away. A past run's are as it ended.
   const facts = past ? G : S.recordFacts(G), rent = facts.rentRows, inRentals = facts.inRentals, before = facts.before;
+  // Each flip, a row that opens its ledger; the best (the most made), on its own above them once there are two.
+  const flipRow = (x, i) => `<li><button data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`;
+  const best = f.length >= 2 ? f.reduce((b, x, i) => (x.profit > f[b].profit ? i : b), 0) : -1;
   const fees = round(S.startCash(G) + total + inRentals - before, 10);
   const sumUp = fees >= 50 || rent.length ? `<ul class="sum-up">
       <li><span>Started with</span><b>${$(S.startCash(G))}</b></li>
@@ -1247,13 +1252,15 @@ export function record(G, row = null) {
   return [['rec', `<div class="page">
     ${past ? `<button class="back" data-act="title">${ICON.back}<span>Menu</span></button>` : ''}
     <div class="headline"><h2>${past ? 'A past run' : 'Your record'}</h2><p>${past ? `${runLine(row)} · started with ${$(S.startCash(G))}` : `${plural(f.length, 'flip')} in ${((G.week) / 52).toFixed(1)} years · ${G.mode ? `${S.modeOf(G).name} · ` : ''}started with ${$(S.startCash(G))}`}</p></div>
-    ${chart(G)}
+    ${chart(G, past ? G.worth : S.worth(G))}
     <div class="stats four"><div><small>Made money</small><b>${won}</b></div><div><small>Broke even</small><b>${even}</b></div><div><small>Lost money</small><b>${lost}</b></div><div><small>Net</small><b class="${total >= 0 ? 'up' : 'down'}">${$(total, { short: true })}</b></div></div>
     ${sumUp}
     ${milestones}
     ${rentList}
-    ${f.length && rent.length ? `<h3 class="h">${past ? 'Its' : 'Your'} flips</h3>` : ''}
-    ${f.length ? `<ul class="flips">${f.map((x, i) => `<li><button data-act="${past ? 'past-flip' : 'flip'}" data-i="${i}"><span><b>${esc(x.address)}</b><small>${HOODS[x.hood].name} · ${plural(x.weeks, 'wk')}${[(x.rented || x.how === 'rental') && 'rented', x.how === 'wholesale' && 'as-is'].filter(Boolean).map(t => ` · ${t}`).join('')}</small></span><em class="${S.VERDICT_TONE[S.verdictOf(x)]}">${x.profit >= 0 ? '+' : '−'}${thousands(x.profit)}</em></button></li>`).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
+    ${byHood(f)}
+    ${best >= 0 ? `<h3 class="h">Best flip</h3><ul class="flips">${flipRow(f[best], best)}</ul>` : ''}
+    ${f.length && (rent.length || best >= 0) ? `<h3 class="h">${past ? 'Its' : 'Your'} flips</h3>` : ''}
+    ${f.length ? `<ul class="flips">${f.map(flipRow).reverse().join('')}</ul>` : '<p class="muted">No flips yet.</p>'}
     ${past ? '' : `<div class="actions"><button class="btn ghost" data-act="title">Menu</button>${G.over ? '<button class="btn primary" data-act="new-now">Start a new run</button>' : ''}</div>`}
   </div>`]];
 }
@@ -1280,24 +1287,56 @@ export function townAgain(G, ui, row) {
   </div>`]];
 }
 
-// Cash over the run. The stored points are every other week; the line ends at today's cash (drawn only, not saved), so
-// a sale just made is on it, and today's date sits under that end.
-function chart(G) {
-  const last = G.history[G.history.length - 1];
-  const pts = last && last.w === G.week ? G.history.slice(0, -1).concat({ w: G.week, c: Math.round(G.cash) }) : G.history.concat({ w: G.week, c: Math.round(G.cash) });
+// The run over time: its net worth (cash, plus each house it owns at the agent's number less what's owed on it) as the
+// line, with its cash faint behind it, a dot at each sale (in its verdict's colour), and the point where $1M came. The
+// stored points are every other week (points saved before net worth was kept read as their cash); the line ends at
+// today (drawn only, not saved), so a sale just made is on it, and today's date sits under that end. now: the run's
+// net worth today (a past run's, as it ended).
+function chart(G, now = S.worth(G)) {
+  const last = G.history[G.history.length - 1], today = { w: G.week, c: Math.round(G.cash), n: Math.round(now) };
+  const pts = (last && last.w === G.week ? G.history.slice(0, -1) : G.history).concat(today);
   if (pts.length < 2) return '';
-  const W = 340, H = 132, maxW = Math.max(52, G.week), maxC = Math.max(GOAL * 0.25, ...pts.map(p => p.c)), minC = Math.min(0, ...pts.map(p => p.c));
+  const nw = p => p.n ?? p.c, all = pts.flatMap(p => [p.c, nw(p)]);
+  const W = 340, H = 132, maxW = Math.max(52, G.week), maxC = Math.max(GOAL * 0.25, ...all), minC = Math.min(0, ...all);
   const x = w => 4 + (W - 8) * w / maxW, y = c => H - 20 - (H - 32) * (c - minC) / (maxC - minC);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(p.c).toFixed(1)}`).join(' ');
-  const goalY = y(Math.min(maxC, GOAL));
-  const endX = x(G.week), labelX = Math.max(endX, 110);
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cash over time, ${$(S.startCash(G))} to ${$(G.cash)}">
+  const path = v => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.w).toFixed(1)} ${y(v(p)).toFixed(1)}`).join(' ');
+  // Where the line is at a week: the first point at or after it (the sale's week, or the one after).
+  const at = w => nw(pts.find(p => p.w >= w) || today);
+  const sales = G.flips.map(f => `<circle cx="${x(f.closedWeek ?? G.week).toFixed(1)}" cy="${y(at(f.closedWeek ?? G.week)).toFixed(1)}" r="2.6" class="sale ${S.VERDICT_TONE[S.verdictOf(f)] || 'even'}"/>`).join('');
+  const goalY = y(Math.min(maxC, GOAL)), endX = x(G.week), labelX = Math.max(endX, 110);
+  const won = G.won && Number.isFinite(G.won.week) ? { x: x(G.won.week), y: y(G.won.cash ?? GOAL) } : null;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth over time, ${$(S.startCash(G))} to ${$(now)}, with cash behind it (${$(G.cash)} now) and a dot at each sale${won ? `; ${$(GOAL)} came in ${when(G.won.week)}` : ''}">
     <line x1="4" x2="${W - 4}" y1="${y(S.startCash(G))}" y2="${y(S.startCash(G))}" class="ref"/>
-    ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/><text x="${W - 6}" y="${goalY - 4}" text-anchor="end">$1M</text>` : ''}
-    <path d="${line}" class="cash-line"/>
-    <circle cx="${endX.toFixed(1)}" cy="${y(Math.round(G.cash)).toFixed(1)}" r="3" class="cash-dot"/>
+    ${maxC >= GOAL ? `<line x1="4" x2="${W - 4}" y1="${goalY}" y2="${goalY}" class="goal-line"/>${won ? '' : `<text x="${W - 6}" y="${goalY - 4}" text-anchor="end">$1M</text>`}` : ''}
+    <path d="${path(p => p.c)}" class="cash-line faint"/>
+    <path d="${path(nw)}" class="worth-line"/>
+    ${sales}
+    ${won ? `<circle cx="${won.x.toFixed(1)}" cy="${won.y.toFixed(1)}" r="4.5" class="won"/><text x="${Math.min(W - 6, Math.max(6, won.x)).toFixed(1)}" y="${(won.y - 8).toFixed(1)}" text-anchor="${won.x > W - 60 ? 'end' : won.x < 60 ? 'start' : 'middle'}" class="val won-label">${$(GOAL, { short: true })}, ${when(G.won.week)}</text>` : ''}
+    <circle cx="${endX.toFixed(1)}" cy="${y(today.n).toFixed(1)}" r="3" class="worth-dot"/>
     <text x="6" y="${H - 4}">${when(0)}</text><text x="${Math.min(W - 6, labelX).toFixed(1)}" y="${H - 4}" text-anchor="end">${when(G.week)}</text>
-  </svg>`;
+  </svg>
+  <p class="legend chart-key"><i class="k-worth"></i>Net worth <i class="k-cash"></i>Cash <i class="k-sale"></i>A sale</p>
+  <p class="small muted">Net worth is the cash plus what the houses would sell for, at the agent's number, less what's owed on them.</p>`;
+}
+
+// The flips by neighborhood (each one with any: how many, their net, their average weeks from closing to closing),
+// once there are two or more.
+function byHood(f) {
+  if (f.length < 2) return '';
+  const rows = HOOD_IDS.map(h => [h, f.filter(x => x.hood === h)]).filter(([, l]) => l.length);
+  return `<h3 class="h">By neighborhood</h3><table class="by-hood"><thead><tr><th>Neighborhood</th><th>Flips</th><th>Net</th><th>Avg weeks</th></tr></thead><tbody>${rows.map(([h, l]) => {
+    const net = l.reduce((t, x) => t + x.profit, 0), wk = l.reduce((t, x) => t + x.weeks, 0) / l.length;
+    return `<tr><th>${HOODS[h].name}</th><td>${l.length}</td><td class="${net > 2000 ? 'up' : net < -2000 ? 'down' : ''}">${net >= 0 ? '+' : '−'}${Math.abs(net) >= 1e6 ? $(Math.abs(net), { short: true }) : thousands(net)}</td><td>${Math.round(wk)}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+
+// Where a flip ranks by profit among the run's (the ledger's 'Your best flip so far', '3rd of 12 by profit'), once
+// there are two. all: the run's flips, this one among them.
+const ORD = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+function rankLine(sum, all, past) {
+  if (all.length < 2) return '';
+  const r = 1 + all.filter(x => x.profit > sum.profit).length;
+  return r === 1 ? (past ? 'The run\'s best flip' : 'Your best flip so far') : `${ORD(r)} of ${all.length} by profit`;
 }
 
 export function endCard(G) {
