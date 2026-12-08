@@ -1870,6 +1870,8 @@ test('past three rentals, the rest fold under them on the listings', () => {
   const r = G.rentals[0];
   G.rentals = [0, 1, 2, 3, 4].map(i => ({ ...JSON.parse(JSON.stringify(r)), listingId: 900 + i, house: { ...r.house, address: `${i + 1} Test St` } }));
   const html = V.town(G, { open: {} }).find(p => p[0] === 'rentals')[1];
+  // (and with a rental, the line on what to do first is gone)
+  assert.ok(!V.town(G, { open: {} }).map(p => p[1]).join('').includes('first-run'));
   const [shown, folded = ''] = html.split('<details');
   assert.equal((shown.match(/<li>/g) || []).length, 3);
   assert.ok(folded.includes('2 more rentals') && (folded.match(/<li>/g) || []).length === 2 && !folded.includes(' open>'), folded.slice(0, 200));

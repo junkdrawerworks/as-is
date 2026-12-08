@@ -198,7 +198,7 @@ export function town(G, ui) {
   if (S.rentalsOf(G).length) out.push(['rentals', rentals(G, ui)]);
   const list = G.listings.slice().sort((a, b) => a.asking - b.asking);
   // Until the first offer, a line on what to do first. Under the first card with a tag, what the tags mean.
-  const first = !G.flips.length && !d && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
+  const first = !G.flips.length && !d && !S.rentalsOf(G).length && !G.passed.length && !G.listings.some(l => l.lowballs || l.counter);
   const tags = ['hot', 'cut', 'stale'].filter(t => list.some(l => tagOf(l) === t));
   const legend = `<p class="small muted tag-legend">${tags.map(t => TAGS[t]).join(' ')}</p>`;
   const firstTagged = list.find(l => tagOf(l));
