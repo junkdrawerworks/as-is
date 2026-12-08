@@ -1097,6 +1097,19 @@ export function offerAsIs(G) {
 }
 
 // ---------- Renting it out instead ----------
+// What has to be fixed before a tenant can move in: heat, plumbing, the roof and the wiring at Old or better, and no
+// known safety problem left (knob-and-tube or aluminum wiring, a recalled panel, a cracked heat exchanger, a settling
+// foundation). In words, in that order ('the heat', 'the roof', 'the knob-and-tube wiring'); none when it's ready. A
+// system a safety problem's fix would bring up is named by the problem.
+const TENANT_NEEDS = { hvac: 'the heat', plumbing: 'the plumbing', roof: 'the roof', electric: 'the wiring' };
+export function tenantNeeds(d) {
+  const probs = Object.keys(d.issues).filter(iid => d.issues[iid].state === 'known' && ISSUES[iid]?.safety);
+  const sys = Object.keys(TENANT_NEEDS).filter(a => d.levels[a] < 2 && !probs.some(iid => ISSUES[iid].area === a));
+  return [...sys.map(a => TENANT_NEEDS[a]), ...probs.map(iid => `the ${ISSUES[iid].name.toLowerCase()}`)];
+}
+// The rent button's words when it can't be rented: 'Fix the heat and the roof before a tenant can move in'.
+export const tenantLine = needs => `Fix ${listify(needs)} before a tenant can move in`;
+
 export function rentTerms(G) {
   const d = G.deal;
   const h = d.house, hood = HOODS[h.hood];
@@ -1114,7 +1127,9 @@ export function rentTerms(G) {
   const interest = d.loan ? refi * rate / 100 / 12 : 0;
   const monthly = { interest, tax: d.price * hood.tax / 12, insurance: d.price * 0.005 / 12, upkeep: rent * 0.16 };
   monthly.total = sumObj(monthly);
-  return { value: v, owed, refi, costs, cashNeeded, rent, rate, monthly, net: rent - monthly.total, ok: cashNeeded <= G.cash };
+  // ok: it can be rented now, which takes the cash (cash) and a house a tenant can live in (needs, what's missing).
+  const needs = tenantNeeds(d), cash = cashNeeded <= G.cash;
+  return { value: v, owed, refi, costs, cashNeeded, rent, rate, monthly, net: rent - monthly.total, cash, needs, ok: cash && !needs.length };
 }
 
 // A week of the rental as rentingWeek will charge the next one: the rent (none while it's empty) against the costs.

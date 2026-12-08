@@ -208,7 +208,9 @@ await page.click('svg.art g.hot[data-area="paint"]');
 assert.ok((await page.$$('.sheet .tier')).length === 4, 'tapping a room in the cutaway should open its choices');
 await page.click('.sheet .btn.primary');
 
-// Build it, sell it, and get a ledger whose lines add up to the cash that moved.
+// Build it, sell it, and get a ledger whose lines add up to the cash that moved. (A failing system is repaired, so the
+// house can be rented out: a tenant needs heat, plumbing, a roof and wiring.)
+await page.evaluate(() => { const { G, S } = window.__asis; for (const a of ['hvac', 'plumbing', 'roof', 'electric']) if (G.deal.levels[a] < 2) S.setTier(G, G.deal, a, 1); window.__asis.commit(); });
 await page.click('[data-act="start"]');
 // On the job site the week clock is on the screen without scrolling, and stays there down to the notes.
 const clockInView = () => page.evaluate(() => { const r = document.querySelector('[data-act="run"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });

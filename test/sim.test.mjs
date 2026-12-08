@@ -96,6 +96,8 @@ test('the cash crisis, a wholesale exit and renting all close out cleanly', () =
   const l2 = R.listings.find(x => x.house.hood === 'railside') || R.listings[0];
   S.makeOffer(R, l2.id, Math.round(l2.asking * 1.1), 'hard', 'none');
   assert.ok(R.deal, 'an offer over asking should be accepted');
+  // Only what a tenant needs: the failing systems repaired.
+  for (const a of ['hvac', 'plumbing', 'roof', 'electric']) if (R.deal.levels[a] < 2) S.setTier(R, R.deal, a, 1);
   S.startWork(R);
   for (let i = 0; i < 200 && R.deal.phase === 'reno'; i++) { if (R.deal.pending) S.resolve(R, 'fix'); else S.tick(R); }
   while (R.deal.pending) S.resolve(R, 'ok');
@@ -306,6 +308,38 @@ test('renting it out keeps every dollar in the ledger', () => {
     n++;
   }
   assert.ok(n >= 30, `only ${n} rentals`);
+});
+
+// A tenant needs heat, plumbing, a roof and wiring at Old or better, and no known safety problem left; until then the
+// rent button says what's missing, on the ready screen and the listed one, and renting does nothing.
+test('renting needs a house a tenant can live in, and the rent button says what to fix', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  const ui = { tab: 'inside', open: {} };
+  const rentButton = G => text(V.deal(G, ui).map(p => p[1]).join('').match(/<button[^>]*data-act="rent"[^>]*>[^<]*<\/button>/)[0]);
+  let n = 0;
+  for (let seed = 1; seed <= 60 && n < 3; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal, was = { ...d.levels };
+    Object.assign(d.levels, { hvac: 1, roof: 0 });
+    assert.deepEqual(S.rentTerms(G).needs, ['the heat', 'the roof']);
+    assert.equal(S.rentTerms(G).ok, false);
+    assert.equal(rentButton(G), 'Fix the heat and the roof before a tenant can move in');
+    S.rentOut(G);
+    assert.equal(d.phase, 'ready', 'rented out a house with no heat and a tarp on the roof');
+    Object.assign(d.levels, was, { electric: 1, plumbing: 2 });
+    d.issues.knob = { state: 'known', decided: true };
+    // Knob-and-tube is named, not the wiring it would bring up; plumbing at Old will do.
+    assert.equal(rentButton(G), 'Fix the knob-and-tube wiring before a tenant can move in');
+    S.listHouse(G, S.agentRange(G, d).mid, false);
+    assert.equal(rentButton(G), 'Fix the knob-and-tube wiring before a tenant can move in', 'the listed screen');
+    S.rentOut(G);
+    assert.equal(d.phase, 'listed');
+    d.issues.knob.state = 'fixed'; d.levels.electric = 4;
+    assert.ok(S.rentTerms(G).ok && /^Rent it out/.test(rentButton(G)), rentButton(G));
+    n++;
+  }
+  assert.ok(n >= 3, `only ${n} houses`);
 });
 
 test('a private loan taken while the house is rented out costs its interest', () => {

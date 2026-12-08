@@ -697,7 +697,7 @@ function ready(G, d, ui) {
     <details class="alt" data-details="later"${ui.open?.later || ui.confirmRent ? ' open' : ''}><summary>Or don't sell it yet</summary>
       <p><b>Rent it out for a year</b> at about ${$(rt.rent)} a month, then sell. ${d.loan ? `The hard money gets refinanced into a ${rt.rate.toFixed(2)}% mortgage of ${$(rt.refi)}${rt.cashNeeded ? `, and you'd need ${$(rt.cashNeeded)} in cash to do it` : ''}.` : ''}</p>
       ${rentLine(rt)}
-      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${!rt.ok ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: rent it for a year, then sell' : 'Rent it out'}</button>
       <p><b>Sell it as-is to an investor.</b> Fast and cheap to close, at a discount.</p>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
@@ -749,7 +749,7 @@ function priceField(price, mid) {
 }
 
 function listed(G, d, ui) {
-  const s = d.sale, a = S.agentRange(G, d);
+  const s = d.sale, a = S.agentRange(G, d), rt = S.rentTerms(G);
   const price = ui.listPrice ?? s.price;
   return [
     ['listed', `<div class="page">
@@ -769,8 +769,8 @@ function listed(G, d, ui) {
       <button class="btn" data-act="reprice" data-live="reprice"${price === s.price ? ' disabled' : ''}>Change it to ${$(price)}</button>
     </details></div>`],
     ['alt', `<div class="page"><details class="alt" data-details="other"${ui.open?.other || ui.confirmRent ? ' open' : ''}><summary>Rent it out or sell it as-is</summary>
-      ${rentLine(S.rentTerms(G))}
-      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${S.rentTerms(G).ok ? '' : ' disabled'}>${ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(S.rentTerms(G).rent)} a month`}</button>
+      ${rentLine(rt)}
+      <button class="btn${ui.confirmRent ? ' primary' : ''}" data-act="rent"${rt.ok ? '' : ' disabled'}>${rt.needs.length ? S.tenantLine(rt.needs) : !rt.cash ? 'Not enough cash to refinance' : ui.confirmRent ? 'Yes: take it off the market and rent it' : `Rent it out for a year at about ${$(rt.rent)} a month`}</button>
       <button class="btn" data-act="asis">Get an investor's offer</button>
     </details>
   </div>`],
