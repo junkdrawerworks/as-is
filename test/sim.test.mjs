@@ -2576,6 +2576,15 @@ test('a run copies as a code and reads back as the same save', async () => {
   } finally { globalThis.CompressionStream = CS; }
   assert.equal(await S.readCode(text), text, 'a save pasted as stored');
   for (const bad of [code.slice(0, -40), 'asis1z.', 'hello', '', null, 'asis2z.abc', `asis1j.${'!'.repeat(8)}`]) assert.equal(await S.readCode(bad), null, `read ${String(bad).slice(0, 20)}`);
+  // Opened again where its line has already ended, it gets a line of its own (and its town stays its own).
+  const quit = S.recordRun([], G, 'quit', 1);
+  assert.equal(S.recordRun(quit, G, 'quit', 2), null);
+  const again = S.reopened(quit, S.loadSave(text), 77);
+  assert.deepEqual([again.seed, S.townOf(again), again.rng, again.week], [77, G.seed, G.rng, G.week]);
+  assert.equal(S.recordRun(quit, again, 'broke', 3).length, 2, 'the run opened again isn\'t recorded');
+  // Where its line is still going (a win played on) or there's none, it's the same run.
+  assert.equal(S.reopened([], G, 77), G);
+  assert.equal(S.reopened([{ seed: G.seed, result: 'won', end: { result: null } }], G, 77), G);
 });
 
 // Play the same town again: a run started in another run's town has the same first houses for sale and the same recent

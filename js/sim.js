@@ -2048,6 +2048,12 @@ export function recordRun(runs, G, result, at = 0) {
   const best = bestRun(list), kept = list.slice(0, 20);
   return best && !kept.includes(best) ? kept.concat(best) : kept;
 }
+// A run opened from a code (runCode) whose line here has already ended (started over here, say, then opened again)
+// would never be recorded again: it gets a seed of its own (seed), keeping its town, so it gets a line of its own.
+export function reopened(runs, G, seed) {
+  const old = runs.find(r => r.seed === G.seed);
+  return old && (old.end ? old.end.result : old.result !== 'won') ? { ...G, town: townOf(G), seed } : G;
+}
 // The fastest run to $1M.
 export const bestRun = runs => runs.filter(r => r.result === 'won' && Number.isFinite(r.weeks)).sort((a, b) => a.weeks - b.weeks || a.flips - b.flips)[0] || null;
 

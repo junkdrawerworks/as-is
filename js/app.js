@@ -607,7 +607,7 @@ function openCopy(next, text) {
   if (caughtUp()) return;
   if (V.hasRun(G) && G.seed !== next.seed) recordRun('quit');
   stop();
-  G = S.loadSave(text);
+  G = S.reopened(getRuns(), S.loadSave(text), (Math.random() * 2 ** 32) >>> 0);
   Object.assign(ui, { carry: null, codeShown: null, shared: null, confirmNew: false, listing: null, area: null, offer: null, screen: G.over ? 'record' : G.deal ? 'deal' : 'town' });
   commit();
   toast(`Opened: ${V.runSummary(G)}.`);
