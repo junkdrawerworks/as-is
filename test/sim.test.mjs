@@ -992,6 +992,30 @@ test('a seller never counters below the offer it was sent', () => {
   assert.ok(checked > 1000, `only ${checked} offers`);
 });
 
+// A seller's counter is an answer to give now, not an option to hold: it stands while the month lasts (the listing
+// says so), and lapses when the month turns, whether you waited it out or were busy with another house.
+test('a seller\'s counter lapses when the month turns', () => {
+  let lapsed = 0;
+  for (let seed = 1; seed < 400 && lapsed < 4; seed++) {
+    const G = S.newGame(seed);
+    const counters = (x, amount) => S.offerTerms(G, x, amount, 'hard', 'general').ok && S.makeOffer(JSON.parse(JSON.stringify(G)), x.id, amount, 'hard', 'general').status === 'countered';
+    const tries = G.listings.filter(x => x.kind !== 'hot').flatMap(x => [0.9, 0.92, 0.94, 0.96].map(k => [x, Math.round(x.asking * k / 500) * 500]));
+    const [l, amount] = tries.find(([x, a]) => counters(x, a)) || [];
+    if (!l) continue;
+    assert.equal(S.makeOffer(G, l.id, amount, 'hard', 'general').status, 'countered');
+    const shown = () => V.listing(G, { listing: l.id, tab: 'outside' }).map(p => p[1]).join('').includes('The seller countered at');
+    for (let w = 1; w < 4; w++) { S.tick(G); assert.ok(l.counter && shown(), `week ${w}: the counter went before the month turned`); }
+    S.tick(G);
+    assert.equal(G.week % 4, 0);
+    if (!G.listings.includes(l)) continue; // sold to another buyer as the month turned
+    assert.equal(l.counter, undefined, `seed ${seed}: the counter outlived the month`);
+    assert.ok(!shown(), 'the listing still says the seller countered');
+    assert.equal(S.takeCounter(G, l.id).status, 'error');
+    lapsed++;
+  }
+  assert.equal(lapsed, 4);
+});
+
 // A listing with a plan, for the screens that show what a plan makes.
 function planned(seed) {
   const G = S.newGame(seed);

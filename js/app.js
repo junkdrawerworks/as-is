@@ -367,8 +367,8 @@ const actions = {
     const l = G.listings.find(x => x.id === ui.listing);
     if (!l || G.deal) return;
     ui.area = null;
-    // A counter from the seller stands until you take it or walk away: the sheet opens on it, after a close or a reload.
-    // (One over a price the seller has since cut is past: the sheet starts fresh.)
+    // A counter from the seller stands until you take it, walk away or the month turns: the sheet opens on it, after a
+    // close or a reload. (One over a price the seller has since cut is past: the sheet starts fresh.)
     const c = l.counter;
     if (c && c.amount <= l.asking) {
       ui.offer = { amount: c.amount, financing: c.financing, inspection: c.inspection, result: { status: 'countered', amount: c.amount, text: `The seller countered at ${S.money(c.amount)}.` }, address: l.house.address, asking: l.asking };

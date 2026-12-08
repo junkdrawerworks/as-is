@@ -66,6 +66,8 @@ function monthly(G, rng) {
   G.comps = makeComps(rng, G.market);
   for (const l of G.listings.slice()) {
     if (G.deal && G.deal.listingId === l.id) continue;
+    // A seller's counter is an answer for now, not an option to hold: it lapses when the month turns.
+    delete l.counter;
     l.dom += 28;
     const gone = { hot: 0.8, normal: 0.3, motivated: 0.16 }[l.kind];
     if (rng.chance(gone)) {
