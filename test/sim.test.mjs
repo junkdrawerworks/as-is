@@ -1245,6 +1245,10 @@ test('crews remember you: Northgate after three jobs, Dale after a redo, Halvors
   const card = V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(p => p[1]).join('');
   assert.match(card, /Standard prices · starts in 2 weeks[^<]*<\/em>\s*<em class="memo">Three jobs together, so they start a week sooner\.<\/em>/);
   assert.equal(S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, 'hard').weeks, M.estimateWeeks(l.house, l.house.levels, l.draft.plan, 'gc', 2));
+  // Before the third, the card says how far along you are, in words.
+  G.crews.gc.jobs = 2;
+  assert.match(V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(p => p[1]).join(''), /<em class="memo">Two jobs together\. After three they start a week sooner\.<\/em>/);
+  G.crews.gc.jobs = 3;
   // Making Dale redo sloppy work is remembered; from then on his work comes out sloppy a third less often.
   const d = G.deal;
   d.workers = 'budget';

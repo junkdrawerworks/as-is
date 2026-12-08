@@ -382,7 +382,7 @@ export function plan(G, ui) {
 function crewMemo(G, id) {
   const k = S.crewHistory(G, id), on = S.remembers(G, id), r = CONTRACTORS[id].remember;
   const n = k.jobs <= 3 ? ['No', 'One', 'Two', 'Three'][k.jobs] : String(k.jobs);
-  const text = id === 'gc' ? (on ? `${n} jobs together, so they start a week sooner.` : k.jobs ? `${n} job${k.jobs > 1 ? 's' : ''} together. After ${r.jobs} they start a week sooner.` : '')
+  const text = id === 'gc' ? (on ? `${n} jobs together, so they start a week sooner.` : k.jobs ? `${n} job${k.jobs > 1 ? 's' : ''} together. After ${['', 'one', 'two', 'three'][r.jobs] || r.jobs} they start a week sooner.` : '')
     : id === 'budget' ? (on ? 'Sloppy less often since you made them redo work.' : '')
       : on ? 'They fit you in sooner since the big job you did together.' : '';
   return text ? `<em class="memo">${text}</em>` : '';
