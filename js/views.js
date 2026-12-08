@@ -436,7 +436,21 @@ function projBox(p, price, label) {
     ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
   </div>
   <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? ', a thin margin' : ''}</span></div></div>
-  <p class="small muted">${RULE70} For this plan that's <b>${$(round(p.max70, 1000))}</b>. Surprises, delays and a soft market aren't in these numbers.</p>`;
+  ${asideLine(p.profit, p.aside)}
+  <p class="small muted">${RULE70} For this plan that's <b>${$(round(p.max70, 1000))}</b>. Delays and a soft market aren't in these numbers.</p>`;
+}
+
+// Under 'You'd make', what to set aside for surprises and what's left after a typical one (sim.js setAside: the game's
+// odds of hidden problems for a house like this, and 3% of the work for theft, fines and price rises): 'Set aside about
+// $7,000 for surprises. You'd make $34,000, or about $27,000 after a typical surprise.' It isn't taken off the number
+// above.
+function asideLine(profit, aside) {
+  if (!(aside > 0)) return '';
+  const p = round(profit, 1000), after = round(profit - aside, 1000), set = Math.max(500, round(aside, 500)), amt = n => $(Math.abs(n));
+  const text = !p ? `It about breaks even, or ${after < 0 ? 'loses' : 'makes'} about ${amt(after)}`
+    : p > 0 ? `You'd make ${amt(p)}, or ${!after ? 'about break even' : after > 0 ? `about ${amt(after)}` : `lose about ${amt(after)}`}`
+      : `You'd lose ${amt(p)}, or about ${amt(after)}`;
+  return `<p class="small set-aside">Set aside about <b>${$(set)}</b> for surprises. ${text} after a typical surprise.</p>`;
 }
 
 // ---------- Planning ----------
@@ -536,8 +550,8 @@ function dealProj(G, d, p) {
     <div class="${short ? 'down' : ''}"><small>From your cash</small><b>${$(fromCash)}</b><span>${d.loan ? 'after the lender\'s share' : 'cash deal'}</span></div>
     ${(() => { const n = S.ownedNet(G, p); return `<div class="wide ${n < 0 ? 'down' : 'up'}"><small>${n < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(n), 1000))}</b><span>if it sells at the agent's middle number, counting what's already in</span></div>`; })()}
   </div>
-  ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}
-  <p class="small muted">Leave room for surprises: the last owner never opened the walls.</p>`;
+  ${asideLine(S.ownedNet(G, p), p.aside)}
+  ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}`;
 }
 
 function planRow(t, a) {
@@ -624,7 +638,7 @@ function verdict(p, price) {
     thin: `<b>Thin.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong. The 70% rule (${rule}) leaves room for surprises, a slow sale and a buyer's credits.`,
     loss: `At ${$(price)} your plan would lose about <b>${make}</b>, before any surprises. The 70% rule says ${rule}.`,
   }[outlook(p, price)];
-  return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p><p class="small muted">${RULE70}</p>`;
+  return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p>${asideLine(p.profit, p.aside)}<p class="small muted">${RULE70}</p>`;
 }
 
 export function offerSheet(G, ui) {

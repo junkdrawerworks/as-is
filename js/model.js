@@ -344,18 +344,48 @@ export function makeHouse(rng, hoodId, id, market = null, taken = null) {
   if (taken) for (let i = 0; taken(h.address); i++) h.address = addressFor(rng, hoodId, i < 60 ? 0 : 100 * Math.ceil((i - 59) / 40));
   if (market) h.costIdx = costIndex(market);
   // What's behind the walls. Rougher houses hide more.
-  const mult = { cosmetic: 0.6, tired: 0.85, distressed: 1.2, partial: 0.75, estate: 0.9 }[kind];
+  const mult = HIDDEN.mult[kind];
   for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
     if (year < is.years[0] || year > is.years[1]) continue;
-    if (h.issues.length >= 3) break;
-    if (is.area === 'electric' && L.electric >= 4) continue;
-    if (is.area === 'plumbing' && iid === 'galv' && L.plumbing >= 4) continue;
-    if (is.area === 'roof' && L.roof >= 4) continue;
-    if (is.area === 'hvac' && L.hvac >= 4) continue;
+    if (h.issues.length >= HIDDEN.max) break;
+    if (!canHide(iid, L)) continue;
     if (rng.chance(Math.min(0.9, is.p * mult))) h.issues.push(iid);
   }
   if (h.issues.includes('knob') && h.issues.includes('panel')) h.issues.splice(h.issues.indexOf('panel'), 1);
   return h;
+}
+
+// How a house's hidden problems are dealt (makeHouse): each that fits its age, at its odds times the house's shape's
+// (rougher houses hide more), in a shuffled order, up to three; a part of the house that's new can't hide some.
+export const HIDDEN = { mult: { cosmetic: 0.6, tired: 0.85, distressed: 1.2, partial: 0.75, estate: 0.9 }, max: 3 };
+const canHide = (iid, L) => {
+  const a = ISSUES[iid].area;
+  return !((a === 'electric' && L.electric >= 4) || (iid === 'galv' && L.plumbing >= 4) || (a === 'roof' && L.roof >= 4) || (a === 'hvac' && L.hvac >= 4));
+};
+// The odds a house of this age and shape has each hidden problem, from how they're dealt, never from the house's own
+// list: { iid: chance }. Up to three are dealt in a random order, so a problem's chance is its own odds times the chance
+// fewer than (max) of the others came before it and were dealt (worked out over where it falls in the order: at a
+// point u along it, each other one came before it with chance u). odds: each problem's own odds, when something is
+// already known of them (sim.js setAside); max: how many are left to deal.
+export function hiddenOdds(h, odds = null, max = HIDDEN.max) {
+  const mult = HIDDEN.mult[h.kind] ?? 0.9, base = {};
+  for (const [iid, is] of Object.entries(ISSUES)) {
+    if (h.year < is.years[0] || h.year > is.years[1] || !canHide(iid, h.levels)) continue;
+    base[iid] = odds?.[iid] ?? Math.min(0.9, is.p * mult);
+  }
+  const ids = Object.keys(base).filter(i => base[i] > 0), out = {}, STEPS = 40;
+  for (const i of ids) {
+    let under = 0;
+    for (let k = 0; k < STEPS; k++) {
+      const u = (k + 0.5) / STEPS;
+      // The chance of 0, 1, 2 ... of the others coming before it and being dealt, one at a time.
+      let n = [1];
+      for (const j of ids) if (j !== i) { const q = u * base[j]; n = n.map((v, c) => v * (1 - q) + (c ? n[c - 1] * q : 0)).concat(n[n.length - 1] * q); }
+      under += n.slice(0, Math.max(0, max)).reduce((a, b) => a + b, 0);
+    }
+    out[i] = base[i] * under / STEPS;
+  }
+  return out;
 }
 
 // What fixing an issue costs on this house.

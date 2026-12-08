@@ -7,7 +7,7 @@ import {
   START_CASH, GOAL, BROKE_BELOW, isSystem, levelName, tierName,
 } from './data.js';
 import {
-  clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice,
+  clamp, round, value, bestPlan, levelsAfter, planCraft, crafted, planCost, tierCost, tierWeeks, tierUseful, issueCost, investorPrice, hiddenOdds, HIDDEN,
   makeListing, makeComps, pickRemark, newMarket, stepMarket, seasonOf, moodOf, MOODS, demand, workWeek, makeTasks, estimateWeeks, weeklyHolding, sumObj,
   needsPermit, crewRate, hmRate, BUY_CLOSING, COMMISSION, SELL_CLOSING, HM,
 } from './model.js';
@@ -1919,8 +1919,40 @@ export function projections(G, house, levels, plan, contractor, price, financing
   const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan));
   const costs = buyCost + holdCost + sellCost + credits;
   const profit = arv - price - cost - costs;
-  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, fhaWait, costs, profit, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
+  // What to set aside for surprises, on its own: it isn't in the profit.
+  const aside = setAside(G, house, levels, plan, contractor);
+  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, fhaWait, costs, profit, aside, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
 }
+// What to set aside for surprises on a plan (the plan's and the offer sheet's 'Set aside about $7,000'): the game's own
+// odds of hidden problems for a house of this age and shape (model.js hiddenOdds, never the house's own list), each at
+// what fixing it would cost with the plan's crew, with the work it forces beyond what the plan already does (a rewire
+// for knob-and-tube), plus SURPRISE_WORK of the work for theft, fines and price rises. On the house you own, a problem
+// already found is counted where it shows and not here, it takes one of the three a house can hide, and one an
+// inspection would likely have found is that much less likely to be there. Read-only.
+export const SURPRISE_WORK = 0.03;
+export function setAside(G, house, levels, plan, contractor) {
+  const d = G.deal?.house === house ? G.deal : null;
+  const known = d ? Object.keys(d.issues).filter(iid => d.issues[iid].state !== 'hidden') : [];
+  let odds = null;
+  if (d) {
+    odds = {};
+    for (const [iid, is] of Object.entries(ISSUES)) {
+      const p = Math.min(0.9, is.p * (HIDDEN.mult[house.kind] ?? 0.9));
+      const q = d.inspection === 'full' ? Math.min(0.97, (is.scope || is.inspect) + (is.scope ? 0 : 0.2)) : d.inspection === 'general' ? is.inspect : 0;
+      odds[iid] = known.includes(iid) ? 0 : p * (1 - q) / (1 - p * q);
+    }
+  }
+  const at = (a, t) => (t ? tierCost(house, a, t, levels[a]) * crewRate(contractor, a, t) : 0);
+  let total = 0;
+  for (const [iid, p] of Object.entries(hiddenOdds(house, odds, HIDDEN.max - known.length))) {
+    const is = ISSUES[iid], have = plan[is.area] && tierUseful(levels, is.area, plan[is.area]) ? plan[is.area] : 0;
+    let c = issueCost(house, iid);
+    if (is.needs && have < is.needs && tierUseful(levels, is.area, is.needs)) c += round(at(is.area, is.needs) - at(is.area, have), 100);
+    total += p * c;
+  }
+  return total + SURPRISE_WORK * planCost(house, levels, plan, contractor);
+}
+
 function expectedCreditsSafe(h, lv) {
   let c = 0;
   for (const a of SYSTEMS) if (lv[a] <= 1) c += 0.8 * tierCost(h, a, 2, lv[a]);

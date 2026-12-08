@@ -257,6 +257,8 @@ blockquote { margin: 12px 0; padding: 8px 12px; border-left: 4px solid var(--lin
 .proj { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .proj .up b, .proj .down b, .proj .thin b { color: inherit; }
 .proj > .wide { grid-column: 1 / -1; }
+/* What to set aside for surprises, under You'd make. */
+.set-aside { margin: 8px 0 0; }
 .terms.costs { margin: 8px 0; }
 .terms.costs span small { display: block; font-size: .78rem; color: var(--muted); }
 .terms.costs div { align-items: baseline; }

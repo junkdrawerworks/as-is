@@ -1819,6 +1819,61 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
 });
 
+// The plan's 'You'd make' is honest only when nothing goes wrong. Under it, on the plan, the listing, your own house's
+// plan and the offer sheet: what to set aside for surprises, from the game's own odds of hidden problems for a house of
+// that age and shape (never the house's own list) and 3% of the work, and what's left after a typical surprise. The
+// odds match how problems are dealt; it reads nothing it shouldn't and draws no random numbers.
+test('the plan says what to set aside for surprises, from the odds, not the house\'s own problems', () => {
+  const G = S.newGame(14), rng = G.rng;
+  const l = G.listings.find(x => x.house.hood === 'railside');
+  const plan = { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 2, baths: 2, paint: 2 };
+  const p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, 'hard');
+  assert.ok(p.aside > 0.03 * p.cost, `set aside ${p.aside} on ${p.cost} of work`);
+  // The same house with other problems behind its walls, or none, gets the same number.
+  for (const issues of [[], ['knob', 'sewer', 'mold'], ['termite']]) {
+    const h = { ...l.house, issues };
+    assert.equal(S.setAside(G, h, h.levels, plan, 'gc'), p.aside, `it read the house's own problems (${issues})`);
+  }
+  // A plan that already rewires leaves knob-and-tube only its own cost; it's more with Dale only where he charges more.
+  const rewired = S.setAside(G, l.house, l.house.levels, { ...plan, electric: 2 }, 'gc') - 0.03 * M.planCost(l.house, l.house.levels, { ...plan, electric: 2 }, 'gc');
+  assert.ok(rewired < p.aside - 0.03 * p.cost, 'planning the rewire didn\'t take it out of the surprises');
+  // The odds: over thousands of houses dealt, each problem turns up about as often as the odds said it would.
+  const r = new M.Rng(7), said = {}, got = {};
+  const N = 4000;
+  for (let t = 0; t < N; t++) {
+    const h = M.makeHouse(r, ['railside', 'maple', 'brookfield', 'ridgeline'][t % 4], 1);
+    for (const [iid, q] of Object.entries(M.hiddenOdds(h))) said[iid] = (said[iid] || 0) + q;
+    for (const iid of h.issues) got[iid] = (got[iid] || 0) + 1;
+  }
+  for (const iid of Object.keys(ISSUES)) {
+    const e = (said[iid] || 0) / N, a = (got[iid] || 0) / N;
+    assert.ok(Math.abs(a - e) < 4 * Math.sqrt(Math.max(e, 0.01) / N) + 0.005, `${iid}: the odds say ${e.toFixed(3)} a house, dealing gave ${a.toFixed(3)}`);
+  }
+  // On the plan and the listing, and the offer sheet, under You'd make; nothing drew a random number.
+  l.draft = { plan, contractor: 'gc' };
+  const k = n => S.money(Math.round(n / 1000) * 1000).replace('−', ''), set = S.money(Math.max(500, Math.round(p.aside / 500) * 500));
+  const after = Math.round((p.profit - p.aside) / 1000) * 1000;
+  const want2 = `Set aside about <b>${set}</b> for surprises. You'd ${p.profit < 0 ? 'lose' : 'make'} ${k(p.profit)}, or ${p.profit < 0 || after > 0 ? `about ${k(after)}` : `lose about ${k(after)}`} after a typical surprise.`;
+  for (const html of [V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(x => x[1]).join(''), V.listing(G, { listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('')]) {
+    assert.ok(html.includes(want2), html.match(/Set aside[^<]*<b>[^<]*<\/b>[^<]*/)?.[0] || 'no set-aside line');
+    assert.ok(html.indexOf('set-aside') > html.indexOf('You\'d '), 'not under You\'d make');
+  }
+  const o = { amount: l.asking, financing: 'hard', inspection: 'general', result: null };
+  const q = S.projections(G, l.house, l.house.levels, plan, 'gc', o.amount, 'hard');
+  assert.ok(V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: o })).includes(`Set aside about <b>${S.money(Math.max(500, Math.round(q.aside / 500) * 500))}</b> for surprises.`));
+  assert.equal(G.rng, rng, 'working it out drew a random number');
+  // Your own house: problems already found aren't in it, so with every one found it's only the 3%.
+  const J = S.newGame(14), jl = J.listings.find(x => x.house.hood === 'railside');
+  jl.draft = { plan, contractor: 'gc' };
+  S.makeOffer(J, jl.id, Math.round(jl.asking * 1.2 / 500) * 500, 'hard', 'none');
+  const d = J.deal;
+  const own = S.projections(J, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
+  for (const iid of Object.keys(M.hiddenOdds(d.house))) d.issues[iid] = { state: 'known' };
+  const allKnown = S.projections(J, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
+  assert.ok(Math.abs(allKnown.aside - 0.03 * allKnown.cost) < 1 && own.aside > allKnown.aside, `own house ${own.aside}, all found ${allKnown.aside}`);
+  assert.ok(V.plan(J, { screen: 'deal', tab: 'inside', view: 'after' }).map(x => x[1]).join('').includes('for surprises.'), 'no set-aside on your own house\'s plan');
+});
+
 // You found out what you could afford only by opening each house and stepping into the offer sheet. Each card says
 // what it takes to close, from the offer sheet's own numbers at its starting offer with hard money and the inspection
 // waived, the lender's reserve included so it reads against your cash; one you can't close on is out of reach for now,
