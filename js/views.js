@@ -1219,8 +1219,10 @@ export function decision(G, ui) {
       // A rental brought back this week to be sold because the cash ran out with no house on the go: say why it's here
       // (and, once the private lender has lent on it, that it sells as-is).
       const back = d.phase === 'ready' && d.log.some(e => e.w === G.week && /^Out of cash, so this one has to be sold/.test(e.text));
-      body = back ? `<p>You're ${$(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. ${p.canBorrow ? 'Borrow to carry it while you list it, or sell it as-is.' : 'The private lender has already lent on it, so it sells as-is.'}</p>`
-        : `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>`;
+      // No Borrow because the private loan, less its points, wouldn't cover what you're short: what it would have been.
+      const wont = p.wontCover ? `The private lender would lend only ${$(p.amount)}, ${$(p.amount - round(p.amount * 0.03, 10))} after its points, so it sells as-is.` : '';
+      body = back ? `<p>You're ${$(-G.cash)} short with no house on the go, so the rental worth the most to you comes back to be sold, and its tenant has moved out. ${p.canBorrow ? 'Borrow to carry it while you list it, or sell it as-is.' : wont || 'The private lender has already lent on it, so it sells as-is.'}</p>`
+        : `<p>The bills don't stop: ${bills.filter(Boolean).join(', ')}. You're ${$(-G.cash)} short.</p>${wont ? `<p>${wont}</p>` : ''}`;
       opts = (p.canBorrow ? opt('borrow', `Borrow ${$(p.amount)} from a private lender`, terms, true) : '') + opt('sell', `Sell it as-is for ${$(p.offer)}`, `an investor closes in two weeks · ${gain(S.flipNetAt(G, p.offer, 0, 2, true))} on this flip`, !p.canBorrow);
       break;
     }

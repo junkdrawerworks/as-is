@@ -543,16 +543,21 @@ function privInterest(d) { if (d.ledger.privCost != null && d.loan?.priv) d.ledg
 // Out of cash: borrow or sell. Not under contract, where the closing weeks away settles what's owed (and if the
 // buyer walks, the next week asks). rental: a rental the cash ran out on with no house on the go, its tenant still in
 // (rentalShort): borrowing keeps it rented.
-// What the private lender lends: 8% of what the house would be worth fixed up, and at least $20,000.
+// What the private lender lends: 8% of what the house would be worth fixed up, and at least $20,000. Whether that, less
+// its 3 points, covers what you're short.
 const privateAmount = (G, d) => round(Math.max(20000, 0.08 * lenderArv(G, d.house, d.levels)), 1000);
+const privateCovers = (G, amount) => amount - round(amount * 0.03, 10) + G.cash >= 0;
 function crisis(G, d, rental = false) {
   if (G.cash >= 0 || d.pending || ['closed', 'wholesale', 'contract'].includes(d.phase)) return;
-  const amount = privateAmount(G, d);
+  const amount = privateAmount(G, d), covers = privateCovers(G, amount);
   markCrisis(G, d);
   ask(d, {
     kind: 'crisis', amount,
     offer: round(asIsOffer(G, d), 500),
-    canBorrow: !d.privateUsed,
+    // The private lender lends once on a house, and the card offers it only when it covers what you're short: one that
+    // doesn't would take its points and still leave the house to be sold as-is (wontCover: the card says so).
+    canBorrow: !d.privateUsed && covers,
+    ...(!d.privateUsed && !covers ? { wontCover: true } : {}),
     ...(rental ? { rental: true } : {}),
   });
 }
@@ -857,7 +862,7 @@ export function resolve(G, choice) {
           note(d, G.week, `Borrowed ${money(p.amount)} from a private lender at 15% and 3 points.${p.rental && G.cash >= 0 ? ' The tenant stays.' : ''}`, 'bad');
           next(d);
           // A rental borrowed on goes back on your rentals with its tenant, the loan and its interest on its own ledger.
-          // (Still short, it has to be sold.)
+          // (Still short, as a card from a save made before the loan had to cover it can leave you, it has to be sold.)
           if (p.rental && G.cash >= 0) { park(G, d); return; }
           if (p.rental) moveOut(G, d, OUT_OF_CASH);
           crisis(G, d);
@@ -1521,7 +1526,7 @@ function rentalShort(G) {
   // The tenant stays in for the choice only when borrowing could keep it rented: the private lender hasn't lent on it
   // yet, and its loan, less the points, covers what you're short (after a forced sale that closed for less than was owed,
   // it often doesn't).
-  const amount = privateAmount(G, d), keep = !d.privateUsed && amount - round(amount * 0.03, 10) + G.cash >= 0;
+  const keep = !d.privateUsed && privateCovers(G, privateAmount(G, d));
   unpark(G, d, OUT_OF_CASH, keep);
   crisis(G, d, keep);
 }
@@ -2056,6 +2061,13 @@ export function loadSave(text) {
   // A save from after seasons came in and before the old word for the market was kept again gets one, so the save this
   // page writes next can be drawn by a tab running the version from before seasons (see moodOf).
   if (!MOODS.includes(G.market.mood)) G.market = { ...G.market, mood: moodOf(G.market) };
+  // An out-of-cash card up in a save made before the private loan had to cover what you're short offers it only when it
+  // does, as a new card would (the cash doesn't move while a card is up). A rental's card with its tenant still in never
+  // offered one that didn't, so it's left as it is.
+  const p = d?.pending;
+  if (p?.kind === 'crisis' && p.canBorrow && !p.rental && Number.isFinite(p.amount) && !privateCovers(G, p.amount)) {
+    G.deal = { ...d, pending: { ...p, canBorrow: false, wontCover: true } };
+  }
   return G;
 }
 

@@ -2444,9 +2444,10 @@ test('a rental borrowed on and kept sells later with a ledger that adds up', () 
 
 // Short by more than the private lender's loan would cover (as after a forced sale that closed for less than was owed),
 // borrowing couldn't keep the tenant in, so the card doesn't offer it: the rental worth the most comes back to be sold,
-// its tenant moved out, with the usual choice. (It offered 'the tenant stays', took the points, and moved the tenant
-// out anyway.)
-test('out of cash with only rentals by more than the loan would cover, the rental comes back to be sold', () => {
+// its tenant moved out, and with the loan not covering it either, it sells as-is. (It offered 'the tenant stays', took
+// the points, and moved the tenant out anyway; then it offered Borrow to list it, which took the points and still left
+// it to be sold as-is.)
+test('out of cash with only rentals by more than the loan would cover, the rental comes back to be sold as-is', () => {
   const text = html => html.replace(/<[^>]+>/g, '');
   let n = 0;
   for (let seed = 1; seed <= 80 && n < 3; seed++) {
@@ -2460,15 +2461,87 @@ test('out of cash with only rentals by more than the loan would cover, the renta
     const p = d.pending;
     assert.ok(p?.kind === 'crisis' && p.amount - M.round(p.amount * 0.03, 10) < -G.cash, 'setup: the loan covers it');
     assert.equal(d.phase, 'ready', 'the tenant stayed in for a loan that can\'t keep it rented');
-    assert.ok(!p.rental && p.canBorrow && d.rental.end === G.week);
-    const said = text(V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })));
-    assert.ok(!said.includes('tenant stays') && said.includes('comes back to be sold, and its tenant has moved out'), said);
+    assert.ok(!p.rental && !p.canBorrow && p.wontCover && d.rental.end === G.week, 'a loan that can\'t cover it is offered');
+    const html = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })), said = text(html);
+    assert.ok(!said.includes('tenant stays') && !html.includes('data-c="borrow"'), said);
+    assert.ok(said.includes(`comes back to be sold, and its tenant has moved out. The private lender would lend only ${S.money(p.amount)}, ${S.money(p.amount - M.round(p.amount * 0.03, 10))} after its points, so it sells as-is.`), said);
     S.resolve(G, 'sell');
     const s = sell(G);
     assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
     n++;
   }
   assert.equal(n, 3, 'setup');
+});
+
+// Out of cash on the house on the go by more than the private lender's loan, less its 3 points, would cover: the card
+// has no Borrow, says what the loan would have been, and the house sells as-is with no points paid. (Borrowing took the
+// points and the card came straight back with only the sale.) Short by less, Borrow is there as before.
+test('an out-of-cash card offers the private loan only when it covers what you\'re short', () => {
+  const text = html => html.replace(/<[^>]+>/g, '');
+  const shortBy = (seed, cash) => {
+    const G = justBought(seed);
+    if (!G.deal) return null;
+    S.startWork(G);
+    // The house's own cash moves the same (its start with it), so its ledger still adds up.
+    G.deal.cashStart += cash - G.cash;
+    G.cash = cash;
+    for (let i = 0; i < 20 && G.deal.pending?.kind !== 'crisis'; i++) {
+      const q = G.deal.pending;
+      if (q) S.resolve(G, { issue: 'leave', sloppy: 'keep', walkoff: 'gc' }[q.kind] || 'ok'); else S.tick(G);
+    }
+    return G;
+  };
+  let n = 0;
+  for (let seed = 1; seed <= 40 && n < 3; seed++) {
+    const G = shortBy(seed, -100000), d = G?.deal, p = d?.pending;
+    if (p?.kind !== 'crisis' || d.phase !== 'reno') continue;
+    const points = M.round(p.amount * 0.03, 10);
+    assert.ok(p.amount - points < -G.cash, 'setup: the loan covers it');
+    assert.ok(!p.canBorrow && p.wontCover && !p.rental, 'a loan that can\'t cover it is offered');
+    const html = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} })), said = text(html);
+    assert.ok(!html.includes('data-c="borrow"') && /class="btn primary" data-act="resolve" data-c="sell"/.test(html), html);
+    assert.ok(said.includes(`You're ${S.money(-G.cash)} short.`) && said.includes(`The private lender would lend only ${S.money(p.amount)}, ${S.money(p.amount - points)} after its points, so it sells as-is.`), said);
+    const paid = d.ledger.points || 0;
+    S.resolve(G, 'sell');
+    assert.ok(d.phase === 'wholesale' && !d.privateUsed && !d.loan?.priv && (d.ledger.points || 0) === paid, 'the points were paid');
+    const s = sell(G);
+    assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
+    assert.ok(!s.lessons.some(l => /private loan/.test(l)), s.lessons.join(' | '));
+    // Short by less than the loan covers, from the same start: Borrow, and it keeps the job going.
+    const H = shortBy(seed, -1000), q = H.deal.pending;
+    assert.ok(q?.kind === 'crisis' && q.canBorrow && !q.wontCover, 'a loan that covers it isn\'t offered');
+    assert.ok(V.sheetHTML(V.decision(H, { screen: 'deal', tab: 'inside', view: 'after', open: {} })).includes('data-c="borrow"'));
+    S.resolve(H, 'borrow');
+    assert.ok(H.cash >= 0 && H.deal.phase === 'reno' && H.deal.loan.priv === q.amount);
+    n++;
+  }
+  assert.equal(n, 3, 'setup');
+});
+
+// A save made with an out-of-cash card up, from before the loan had to cover the shortfall: loaded, its card offers the
+// loan only when it covers it, as a new card would, without changing the save it was handed. One the loan covers loads
+// as it was, to the dollar.
+test('an out-of-cash card in an old save offers the loan only when it covers the shortfall', () => {
+  const text = readFileSync(new URL('./fixtures/crisis.json', import.meta.url), 'utf8');
+  const C = JSON.parse(text), p = C.deal.pending, net = p.amount - M.round(p.amount * 0.03, 10);
+  assert.ok(p.canBorrow && !p.wontCover && C.cash > -net, 'setup');
+  // Short by exactly what the loan leaves after its points: offered. (The house's own cash moves the same, its start
+  // with it, so its ledger still adds up.)
+  const at = cash => { const x = JSON.parse(text); x.deal.cashStart += cash - x.cash; x.cash = cash; return x; };
+  const even = at(-net);
+  assert.deepEqual(S.loadSave(JSON.stringify(even)), even);
+  // A dollar more: not.
+  const old = at(-net - 1);
+  const before = JSON.stringify(old), G = S.loadSave(old);
+  assert.equal(JSON.stringify(old), before, 'loading changed the save it was handed');
+  assert.ok(!G.deal.pending.canBorrow && G.deal.pending.wontCover && G.deal.pending.amount === p.amount);
+  const html = V.sheetHTML(V.decision(G, { screen: 'deal', tab: 'inside', view: 'after', open: {} }));
+  assert.ok(!html.includes('data-c="borrow"') && html.includes(`The private lender would lend only ${S.money(p.amount)}`), html);
+  // It plays: the house sells as-is and the ledger adds up.
+  S.resolve(G, 'sell');
+  assert.equal(G.deal.phase, 'wholesale');
+  const s = sell(G);
+  assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
 });
 
 test('past runs read as one line each, and money says $1M', () => {

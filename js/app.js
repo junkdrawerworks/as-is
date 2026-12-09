@@ -595,7 +595,8 @@ const actions = {
     const ups = S.rentalsOf(G).filter(r => !S.leaseUp(r));
     const marks = S.waitMonth(G) || [];
     // Out of cash, the rental worth the most comes up, with the decision: borrow against it, its tenant still in, or sell
-    // it (or, once the private lender has lent on it, it has to be sold).
+    // it (or, once the private lender has lent on it, or when its loan wouldn't cover what you're short, it has to be
+    // sold).
     if (G.deal) { ui.screen = 'deal'; ui.listing = null; if (commit()) toast(G.deal.phase === 'renting' ? `Out of cash: borrow against ${G.deal.house.address}, or sell it.` : `Out of cash: ${G.deal.house.address} has to be sold.`); window.scrollTo(0, 0); return; }
     const now = new Map(G.listings.map(l => [l.id, l.asking]));
     const sold = [...was.keys()].filter(id => !now.has(id)).length, added = [...now.keys()].filter(id => !was.has(id)).length;
