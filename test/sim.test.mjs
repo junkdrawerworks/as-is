@@ -4163,6 +4163,11 @@ test('decision sheets say what each choice costs, in words', () => {
   assert.equal(head({ ...s, profit: -152228, invested: 152228, endCash: 20000 }), 'You put $152K of your cash into it and none of it came back.');
   assert.equal(head({ ...s, profit: -15400, invested: 51000, endCash: 90000 }), 'You put $51K of your cash into it and got $36K back.');
   assert.equal(head({ ...s, profit: 30000, invested: 100000, roi: 0.3, endCash: 140000 }), 'A 30% return on the $100K of your cash it tied up.');
+  // Below zero at the end because your rentals took the cash there while it was on the go, a flip that didn't lose all it
+  // tied up doesn't say you lost all you started with (seed 4490's run had one losing $14K of $24K, $20K short after).
+  assert.equal(head({ ...s, profit: -152228, invested: 152228, endCash: -9000 }), 'You lost the $152K you started with and came out $9,000 short.');
+  assert.equal(head({ ...s, profit: -13966, invested: 24026, endCash: -19621 }), 'You put $24K of your cash into it and got $10K back. You came out $20K short.');
+  assert.equal(head({ ...s, profit: 8000, invested: 80000, roi: 0.1, endCash: -3000 }), 'A 10% return on the $80K of your cash it tied up. You came out $3,000 short.');
 });
 
 // A flip's notes were thrown away when it sold, and the house screen showed only the newest 14. The ledger keeps them

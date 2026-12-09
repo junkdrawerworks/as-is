@@ -1312,15 +1312,17 @@ const thousands = n => { const a = Math.abs(n); return a < 50 ? '$0' : a < 9950 
 // What the flip did with your cash, under the profit. Cash below zero at the end: all you started with gone and more,
 // which a percentage doesn't say. A loss says what came back of the cash put in (a percentage of a loss read 100%
 // whenever none did). A house rented out first counts the most cash it had in it, not what you started with (the run
-// went on without it), so below zero it says how far on its own. Under $500 isn't a figure to go on: a rental's ledger
-// closed before that was counted could keep $1, so it's left out.
+// went on without it), so below zero it says how far on its own. So does a flip that didn't lose all it tied up, when
+// your rentals took the cash below zero meanwhile. Under $500 isn't a figure to go on: a rental's ledger closed before
+// that was counted could keep $1, so it's left out.
 function cashLine(sum) {
   const k = n => $(n, { short: true }), put = k(sum.invested), known = sum.invested >= 500;
   const short = sum.endCash < 0 ? k(-sum.endCash) : '', rented = sum.rented || sum.how === 'rental';
-  if (short && known && !rented) return `You lost the ${put} you started with and came out ${short} short.`;
+  const none = sum.invested + sum.profit < 500;
+  if (short && known && !rented && none) return `You lost the ${put} you started with and came out ${short} short.`;
   const pct = Math.round(sum.roi * 100);
   const said = !known ? '' : sum.profit >= 0 ? `${S.an(pct) === 'an' ? 'An' : 'A'} ${pct}% return on the ${put} of your cash it tied up.`
-    : `You put ${put} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${k(sum.invested + sum.profit)} back`}.`;
+    : `You put ${put} of your cash into it and ${none ? 'none of it came back' : `got ${k(sum.invested + sum.profit)} back`}.`;
   return [said, short && `You came out ${short} short.`].filter(Boolean).join(' ');
 }
 // past: a flip of a past run (G is that run's kept record): it leads back to that run's record.
