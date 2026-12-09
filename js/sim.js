@@ -1734,8 +1734,12 @@ const fhaName = x => {
 function summarize(G, d) {
   const h = d.house, L = d.ledger, hood = HOODS[h.hood];
   const profit = Math.round(ownCash(G, d));
-  // Your own cash it tied up: borrowed money (the account below zero) isn't yours.
-  const invested = Math.max(1, d.cashStart - Math.max(0, d.minCash));
+  const rented = L.rented || L.how === 'rental';
+  // Your own cash it tied up: borrowed money (the account below zero) isn't yours. On a house rented out, the most cash
+  // it had in it at once, its start less its lowest point (coming back from your rentals moves both together). The run's
+  // cash went on without it meanwhile, so its start isn't what you had then: one back because the cash ran out starts
+  // below zero, which the floor read as $1 of your cash.
+  const invested = Math.max(1, rented ? d.cashStart - d.minCash : d.cashStart - Math.max(0, d.minCash));
   const weeks = d.closedWeek - d.ownedWeek;
   const reno = Object.values(L.reno).reduce((s, v) => s + v, 0);
   const surprises = Object.values(L.surprise).reduce((s, v) => s + v, 0);
@@ -1835,7 +1839,6 @@ function summarize(G, d) {
   // Paying too much, by the 70% rule (on what was paid after the seller's credit). Only on a house that sold the usual
   // way, not rented first: an investor's price, or one a year or more of the market later, says nothing about what to
   // pay. On a flip that made money it's a note on a thin margin, not a scold, and only when the margin was thin.
-  const rented = L.rented || L.how === 'rental';
   const paid = L.price - L.sellerCredit, rule = 0.7 * L.sale - reno - surprises;
   const over = L.how === 'sold' && !rented && paid > rule * 1.04;
   const paidText = `${money(paid)}${L.sellerCredit ? ` (after the seller's ${money(L.sellerCredit)} credit)` : ''}`;

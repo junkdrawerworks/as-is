@@ -1309,6 +1309,20 @@ export function beforeAfter(sum, tab) {
 }
 // In thousands, with one decimal under $10K: $0.4K, $9.8K, $22K.
 const thousands = n => { const a = Math.abs(n); return a < 50 ? '$0' : a < 9950 ? `$${(a / 1000).toFixed(1)}K` : `$${Math.round(a / 1000)}K`; };
+// What the flip did with your cash, under the profit. Cash below zero at the end: all you started with gone and more,
+// which a percentage doesn't say. A loss says what came back of the cash put in (a percentage of a loss read 100%
+// whenever none did). A house rented out first counts the most cash it had in it, not what you started with (the run
+// went on without it), so below zero it says how far on its own. Under $500 isn't a figure to go on: a rental's ledger
+// closed before that was counted could keep $1, so it's left out.
+function cashLine(sum) {
+  const k = n => $(n, { short: true }), put = k(sum.invested), known = sum.invested >= 500;
+  const short = sum.endCash < 0 ? k(-sum.endCash) : '', rented = sum.rented || sum.how === 'rental';
+  if (short && known && !rented) return `You lost the ${put} you started with and came out ${short} short.`;
+  const pct = Math.round(sum.roi * 100);
+  const said = !known ? '' : sum.profit >= 0 ? `${S.an(pct) === 'an' ? 'An' : 'A'} ${pct}% return on the ${put} of your cash it tied up.`
+    : `You put ${put} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${k(sum.invested + sum.profit)} back`}.`;
+  return [said, short && `You came out ${short} short.`].filter(Boolean).join(' ');
+}
 // past: a flip of a past run (G is that run's kept record): it leads back to that run's record.
 export function ledger(G, ui, sum, fresh, past = false) {
   if (!sum) return [['x', '<div class="page"><p>No ledger.</p></div>']];
@@ -1317,13 +1331,9 @@ export function ledger(G, ui, sum, fresh, past = false) {
   const verdict = S.verdictOf(sum), tone = S.VERDICT_TONE[verdict];
   // (A ledger just closed isn't among the run's flips yet.)
   const rank = rankLine(sum, fresh ? G.flips.concat(sum) : G.flips, past);
+  const how = sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}.` : sum.how === 'wholesale' ? 'Sold as-is.' : sum.how === 'rental' ? 'Rented a year, then sold.' : '';
   out.push(['head', `<div class="page">${past ? `<button class="back" data-act="past" data-seed="${G.seed}">${ICON.back}<span>The run's record</span></button>` : ''}<div class="headline"><h2>${esc(sum.address)}</h2><p>${HOODS[sum.hood].name} · ${plural(sum.weeks, 'week')} from closing to closing</p></div>
-    <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${sum.rented ? `Rented out ${S.rentSpan(sum.rented)}, then sold${sum.how === 'wholesale' ? ' as-is' : ''}. ` : sum.how === 'wholesale' ? 'Sold as-is. ' : sum.how === 'rental' ? 'Rented a year, then sold. ' : ''}${
-      // Cash below zero at the end: all of it gone and more, which a percentage doesn't say.
-      sum.endCash < 0 ? `You lost the ${$(sum.invested, { short: true })} you started with and came out ${$(-sum.endCash, { short: true })} short.`
-        : sum.profit >= 0 ? `A ${Math.round(sum.roi * 100)}% return on the ${$(sum.invested, { short: true })} of your cash it tied up.`
-          // A loss says what came back of the cash put in (a percentage of a loss read 100% whenever none did).
-          : `You put ${$(sum.invested, { short: true })} of your cash into it and ${sum.invested + sum.profit < 500 ? 'none of it came back' : `got ${$(sum.invested + sum.profit, { short: true })} back`}.`}</small></div>${rank ? `<p class="rank">${rank}</p>` : ''}</div>`]);
+    <div class="verdict ${tone}${fresh ? ' land' : ''}"><span class="stamp">${verdict}</span><b>${sum.profit >= 0 ? '' : '−'}${$(Math.abs(sum.profit))}</b><small>${[how, cashLine(sum)].filter(Boolean).join(' ')}</small></div>${rank ? `<p class="rank">${rank}</p>` : ''}</div>`]);
   // The house as you bought it against as you sold it, outside or in: on the inside when nothing outside changed (curb
   // appeal, the roof). Sold furnished if it was staged, otherwise empty; an investor's sale has no sign. The choice is
   // this ledger's own, kept while it's open.

@@ -2473,6 +2473,44 @@ test('out of cash with only rentals by more than the loan would cover, the renta
   assert.equal(n, 3, 'setup');
 });
 
+// A rental that comes back because the cash ran out by more than it has in it comes back with its start below zero, as
+// the house on the go counts it, and the floor on what it tied up made that $1: its ledger said 'A 3157200% return on
+// the $1 of your cash it tied up', or 'You lost the $1 you started with'. A house rented out counts the most cash it had
+// in it at once, and below zero at the end it says how far on its own (that isn't all you started with). A ledger kept
+// with the $1 leaves the figure out.
+test('a rental sold because the cash ran out says what cash it tied up, not $1', () => {
+  const head = (G, sum) => V.ledger(G, { tab: 'inside' }, sum, false)[0][1].match(/<small>([^<]*)<\/small>/)[1];
+  const k = n => S.money(n, { short: true });
+  let n = 0;
+  for (let seed = 1; seed <= 80 && n < 4; seed++) {
+    const G = boughtAndBuilt(seed * 31 + 7);
+    if (!G || !S.rentTerms(G).ok) continue;
+    const d = G.deal;
+    S.rentOut(G);
+    const putIn = -S.ownCash(G, d);
+    for (let i = 0; i < 3; i++) S.tick(G);
+    // Short by a little more than the rental has in it, or by far more.
+    G.cash = n % 2 ? -150000 : S.ownCash(G, d) - 2000;
+    S.waitMonth(G);
+    assert.equal(G.deal, d, 'the rental didn\'t come up');
+    assert.ok(d.cashStart < 0, `setup: its start is ${d.cashStart}`);
+    S.resolve(G, 'sell');
+    const s = sell(G, { crisis: 'sell' });
+    assert.ok(s && s.how === 'wholesale' && adds(s), 'the forced sale\'s ledger');
+    assert.equal(s.invested, Math.round(d.cashStart - d.minCash));
+    assert.ok(s.invested >= putIn - 1 && Math.abs(s.roi - s.profit / s.invested) < 1e-3, `it tied up ${s.invested}, with ${putIn} in it when it was rented`);
+    const said = head(G, s), how = `Rented out ${S.rentSpan(s.rented)}, then sold as-is.`;
+    assert.ok(said.startsWith(`${how} `) && said.includes(`${k(s.invested)} of your cash`) && !said.includes('you started with'), said);
+    if (s.profit >= 0) assert.ok(Math.round(s.roi * 100) < 1000, said);
+    const short = s.endCash < 0 ? ` You came out ${k(-s.endCash)} short.` : '';
+    assert.ok(said.endsWith(short || '.'), said);
+    // Closed before this, with the $1 kept: no figure, and below zero, how far.
+    assert.equal(head(G, { ...s, invested: 1, roi: s.profit }), how + short);
+    n++;
+  }
+  assert.equal(n, 4, 'setup');
+});
+
 // Out of cash on the house on the go by more than the private lender's loan, less its 3 points, would cover: the card
 // has no Borrow, says what the loan would have been, and the house sells as-is with no points paid. (Borrowing took the
 // points and the card came straight back with only the sale.) Short by less, Borrow is there as before.
