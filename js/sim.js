@@ -371,18 +371,28 @@ function proceed(G, d, rng) {
 }
 
 // ---------- Planning ----------
-// The plan the screens lead a first-time player to, and the one 'Plan it the way buyers here expect' fills in: each
-// finish taken to the tile marked Expected (the first that reaches what the neighborhood's buyers expect), each failing
-// system (Failing or Failed) repaired, the tile marked Passes inspection, and everything else left. With the house you
-// own (d), a problem found whose fix needs more (knob-and-tube needs a rewire) gets the tile marked Fixes it. Read-only.
-// The newcomer in test/bot.mjs plays it.
-export function expectedPlan(h, levels = h.levels, d = null) {
-  const plan = Object.fromEntries(AREA_IDS.map(a => [a, 0])), expect = HOODS[h.hood].expect, lv = levels;
-  for (const a of FINISHES) {
-    const n = [0, 1, 2, 3].find(t => tierUseful(lv, a, t) && (t ? Math.max(lv[a], TIER_TARGET[t]) : lv[a]) >= expect - 1e-9);
-    if (n) plan[a] = n;
-  }
+// The plan the screens lead a first-time player to, and the one 'Plan it the way that pays best' fills in: each finish
+// taken to the tier that leaves the most after its cost, its weeks and the cost of selling (the tile marked Pays best), each failing
+// system (Failing or Failed) repaired, the tile marked Passes inspection, and everything else left. With the
+// house you own (d), a problem found whose fix needs more (knob-and-tube needs a rewire) gets the tile marked Fixes it.
+// Read-only. The newcomer in test/bot.mjs plays it. (It used to take each finish to the first tier that reached what
+// buyers expect: in Maple Heights and on Ridgeline that spent far more on kitchens and baths than they added.)
+// What's left of a price after the commission and closing costs of selling at it.
+export const afterSelling = price => price * (1 - COMMISSION - SELL_CLOSING);
+export function advisedPlan(G, h, levels = h.levels, d = null, contractor = 'gc') {
+  const lv = levels, plan = Object.fromEntries(AREA_IDS.map(a => [a, 0]));
   for (const a of SYSTEMS) if (lv[a] <= 1 && tierUseful(lv, a, 1)) plan[a] = 1;
+  // Room by room, twice over: near the top of the neighborhood, what one room adds depends on the others.
+  // The weeks each takes count too, at about what a house here costs to hold.
+  const v0 = value(h, levelsAfter(lv, bestPlan(h, lv, G.market, contractor)), G.market, { hidden: false }), week = sumObj(weeklyHolding(h, 0.6 * v0, 0.55 * v0, hmRate(G.market)));
+  const keep = p => afterSelling(value(h, levelsAfter(lv, p), G.market, { hidden: false, craft: planCraft(lv, p, contractor) })) - planCost(h, lv, p, contractor) - week * estimateWeeks(h, lv, p, contractor);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const a of FINISHES) {
+      let best = 0, most = -Infinity;
+      for (let t = 0; t <= 3; t++) { const k = tierUseful(lv, a, t) ? keep({ ...plan, [a]: t }) : -Infinity; if (k > most + 1) { most = k; best = t; } }
+      plan[a] = best;
+    }
+  }
   if (d && !d.workers) {
     for (const [iid, st] of Object.entries(d.issues || {})) {
       const is = ISSUES[iid];
@@ -910,11 +920,26 @@ export function saleValue(G, d, hidden = true) {
 }
 
 // The agent's number: what comps say, without the things only buyers notice. On a house that has sat, it comes down
-// as buyers' does, 0.4% a week from the sixth week on the market until it levels off where theirs does (staleShare,
-// below). The ledger keeps the number from the day it was listed (d.sale.agentMid).
+// as buyers' does (staleShare, below), and the agent learns from the showings: from the third week on the market the
+// number moves to what buyers are really willing to pay when that's less, all the way by the sixth. (It never learned:
+// a house buyers liked less than its comps kept a number they wouldn't pay, 'drop to the agent's number' did nothing,
+// and one in ten listed at it sat for a year or more.) The ledger keeps the number from the day it was listed
+// (d.sale.agentMid).
+export const learned = weeks => clamp((weeks - 2) / 4, 0, 1);
 export function agentRange(G, d) {
-  const v = saleValue(G, d, false) * (d.sale && ['listed', 'contract'].includes(d.phase) ? staleShare(d.sale.weeks) : 1);
+  let v = saleValue(G, d, false);
+  if (d.sale && ['listed', 'contract'].includes(d.phase)) {
+    v *= staleShare(d.sale.weeks, d.house);
+    v -= Math.max(0, v - listedValue(G, d)) * learned(d.sale.weeks);
+  }
   return { lo: round(v * 0.96, 5000), mid: round(v, 1000), hi: round(v * 1.04, 5000) };
+}
+// The price the agent would drop a listing to: their number as it stands, once it's sat four weeks and is 1% or more
+// under the price (null otherwise).
+export function dropTo(G, d) {
+  if (d?.phase !== 'listed' || d.sale.weeks < 4) return null;
+  const { mid } = agentRange(G, d);
+  return mid <= 0.99 * d.sale.price ? mid : null;
 }
 
 export function listHouse(G, price, staged) {
@@ -940,11 +965,11 @@ export function listHouse(G, price, staged) {
 }
 
 // What buyers will pay for a listing, which falls the longer it sits: 0.4% a week after the first five, until it levels
-// off at 80% of the house's value, about 55 weeks in. A house that has sat a year still sells low, but not toward
+// off at 80% of the house's value, about 55 weeks in. (In Easier it falls half as fast, after eight: data.js ease.) A house that has sat a year still sells low, but not toward
 // nothing (with no floor it reached zero at week 255, and a five-year-old listing then drew an offer every week).
 export const STALE_FLOOR = 0.8;
-export const staleShare = weeks => Math.max(STALE_FLOOR, 1 - 0.004 * Math.max(0, weeks - 5));
-export const listedValue = (G, d) => saleValue(G, d) * staleShare(d.sale.weeks);
+export const staleShare = (weeks, h = null) => Math.max(STALE_FLOOR, 1 - (h?.ease?.stale ?? 0.004) * Math.max(0, weeks - (h?.ease?.grace ?? 5)));
+export const listedValue = (G, d) => saleValue(G, d) * staleShare(d.sale.weeks, d.house);
 
 // FHA won't insure a loan on a house resold 90 days or less after the seller bought it, counted from the seller's
 // closing to the day the new contract is signed (24 CFR 203.37a(b)(2)). The first week an FHA buyer can sign: 13 weeks
@@ -973,11 +998,11 @@ function listedWeek(G, d, rng) {
   if (!shows) { s.showings++; s.lastShowings = 1; if (early) early.showings++; }
   // Several buyers bid on a house priced under what they'd pay, more often in a boom and less in a cooling market.
   const multiple = ratio < 0.975 && rng.chance(seasonOf(G.market).bids);
-  let amt = P * rng.normal(0.975, 0.02);
+  let amt = P * rng.normal(0.975 + (d.house.ease?.offer ?? 0), 0.02);
   if (multiple) amt = Math.max(amt, s.price * rng.float(1.0, 1.04));
   amt = round(clamp(amt, s.price * 0.86, s.price * (multiple ? 1.06 : 1)), 500);
   const concession = type === 'fha' && rng.chance(0.6) ? round(amt * 0.03, 100) : type === 'conventional' && rng.chance(0.22) ? round(amt * 0.02, 100) : 0;
-  const max = Math.max(amt, P * rng.normal(1.0, 0.015) + (multiple ? 0.02 * P : 0));
+  const max = Math.max(amt, P * rng.normal(1.0 + (d.house.ease?.offer ?? 0) / 2, 0.015) + (multiple ? 0.02 * P : 0));
   s.offers++;
   s.lastOfferWeek = s.weeks; // for Keep going, which stops when one hasn't come in a while (older saves go without)
   if (early) early.offers++;
@@ -1241,7 +1266,7 @@ const forcedArea = (d, iid, levels = d.levels) => {
 
 // About how long a house takes to sell and close once it's listed at the agent's number, in weeks, from the game's own
 // chances (listedWeek and contractWeek). Each week an offer comes with the chance a house at that price draws one: lower
-// for a house buyers like less than its comps (which no estimate sees, so it's averaged over how much they might),
+// for a house buyers like less than its comps (which no estimate sees, so it's averaged over how much they might, until the agent has learned it: learned),
 // lower as the listing goes stale and higher as prices climb under it, at today's mortgage rates, with fewer buyers in
 // December and January. The buyer is of each kind in the neighborhood's mix, none of them FHA before FHA buyers can
 // sign (fhaFrom), and takes that kind's weeks to close (cash 3, conventional 5, FHA 6); one financed sale in 25 falls
@@ -1263,11 +1288,11 @@ export function sellWeeks(h, listAt = Infinity, { market = null, from = null, si
   const heat = hood.heat * demand(market || newMarket()) * (staged ? 1.15 : 1), trend = (market || newMarket()).trend;
   let weeks = 0;
   for (const [x, share] of LIKED) {
-    const f = clamp(1 + 0.03 * x, 0.92, 1.08);
+    const f = clamp(1 + 0.03 * (h.ease?.quirk ?? 1) * (1 - learned(since)) * x, 0.92, 1.08);
     let left = 1, sum = 0;
     for (let t = 1; t <= 260 && left > 1e-5; t++) {
       const winter = from == null ? WINTER : [11, 0].includes(monthOf(from + t)) ? 0.7 : 1;
-      const ratio = under * staleShare(since) / (f * staleShare(since + t) * (1 + trend) ** (t / 4));
+      const ratio = under * staleShare(since, h) / (f * staleShare(since + t, h) * (1 + trend) ** (t / 4));
       const lambda = 0.42 * heat * winter * Math.exp(-14 * Math.max(0, ratio - 0.985)) * (1 + 3 * Math.max(0, 0.985 - ratio));
       const blocked = listAt + t < FHA_WEEKS, p = (1 - Math.exp(-lambda)) * (blocked ? 1 - fha : 1);
       sum += left * p * (t + (blocked ? closeNoFha : close));
@@ -1296,7 +1321,7 @@ export function ownedNet(G, p) {
   const holdback = d.loan ? round(Math.min(p.cost, Math.max(0, HM.arvCap * p.arv - d.loan.purchase)), 100) : 0;
   const perWeek = sumObj(weeklyHolding(d.house, d.price, d.loan ? d.loan.purchase + 0.6 * holdback : 0, d.loan?.rate)) + (d.loan?.priv || 0) * 0.15 / 52;
   const credits = expectedCredits(d, levelsAfter(d.levels, d.plan), G);
-  return flipNetAt(G, p.arv, credits + p.cost + round(holdback * HM.points, 10)) - perWeek * p.holdWeeks;
+  return flipNetAt(G, p.arv, credits + p.cost + round(holdback * HM.points, 10)) - perWeek * p.holdWeeks - p.aside - p.haggle;
 }
 
 // Sell to an investor as-is, any time before it's under contract.
@@ -1805,7 +1830,7 @@ function summarize(G, d) {
         plumbing: ['Redid plumbing that worked', 'Repiped a house whose pipes worked', 'Repiped a house whose pipes worked, top of the line'],
         foundation: ['Sealed a foundation that was dry enough', 'Waterproofed a basement that was dry enough', 'Waterproofed and finished a basement that was dry enough'],
       }[waste.area][waste.tier - 1];
-      say('system', waste.spent - waste.added, `${did}: it cost ${money(waste.spent)} and added about ${money(Math.max(0, waste.added))}. Buyers don't pay for systems they can't see.`);
+      say('system', waste.spent - waste.added, `${did}: it cost ${money(waste.spent)} and added about ${money(Math.max(0, waste.added))}. ${h.ease?.back ? 'A new system gets back only part of its cost.' : 'Buyers don\'t pay for systems they can\'t see.'}`);
     }
     // Leaving money on the table: the finish left alone that would have paid best, after the 6% it costs to sell what
     // it adds, or the best two together when they'd pay more than one (near the top of the street they don't add up).
@@ -2253,10 +2278,13 @@ export function projections(G, house, levels, plan, contractor, price, financing
   const buyCost = price * BUY_CLOSING + (loan + reno) * HM.points, holdCost = sumObj(hold) * holdWeeks;
   const sellCost = arv * (COMMISSION + SELL_CLOSING), credits = expectedCreditsSafe(house, levelsAfter(levels, plan), modeOf(G).credits);
   const costs = buyCost + holdCost + sellCost + credits;
-  const profit = arv - price - cost - costs;
-  // What to set aside for surprises, on its own: it isn't in the profit.
-  const aside = setAside(G, house, levels, plan, contractor);
-  return { cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, fhaWait, costs, profit, aside, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
+  // clean: what it makes if nothing goes wrong. profit, the number the screens say, takes off what usually does: a typical
+  // surprise (aside), and what buyers usually haggle off at the sale (haggle). Without them the forecast ran about
+  // $18,000 over what flips made on average, and five in six came in under it.
+  const clean = arv - price - cost - costs;
+  const aside = setAside(G, house, levels, plan, contractor), haggle = haggled(house, arv);
+  const profit = clean - aside - haggle;
+  return { clean, haggle, cost, weeks, arv, lo: round(arv * 0.96, 5000), hi: round(arv * 1.04, 5000), holdWeeks, fhaWait, costs, profit, aside, perWeek: sumObj(hold), max70: Math.max(0, 0.7 * arv - cost), buyCost, holdCost, sellCost, credits };
 }
 // What to set aside for surprises on a plan (the plan's and the offer sheet's 'Set aside about $7,000'): the game's own
 // odds of hidden problems for a house of this age and shape (model.js hiddenOdds, never the house's own list), each at
@@ -2264,6 +2292,10 @@ export function projections(G, house, levels, plan, contractor, price, financing
 // for knob-and-tube), plus SURPRISE_WORK of the work for theft, fines and price rises. On the house you own, a problem
 // already found is counted where it shows and not here, it takes one of the three a house can hide, and one an
 // inspection would likely have found is that much less likely to be there. Read-only.
+// What a sale usually comes in under the agent's number by, as a share of it: offers a little under, help with closing
+// costs, the buyer's inspector's small list, and the odd slow sale. Measured from the bots' flips (test/players.mjs).
+export const HAGGLE = 0.035;
+export const haggled = (h, arv) => (h.ease?.haggle ?? HAGGLE) * arv;
 export const SURPRISE_WORK = 0.03;
 export function setAside(G, house, levels, plan, contractor) {
   const d = G.deal?.house === house ? G.deal : null, hid = modeOf(G).hidden;

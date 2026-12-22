@@ -106,6 +106,25 @@ export function softCap(x, cap) {
 
 export const featureMult = h => h.features.reduce((m, [, f]) => m * (1 + f), 1);
 
+// In a mode with ease.back (data.js MODES), work past what the neighborhood's buyers expect gets at least that share of
+// its cost back in the price: a finish taken past the tile marked Expected, or a system replaced rather than repaired.
+// What the finish curve and the systems' bumps already pay for it counts toward that. v: the price without it, and lift
+// the curve's and bumps' part of it.
+const LEVEL_TIER = [0, 0, 0, 1, 2, 3];
+function moneyBack(h, levels, v, lift) {
+  const hood = HOODS[h.hood], per = v / (1 + lift);
+  let more = 0;
+  for (const a of AREA_IDS) {
+    const lv = Math.round(levels[a]), sys = isSystem(a), meets = sys ? 1 : TIER_TARGET.findIndex(t => t != null && t >= hood.expect - 1e-9);
+    const t = LEVEL_TIER[lv];
+    if (meets < 1 || t <= meets) continue;
+    const cost = tierCost(h, a, t, 2) - tierCost(h, a, meets, 2);
+    const paid = per * (sys ? AREAS[a].bump[lv] * (h.hood === 'ridgeline' ? 1.5 : 1) : AREAS[a].w * (curve(lv - hood.expect) - curve(TIER_TARGET[meets] - hood.expect)));
+    more += Math.max(0, h.ease.back * cost - paid);
+  }
+  return more;
+}
+
 // What the house would sell for to an ordinary buyer today. hidden: include the things only the market knows
 // (light, layout, the neighbors) that no estimate catches. craft: the finishes the top crew did, each with the level it
 // left them at, which buyers count CRAFT of a level better while they're still at it.
@@ -116,6 +135,7 @@ export function value(h, levels, market, { hidden = true, craft = null } = {}) {
   for (const a of SYSTEMS) S += AREAS[a].bump[Math.round(levels[a])] * (h.hood === 'ridgeline' ? 1.5 : 1);
   let v = h.sqft * hood.ppsf * market.index * featureMult(h) * (1 + F + S) * (hidden ? h.factor : 1);
   v = softCap(v, hood.ceiling * market.index * (hidden ? h.factor : 1));
+  if (h.ease?.back) v += moneyBack(h, levels, v, F + S);
   // A failing roof or furnace is in the listing photos and the disclosure: buyers knock some of it off up front.
   for (const a of SYSTEMS) if (levels[a] <= 1) v -= (levels[a] <= 0 ? 0.8 : 0.5) * tierCost(h, a, 2, levels[a]);
   return Math.max(v, 0.25 * h.sqft * hood.ppsf * market.index);
@@ -314,7 +334,7 @@ function addressFor(rng, hoodId, extra = 0) {
 // taken: says which addresses aren't free (sim.js keeps the run's); the house's is drawn again until it's free, with
 // numbers past the usual ones after 60 tries, so a long career's crowded streets still end. hidden: the run's odds of
 // each hidden problem against the usual, and work how far its work costs follow prices (data.js MODES).
-export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden = 1, work = 1) {
+export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden = 1, work = 1, ease = null) {
   const hood = HOODS[hoodId];
   const style = rng.pick(hood.styles);
   const stories = style === 'colonial' ? 2 : style === 'cape' ? 1.5 : 1;
@@ -345,6 +365,7 @@ export function makeHouse(rng, hoodId, id, market = null, taken = null, hidden =
   };
   if (taken) for (let i = 0; taken(h.address); i++) h.address = addressFor(rng, hoodId, i < 60 ? 0 : 100 * Math.ceil((i - 59) / 40));
   if (market) h.costIdx = costIndex(market, work);
+  if (ease) { h.ease = ease; h.factor = 1 + (h.factor - 1) * ease.quirk; }
   // What's behind the walls. Rougher houses hide more.
   const mult = HIDDEN.mult[kind];
   for (const [iid, is] of rng.shuffle(Object.entries(ISSUES))) {
@@ -424,8 +445,8 @@ export function pickRemark(rng, kind, h, board = []) {
 // the run's numbers (data.js MODES): ask scales what sellers ask, give what they'd take at the least, hidden the odds
 // of what the walls hide, work how far work costs follow prices.
 export function makeListing(rng, hoodId, market, week, id, board = [], taken = null, mode = null) {
-  const { ask = 1, give = 1, hidden = 1, work = 1 } = mode || {};
-  const house = makeHouse(rng, hoodId, id, market, taken, hidden, work);
+  const { ask = 1, give = 1, hidden = 1, work = 1, ease = null } = mode || {};
+  const house = makeHouse(rng, hoodId, id, market, taken, hidden, work, ease);
   // Cooling and busts bring more motivated sellers and fewer hot listings; a boom, more hot ones.
   const mix = seasonOf(market).mix;
   const kind = rng.weighted({ motivated: 2.2 * mix.motivated, normal: 5, hot: 2 * mix.hot });

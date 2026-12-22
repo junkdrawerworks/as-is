@@ -444,7 +444,7 @@ const keepGoing = async () => {
 };
 await keepGoing();
 assert.equal(await page.evaluate(() => window.__asis.G.deal.sale.weeks), 6, 'Keep going ran past six weeks with no offer');
-assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), /^Six weeks, no offers\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
+assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), /^Six weeks, no offers\. The agent('s range today is \$[\d,]+–\$[\d,]+| would drop it to \$[\d,]+)\.$/);
 await page.evaluate(() => { const { G } = window.__asis; G.deal.loan.start = G.week - 51; });
 await keepGoing();
 assert.equal(await page.evaluate(() => window.__asis.G.deal.loan.ext), 1);
@@ -477,9 +477,9 @@ const quiet = async (setup, want) => {
   assert.match(await page.$eval('#toast', t => (t.hidden ? '' : t.textContent)), want);
 };
 await quiet(() => { const A = window.__asis, s = A.G.deal.sale; s.offers = 1; s.lastOfferWeek = s.weeks - 10; A.commit(); return s.weeks + 3; },
-  /Thirteen weeks since the last offer\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
+  /Thirteen weeks since the last offer\. The agent('s range today is \$[\d,]+–\$[\d,]+| would drop it to \$[\d,]+)\.$/);
 await quiet(() => { const A = window.__asis, s = A.G.deal.sale; s.offers = 0; delete s.lastOfferWeek; s.weeks = 22; A.commit(); return 25; },
-  /25 weeks, no offers\. The agent's range today is \$[\d,]+–\$[\d,]+\.$/);
+  /25 weeks, no offers\. The agent('s range today is \$[\d,]+–\$[\d,]+| would drop it to \$[\d,]+)\.$/);
 await page.evaluate(saved => { const A = window.__asis; A.G = JSON.parse(saved); A.ui.screen = 'town'; A.commit(); }, beforeListing);
 
 // The run is saved: a reload offers to continue it.
@@ -1010,7 +1010,7 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
     for (let seed = 1; seed < 300; seed++) {
       const G = S.newGame(seed, { mode: 'easy' });
       for (const l of G.listings.filter(x => x.kind !== 'hot').sort((a, b) => a.asking - b.asking)) {
-        const plan = S.expectedPlan(l.house), p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
+        const plan = S.advisedPlan(G, l.house), p = S.projections(G, l.house, l.house.levels, plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
         if (line >= l.asking || p.profit < 0 || !S.offerTerms(G, l, line, S.payWith(G, line), 'general').ok) continue;
         const T = JSON.parse(JSON.stringify(G));
         T.listings.find(x => x.id === l.id).draft = { plan, contractor: 'gc' };
@@ -1027,9 +1027,9 @@ const runsIn = p => p.evaluate(() => JSON.parse(localStorage.getItem('as-is.runs
   const coachSays = () => p.$eval('.coach p', e => e.textContent);
   // Planning it is one button on the plan screen, as the coach says, and every tile is still there to change.
   await p.tap(`.card[data-id="${found.id}"]`);
-  assert.equal(await coachSays(), '3 of 7 Tap Plan the work, then Plan it the way buyers here expect.');
+  assert.equal(await coachSays(), '3 of 7 Tap Plan the work, then Plan it the way that pays best.');
   await p.tap('.actions [data-act="plan"]');
-  assert.equal(await coachSays(), '3 of 7 Tap Plan it the way buyers here expect, then look it over.');
+  assert.equal(await coachSays(), '3 of 7 Tap Plan it the way that pays best, then look it over.');
   await p.tap('[data-act="plan-expected"]');
   assert.deepEqual(await p.evaluate(id => window.__asis.G.listings.find(x => x.id === id).draft?.plan, found.id), found.plan, 'the button didn\'t fill in the plan buyers expect');
   assert.equal(await coachSays(), `4 of 7 Offer ${money(found.line)} or less: the 70% rule.`, 'the coach doesn\'t say the 70% rule\'s number');

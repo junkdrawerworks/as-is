@@ -625,3 +625,7 @@ body.show-foot .jd-foot { display: flex; }
   .market b, .stats b, .proj b { font-size: 1rem; }
   .tiers { grid-template-columns: repeat(2, 1fr); }
 }
+/* What the agent says about a listing that isn't selling: the price to drop to, and the button that does it. */
+.drop-advice { margin: 14px 0 16px; }
+.drop-advice .sale-line { margin: 6px 0 12px; }
+.tile-math { margin-top: 10px; }

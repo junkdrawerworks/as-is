@@ -17,12 +17,18 @@ export const LENDER = { caps: [225000, 425000], sold: [2, 4] };
 // sales at a profit (LENDER's first cap). maple: the share of the starter houses dealt in Maple Heights rather than
 // Railside, whose old houses hide the costliest problems. coach: the guided first flip is on when the run starts. work:
 // how far work costs follow house prices, against Hard's (model.js costIndex; at 0 they stay what they were when the run
-// started, so a long career gets easier as prices climb). A run saved before there were modes has none, and plays by
+// started, so a long career gets easier as prices climb). ease: how Easier's buyers forgive a plan or a sale that isn't
+// perfect (kept on each house it deals; a house without it plays by the usual numbers). Its back is the least share of
+// its cost that work past what buyers expect gets back in the price (model.js moneyBack), quirk how far buyers' liking
+// of a house strays from its comps, against the usual, offer how much nearer a house's value their offers come in,
+// stale and grace what a listing loses each week it sits and after how many weeks (sim.js staleShare), and haggle what a
+// sale usually comes in under the agent's number by (sim.js HAGGLE). A run saved before there were modes has none, and plays by
 // Hard's numbers, which are the game's as it was then (and its start, START_CASH).
 export const MODES = {
   easy: {
     name: 'Easier', cash: 150000, ask: 0.94, give: 0.97, hidden: 0.6, credits: 0.6, lend: 250000, maple: 0.8, coach: true, work: 0,
-    line: 'Sellers come down more, walls hide less, and buyers ask for less.',
+    ease: { back: 0.6, quirk: 0.5, offer: 0.015, stale: 0.002, grace: 8, haggle: 0.015 },
+    line: 'Sellers come down more, walls hide less, and buyers forgive more.',
   },
   standard: {
     name: 'As-Is', cash: 110000, ask: 0.97, give: 0.985, hidden: 0.85, credits: 0.85, lend: 225000, maple: 0.5, coach: false, work: 1,

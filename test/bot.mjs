@@ -3,10 +3,10 @@ import * as S from '../js/sim.js';
 import { bestPlan } from '../js/model.js';
 import { AREA_IDS } from '../js/data.js';
 
-// A first-time player's plan, the way the screens lead one (and the one the plan screen's 'Plan it the way buyers here
-// expect' fills in): each finish taken to the tile marked Expected, each failing system (Failing or Failed) repaired,
-// everything else left. It's the game's own (sim.js expectedPlan), so the page and the bot plan alike.
-export const newcomerPlan = h => S.expectedPlan(h);
+// A first-time player's plan, the way the screens lead one (and the one the plan screen's 'Plan it the way that pays
+// best' fills in): each finish taken to the tile marked Pays best, each failing system (Failing or Failed) repaired,
+// everything else left. It's the game's own (sim.js advisedPlan), so the page and the bot plan alike.
+export const newcomerPlan = (G, h) => (S.advisedPlan ? S.advisedPlan(G, h) : S.expectedPlan(h));
 
 // opts.game plays on from a saved run instead of a new one; opts.stop(G) ends the run early when it returns true.
 // opts.mode: how hard (data.js MODES), for a new run.
@@ -28,7 +28,7 @@ export function playRun(seed, opts = {}) {
       const ok = G.listings.filter(l => S.offerTerms(G, l, S.startingOffer(l), pay(S.startingOffer(l)), 'general').ok).sort((a, b) => a.asking - b.asking);
       if (!ok.length) { S.waitMonth(G); continue; }
       const l = ok[0];
-      l.draft = { plan: newcomerPlan(l.house), contractor: 'gc' };
+      l.draft = { plan: newcomerPlan(G, l.house), contractor: 'gc' };
       let res = S.makeOffer(G, l.id, S.startingOffer(l), pay(S.startingOffer(l)), 'general');
       if (res.status === 'rejected' && l.kind !== 'hot') res = S.makeOffer(G, l.id, Math.round(l.asking / 500) * 500, pay(l.asking), 'general');
       if (res.status === 'countered') res = S.takeCounter(G, l.id);
@@ -54,10 +54,10 @@ export function playRun(seed, opts = {}) {
       if (d.phase === 'plan') { S.startWork(G); continue; }
       if (d.phase === 'ready') { S.listHouse(G, S.agentRange(G, d).mid, false); continue; }
       // Where the page's Keep going stops on a listing (six and twelve weeks with no offer, then every thirteen; or
-      // thirteen weeks since the last offer), the price goes to the agent's number as it stands then.
+      // six and then thirteen weeks since the last offer), the price goes to the agent's number as it stands then.
       if (d.phase === 'listed') {
         const s = d.sale, since = s.weeks - (s.lastOfferWeek ?? 0);
-        const stop = s.weeks && (!s.offers ? [6, 12].includes(s.weeks) || (s.weeks > 12 && (s.weeks - 12) % 13 === 0) : since > 0 && since % 13 === 0);
+        const stop = s.weeks && (!s.offers ? [6, 12].includes(s.weeks) || (s.weeks > 12 && (s.weeks - 12) % 13 === 0) : since > 0 && (since === 6 || since % 13 === 0));
         if (stop && !d.dropAt?.[s.weeks]) {
           (d.dropAt ||= {})[s.weeks] = true;
           const mid = S.agentRange(G, d).mid;

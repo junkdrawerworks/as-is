@@ -5,7 +5,7 @@ import {
   HOODS, HOOD_IDS, AREAS, AREA_IDS, FINISHES, SYSTEMS, LOOKS, CONTRACTORS, ISSUES, TIER_TARGET, GOAL, MODES, MODE_IDS, OLD_MODE,
   isSystem, levelName, tierName, TOWN, BROKE_BELOW,
 } from './data.js';
-import { tierCost, tierUseful, levelsAfter, planCraft, planCost, round, value, needsPermit, estimateWeeks, crewRate, seasonOf, hmRate, newMarket, HM, COMMISSION, SELL_CLOSING } from './model.js';
+import { tierCost, tierUseful, levelsAfter, planCraft, planCost, expectedCredits as buyerCredits, round, value, needsPermit, estimateWeeks, crewRate, seasonOf, hmRate, newMarket, HM, COMMISSION, SELL_CLOSING } from './model.js';
 
 const $ = (n, o) => S.money(n, o);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -122,9 +122,9 @@ export function coachStep(G, ui, offer = null) {
   }
   const l = ['listing', 'plan'].includes(ui.screen) && G.listings.find(x => x.id === ui.listing);
   if (!l) return null;
-  // The plan screen's one button fills in the plan buyers here expect (the Expected tile in each room, Repair on anything
+  // The plan screen's one button fills in the plan that pays best (the Pays best tile in each room, Repair on anything
   // Failing), to look over.
-  if (!planned(l)) return [3, ui.screen === 'plan' ? 'Tap Plan it the way buyers here expect, then look it over.' : 'Tap Plan the work, then Plan it the way buyers here expect.'];
+  if (!planned(l)) return [3, ui.screen === 'plan' ? 'Tap Plan it the way that pays best, then look it over.' : 'Tap Plan the work, then Plan it the way that pays best.'];
   const h = l.house, line = ruleLine(S.projections(G, h, h.levels, l.draft.plan, l.draft.contractor, l.asking, S.payWith(G, l.asking)));
   // The game's own words for it are the 70% rule (the plan and the offer sheet say it). An ordinary listing whose rule
   // comes out over its asking price isn't offered more than it asks.
@@ -263,11 +263,11 @@ export function help(G) {
   return [['help', `<div class="page prose">
     <button class="back" data-act="back">${ICON.back}<span>Back</span></button>
     <h2>How it works</h2>
-    <p><b>How hard.</b> You choose when you start a run: Easier (${$(MODES.easy.cash)} to start, sellers who come down more, fewer hidden problems, buyers who ask for less, and work that stays at the prices the run started with), As-Is, or Hard (firm sellers, more hidden problems, buyers who ask for more).</p>
+    <p><b>How hard.</b> You choose when you start a run: Easier (${$(MODES.easy.cash)} to start, sellers who come down more, fewer hidden problems, buyers who ask for less and pay back more of what you put in, and work that stays at the prices the run started with), As-Is, or Hard (firm sellers, more hidden problems, buyers who ask for more).</p>
     <p><b>Buy.</b> Every house is priced by its seller, not by what it's worth to you. Check the neighborhood's recent sales, plan the work, and see whether the numbers hold before you offer. Most deals don't. Waiting a month costs nothing but time.</p>
     <p><b>The market.</b> It moves in stretches of one to three years, each with a headline when it turns: steady, a boom (prices climb fast, more hot listings and bidding wars), cooling (prices slip, more motivated sellers and price cuts) and now and then a bust. Mortgage rates move buyers, and the hard-money rate moves with them.</p>
     <p><b>Offer.</b> Cash or hard money (85% of the price at ${rate} today and 1.5 points for a year, plus most of the work if the house will be worth it). Waiving the inspection makes your offer stronger and leaves you blind. A general inspection finds some of what's hiding; the full one finds more.</p>
-    <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
+    <p><b>Plan.</b> Each part of the house gets a tier. Buyers in each neighborhood expect a certain finish: fall short and they pay a lot less, overshoot and they barely pay more (in Easier, about ${Math.round(MODES.easy.ease.back * 100)} cents on the dollar). Tap a part of the house to see what each choice is worth after its cost. Failing systems hardly move the price, but a buyer's inspector will find them.</p>
     <p><b>Build.</b> Cheap crews start sooner and cut corners. The top crew's updated and high-end finishes sell for more. Crews remember the work you've done together. Permits take weeks. Walls hide things. Every week you own the house costs interest, taxes, insurance and utilities. Winter (December to February) stops outside work about half the weeks, and December and January bring fewer buyers.</p>
     <p><b>Sell.</b> Price it near the comps. Buyers make offers, inspect, and ask for credits; appraisers can come in low; FHA lenders require repairs. If it won't sell, or you'd rather keep it, rent it out once a tenant can live in it: it runs on its own, rent in and repairs out each week, while you buy the next house, and once the year's lease is up you can sell it the usual way. Or sell it as-is to an investor at a discount.</p>
     <p><b>The ledger.</b> Every flip ends with where the money went and what to do differently. Some of them lose money. That's the game.</p>
@@ -571,6 +571,9 @@ export function expectText(hid) {
   return e <= 3.1 ? 'clean' : e < 3.8 ? 'clean to updated' : e < 4.3 ? 'updated' : 'updated to high-end';
 }
 
+// What going past what buyers expect gets you: hardly anything, or in Easier, part of its cost back (data.js ease.back).
+const over = h => (h.ease?.back ? `above it you get back about ${Math.round(h.ease.back * 100)} cents on the dollar` : 'above it they barely pay more');
+
 function condition(h, lv, after) {
   return `<div class="cond">${GROUPS.map(([g, list]) => `<div class="cond-g"><h4>${g}</h4>${list.map(a => `<button class="cond-row" data-act="area" data-area="${a}">
     <span>${AREAS[a].name}</span>${chip(a, lv[a])}${after && after[a] !== lv[a] ? `<span class="to">→</span>${chip(a, after[a])}` : ''}
@@ -592,21 +595,18 @@ function projBox(p, price, label) {
     ${Math.round(p.credits) ? `<div><span>Buyer credits<small>for failing systems left alone</small></span><b>${$(p.credits)}</b></div>` : ''}
   </div>
   <div class="proj"><div class="wide ${{ good: 'up', thin: 'thin', loss: 'down' }[outlook(p, price)]}"><small>${p.profit < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(p.profit), 1000))}</b><span>${label}${outlook(p, price) === 'thin' ? `, ${overRule(p, price)}` : ''}</span></div></div>
-  ${asideLine(p.profit, p.aside)}
-  <p class="small muted">${RULE70} For this plan that's <b>${$(ruleLine(p))}</b>. Delays and a soft market aren't in these numbers.</p>`;
+  ${asideLine(p.profit, p)}
+  <p class="small muted">${RULE70} For this plan that's <b>${$(ruleLine(p))}</b>. A long delay or a soft market isn't in these numbers.</p>`;
 }
 
-// Under 'You'd make', what to set aside for surprises and what's left after a typical one (sim.js setAside: the game's
-// odds of hidden problems for a house like this, and 3% of the work for theft, fines and price rises): 'Set aside about
-// $7,000 for surprises. You'd make $34,000, or about $27,000 after a typical surprise.' It isn't taken off the number
-// above.
-function asideLine(profit, aside) {
-  if (!(aside > 0)) return '';
-  const p = round(profit, 1000), after = round(profit - aside, 1000), set = Math.max(500, round(aside, 500)), amt = n => $(Math.abs(n));
-  const text = !p ? `It about breaks even, or ${after < 0 ? 'loses' : 'makes'} about ${amt(after)}`
-    : p > 0 ? `You'd make ${amt(p)}, or ${!after ? 'about break even' : after > 0 ? `about ${amt(after)}` : `lose about ${amt(after)}`}`
-      : `You'd lose ${amt(p)}, or about ${amt(after)}`;
-  return `<p class="small set-aside">Set aside about <b>${$(set)}</b> for surprises. ${text} after a typical surprise.</p>`;
+// Under 'You'd make', what it already takes off for what usually goes wrong, and what it comes to if nothing does: a
+// typical surprise (sim.js setAside: the game's odds of hidden problems for a house like this, and 3% of the work for
+// theft, fines and price rises) and what buyers usually haggle off. 'That counts about $7,000 for surprises and $8,000
+// for haggling at the sale. If nothing goes wrong: about $43,000.'
+function asideLine(profit, p) {
+  if (!(p.aside > 0)) return '';
+  const best = round(profit + p.aside + p.haggle, 1000), set = Math.max(500, round(p.aside, 500)), off = round(p.haggle, 500);
+  return `<p class="small set-aside">That counts about <b>${$(set)}</b> for surprises and <b>${$(off)}</b> for haggling at the sale. If nothing goes wrong: ${!best ? 'about break even' : best > 0 ? `about ${$(best)}` : `a loss of about ${$(-best)}`}.</p>`;
 }
 
 // ---------- Planning ----------
@@ -624,6 +624,7 @@ export function planTarget(G, ui) {
   return { draft: false, house: d.house, levels: d.levels, plan: d.plan, contractor: d.contractor, price: d.price, financing: d.financing, obj: d, deal: d };
 }
 
+const quickPlan = G => G.mode === 'easy' || G.mode === 'standard' || guided(G);
 export function plan(G, ui) {
   const t = planTarget(G, ui);
   if (!t) return gone();
@@ -638,12 +639,12 @@ export function plan(G, ui) {
     ${houseArt(h, shown, ui, { tappable: true, furnish: ui.view === 'now' ? 'old' : 'staged', issues })}
     <p class="caption">Tap a room, the roof or anything in the basement to choose what to do with it.</p></div>`]);
   const hd = HOODS[h.hood];
-  // In Easier and As-Is, and during the guided first flip in Hard, one button fills in the plan buyers here expect
-  // (sim.js expectedPlan), every tile still yours to change. Hard is where planning is the skill.
-  const quick = G.mode === 'easy' || G.mode === 'standard' || guided(G);
+  // In Easier and As-Is, and during the guided first flip in Hard, one button fills in the plan that pays best
+  // (sim.js advisedPlan), every tile still yours to change. Hard is where planning is the skill.
+  const quick = quickPlan(G);
   out.push(['list', `<div class="page">
-    <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; above it they barely pay more.</p>
-    ${quick ? `<div class="quick-plan"><button class="btn" data-act="plan-expected">Plan it the way buyers here expect</button><p class="small muted">Each room to what buyers here expect and Repair on anything failing${t.deal && AREA_IDS.some(a => needsFor(t.deal, a)) ? ', and what the problems found need' : ''}. Every tile stays yours to change.</p></div>` : ''}
+    <p class="small">${hd.name} buyers expect <b>${expectText(h.hood)}</b>. Below that they pay a lot less; ${over(h)}.</p>
+    ${quick ? `<div class="quick-plan"><button class="btn" data-act="plan-expected">Plan it the way that pays best</button><p class="small muted">Each room to the choice that leaves you the most after its cost, and Repair on anything failing${t.deal && AREA_IDS.some(a => needsFor(t.deal, a)) ? ', and what the problems found need' : ''}. Every tile stays yours to change.</p></div>` : ''}
     ${GROUPS.map(([g, list]) => `<h3 class="h">${g}</h3><div class="rows">${list.map(a => planRow(t, a)).join('')}</div>`).join('')}
     <h3 class="h">Who does the work</h3>
     ${crews(G, ui, t)}
@@ -725,7 +726,7 @@ function dealProj(G, d, p) {
     <div class="${short ? 'down' : ''}"><small>From your cash</small><b>${$(fromCash)}</b><span>${d.loan ? 'after the lender\'s share' : 'cash deal'}</span></div>
     ${(() => { const n = S.ownedNet(G, p); return `<div class="wide ${n < 0 ? 'down' : 'up'}"><small>${n < 0 ? 'You\'d lose' : 'You\'d make'}</small><b>${$(round(Math.abs(n), 1000))}</b><span>if it sells at the agent's middle number, counting what's already in</span></div>`; })()}
   </div>
-  ${asideLine(S.ownedNet(G, p), p.aside)}
+  ${asideLine(S.ownedNet(G, p), p)}
   ${short ? '<p class="warn">You don\'t have the cash for this plan. Trim it, or you\'ll be borrowing from a private lender at 15% halfway through.</p>' : ''}`;
 }
 
@@ -784,10 +785,13 @@ export function areaSheet(G, ui) {
   // is marked instead.
   const reach = n => (n ? Math.max(lv, TIER_TARGET[n]) : lv);
   const meets = isSystem(a) ? -1 : [0, 1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= hd.expect - 1e-9) ?? -1;
+  // Where one tap fills in the plan (quickPlan), a finish marks the tile that plan takes instead: the one that leaves the
+  // most after its cost, which in some neighborhoods is short of what buyers expect.
+  const best = t && quickPlan(G) ? S.advisedPlan(G, h, levels, t.draft ? null : d, t.contractor)[a] || 0 : -1, advised = isSystem(a) ? -1 : best;
   const needed = t && !t.draft ? needsFor(d, a) : null;
   const fixes = needed && tierUseful(levels, a, needed.tier) ? needed.tier : -1;
   const passes = isSystem(a) && lv <= 1 ? [1, 2, 3].find(n => tierUseful(levels, a, n) && reach(n) >= 2) ?? -1 : -1;
-  const tagOn = n => (n === fixes ? 'Fixes it' : n === passes && !(fixes > passes) ? 'Passes inspection' : n === meets ? 'Expected' : '');
+  const tagOn = n => (n === fixes ? 'Fixes it' : n === passes && !(fixes > passes) ? 'Passes inspection' : n === advised ? 'Pays best' : advised < 0 && n === meets ? 'Expected' : '');
   // Each tile says what it adds to the job's time with the crew chosen, against leaving this part alone: '+3 wk', or
   // 'no extra time' when the crew fits it in.
   const start = t ? S.crewStart(G, t.contractor) : 0, without = t ? estimateWeeks(h, levels, { ...t.plan, [a]: 0 }, t.contractor, start) : 0;
@@ -801,7 +805,7 @@ export function areaSheet(G, ui) {
     </button>`;
   }).join('') : '';
   const permits = t && [1, 2, 3].some(n => tierUseful(levels, a, n) && needsPermit(a, n)) ? ' Permits take 2–5 weeks.' : '';
-  const delta = t ? arvDelta(G, t, a) : null;
+  const math = t ? tileMath(G, t, a, fixes > 0 ? -1 : best) : '';
   return sheet(`area:${a}`, AREAS[a].name, [
     ['head', `<div class="sheet-head"><h3>${AREAS[a].name}</h3>${closeX}</div>`],
     ['art', art],
@@ -809,17 +813,32 @@ export function areaSheet(G, ui) {
     ${preview ? `<p class="now"><b>${tierName(a, preview)}:</b> ${chip(a, pv[a])} ${LOOKS[a][pv[a]]}</p>` : ''}
     ${issues.map(i => `<p class="issue"><b>${esc(i.name)}.</b> ${esc(ISSUES[i.iid].text)}${!d.workers && d.issues[i.iid].state === 'known' && !d.issues[i.iid].decided ? `<br>Fixing it: about <b>${$(S.estimateFix(d, i.iid))}</b>.` : ''}</p>`).join('')}`],
     t && ['tiers', `<div class="tiers${passes > 0 && !(fixes > passes) ? ' tall' : ''}">${tiers}</div>`],
-    t && ['note', `<p class="small muted">${isSystem(a) ? `Buyers barely pay for new systems, but a failing one comes back to you at their inspection${passes > 0 && !(fixes > passes) ? '; the tile marked Passes inspection gets it past' : ''}.` : `${hd.name} buyers expect ${expectText(h.hood)}${meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${fixes > 0 ? ` Fixing the ${needed.name.toLowerCase()} takes the tile marked Fixes it.` : ''}${delta ? ` In the agent's estimate, this choice is worth <b>${delta >= 0 ? '+' : '−'}${$(Math.abs(delta)).slice(delta < 0 ? 1 : 0)}</b> against leaving it.` : ''}${permits}</p>`],
+    t && ['note', `<p class="small muted">${isSystem(a) ? `${h.ease?.back ? `A new system gets back about ${Math.round(h.ease.back * 100)} cents on the dollar, and` : 'Buyers barely pay for new systems, but'} a failing one comes back to you at their inspection${passes > 0 && !(fixes > passes) ? '; the tile marked Passes inspection gets it past' : ''}.` : `${hd.name} buyers expect ${expectText(h.hood)}${advised >= 0 ? '; the tile marked Pays best leaves you the most after its cost' : meets === 0 ? ', and it\'s there already' : meets > 0 ? '; the tile marked Expected gets you there' : ''}.`}${fixes > 0 ? ` Fixing the ${needed.name.toLowerCase()} takes the tile marked Fixes it.` : ''}${permits}</p>${math}`],
     !t && d && ['note', '<p class="small muted">The plan is set once the work starts. Anything new that turns up comes to you as a decision.</p>'],
     ['done', '<div class="actions pin"><button class="btn primary wide" data-act="close">Done</button></div>'],
   ]);
 }
 
-function arvDelta(G, t, a) {
-  const tier = t.plan[a] || 0;
-  if (!tier) return null;
-  const withIt = levelsAfter(t.levels, t.plan), without = { ...withIt, [a]: t.levels[a] }, craft = planCraft(t.levels, t.plan, t.contractor);
-  return round(value(t.house, withIt, G.market, { hidden: false, craft }) - value(t.house, without, G.market, { hidden: false, craft }), 1000);
+// What a choice for one part of the house is worth at the sale, against leaving it: what it adds to the agent's number
+// after the cost of selling, and for a failing system the credit a buyer won't ask for; and what's left of that after its cost. (It used to give
+// only what it adds, '+$41,000', which read as money made on a $62,000 kitchen.)
+export function tileWorth(G, t, a, tier) {
+  if (!tier) return { worth: 0, cost: 0, net: 0 };
+  const at = n => { const pl = { ...t.plan, [a]: n }, lv = levelsAfter(t.levels, pl); return S.afterSelling(value(t.house, lv, G.market, { hidden: false, craft: planCraft(t.levels, pl, t.contractor) })) - buyerCredits(t.house, lv) * S.modeOf(G).credits; };
+  const worth = at(tier) - at(0), cost = round(tierCost(t.house, a, tier, t.levels[a]) * crewRate(t.contractor, a, tier), 100);
+  return { worth, cost, net: worth - cost };
+}
+// The same in words, under the tiles: 'Worth about $41,000 at the sale, for $62,000 of work: you'd lose about $21,000 on
+// it.' With the tile that pays best known (best, -1 when it isn't said: in Hard, or on a problem whose fix needs its own
+// tile), what taking that one instead would leave you, from $2,000.
+function tileMath(G, t, a, best) {
+  const now = t.plan[a] || 0, m = tileWorth(G, t, a, now), k = n => $(round(Math.abs(n), 1000)), out = [];
+  if (now) {
+    out.push(`Worth about <b>${$(Math.max(0, round(m.worth, 1000)))}</b> at the sale, for ${$(m.cost)} of work: ${!round(m.net, 1000) ? 'it about pays for itself' : m.net > 0 ? `you'd come out about <b class="up">${k(m.net)}</b> ahead on it` : `you'd lose about <b class="down">${k(m.net)}</b> on it`}.`);
+  }
+  const more = best >= 0 && best !== now ? tileWorth(G, t, a, best).net - m.net : 0;
+  if (more >= 2000) out.push(`You'd do about <b>${k(more)}</b> better ${best ? `with <b>${tierName(a, best)}</b>` : 'leaving it as it is'}.`);
+  return out.length ? `<p class="small tile-math">${out.join(' ')}</p>` : '';
 }
 
 // ---------- Offer ----------
@@ -845,11 +864,11 @@ function atPrice(p, price) {
 function verdict(p, price) {
   const make = $(round(Math.abs(p.profit), 1000)), rule = $(ruleLine(p));
   const text = {
-    good: `At ${$(price)} your plan would make about <b>${make}</b> if nothing goes wrong, and you're within the 70% rule (${rule}), which leaves room for surprises.`,
-    thin: `<b>Over the 70% rule.</b> At ${$(price)} your plan makes about <b>${make}</b> if nothing goes wrong, ${$(price - ruleLine(p))} over the rule's ${rule}. The rule leaves room for surprises, a slow sale and a buyer's credits.`,
-    loss: `At ${$(price)} your plan would lose about <b>${make}</b>, before any surprises. The 70% rule says ${rule}.`,
+    good: `At ${$(price)} your plan would make about <b>${make}</b>, and you're within the 70% rule (${rule}), which leaves room for surprises.`,
+    thin: `<b>Over the 70% rule.</b> At ${$(price)} your plan makes about <b>${make}</b>, ${$(price - ruleLine(p))} over the rule's ${rule}. The rule leaves room for surprises, a slow sale and a buyer's credits.`,
+    loss: `At ${$(price)} your plan would lose about <b>${make}</b>. The 70% rule says ${rule}.`,
   }[outlook(p, price)];
-  return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p>${asideLine(p.profit, p.aside)}<p class="small muted">${RULE70}</p>`;
+  return `<p class="${{ good: 'good', thin: 'thin', loss: 'warn' }[outlook(p, price)]}" data-verdict="${outlook(p, price)}">${text}</p>${asideLine(p.profit, p)}<p class="small muted">${RULE70}</p>`;
 }
 
 export function offerSheet(G, ui) {
@@ -1081,6 +1100,18 @@ function priceField(price, mid) {
     <div class="chips">${[-0.03, 0, 0.03, 0.06].map(k => [k, round(mid * (1 + k), 1000) - 100]).map(([k, v]) => `<button data-act="lp-set" data-v="${v}" aria-pressed="${Math.abs(v - price) <= 100}">${k ? `${k > 0 ? '+' : '−'}${Math.abs(k * 100)}%` : 'Agent\'s number'}</button>`).join('')}</div>`;
 }
 
+// What the agent says about a listing that isn't selling (sim.js dropTo): the price to drop to, why, what the flip comes
+// to there, and a button that does it.
+function dropAdvice(G, d) {
+  const to = S.dropTo(G, d), s = d.sale;
+  if (!to) return '';
+  const said = `${plural(s.weeks, 'week')}, ${plural(s.showings, 'showing')} and ${s.offers ? plural(s.offers, 'offer') : 'no offers'}`;
+  const why = s.agentMid && s.price > 1.02 * s.agentMid ? `${said}: it's priced over what the agent said to list it at.`
+    : S.listedValue(G, d) < 0.985 * S.saleValue(G, d, false) * S.staleShare(s.weeks, d.house) ? `${said}: buyers like this house less than the recent sales suggest.` : `${said}: buyers are paying less than when you listed it.`;
+  return `<div class="confirm drop-advice"><p><b>The agent would drop it to ${$(to)}.</b> ${why}</p>${saleLine(G, d, to, false).replace('At this price', 'There')}
+    <button class="btn primary wide" data-act="drop-to">Drop it to ${$(to)}</button></div>`;
+}
+
 function listed(G, d, ui) {
   const s = d.sale, a = S.agentRange(G, d), rt = S.rentTerms(G);
   const price = ui.listPrice ?? s.price;
@@ -1091,7 +1122,7 @@ function listed(G, d, ui) {
       <div><small>On market</small><b>${plural(s.weeks, 'wk')}</b><span>${plural(s.offers, 'offer')} so far</span></div>
       <div><small>Showings</small><b>${s.lastShowings ?? 0}</b><span>this week, ${s.showings} total</span></div>
     </div>
-    <p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.${s.weeks >= 6 && !s.offers ? ' Six weeks without an offer usually means the price is the problem.' : ''}</p>
+    ${dropAdvice(G, d) || `<p class="small">The agent's range today: ${$(a.lo)}–${$(a.hi)}.</p>`}
     ${HOODS[d.house.hood].buyers.fha && d.ownedWeek != null && G.week < S.fhaFrom(d) ? `<p class="small">FHA buyers can sign from ${day(S.fhaFrom(d))}, once you've owned it more than 90 days.</p>` : ''}
     ${marketLine(G, s.week, 'listed')}
     ${KEEP_GOING}

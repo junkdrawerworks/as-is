@@ -298,8 +298,8 @@ function go(to) {
 let timer = 0;
 function stop() { if (timer) { clearInterval(timer); timer = 0; } if (ui.running) { ui.running = false; render(); } }
 // Weeks worth stopping for though nothing needs deciding: a listing that reaches six and then twelve weeks with no
-// offer (and every thirteen weeks after that), or thirteen weeks since its last offer (and every thirteen after); a
-// hard-money loan running past its term (each extra quarter costs a point); and a market headline while it's listed
+// offer (and every thirteen weeks after that), or six and then thirteen weeks since its last offer (and every thirteen
+// after); a hard-money loan running past its term (each extra quarter costs a point); and a market headline while it's listed
 // (rates move buyers). Says what happened. Without these, Keep going on a listing priced over what buyers pay ran on
 // for years.
 function before() { const d = G.deal; return d && { d, week: G.week, weeks: d.sale?.weeks, ext: d.loan?.ext || 0 }; }
@@ -307,12 +307,12 @@ function milestone(b) {
   const d = G.deal;
   if (!b || d !== b.d) return '';
   if (d.phase === 'listed' && d.sale.weeks !== b.weeks) {
-    const s = d.sale, a = S.agentRange(G, d), range = `The agent's range today is ${S.money(a.lo)}–${S.money(a.hi)}.`;
+    const s = d.sale, a = S.agentRange(G, d), drop = S.dropTo(G, d), range = drop ? `The agent would drop it to ${S.money(drop)}.` : `The agent's range today is ${S.money(a.lo)}–${S.money(a.hi)}.`;
     if (!s.offers && [6, 12].includes(s.weeks)) return `${s.weeks === 6 ? 'Six' : 'Twelve'} weeks, no offers. ${range}`;
     if (!s.offers && s.weeks > 12 && (s.weeks - 12) % 13 === 0) return `${s.weeks} weeks, no offers. ${range}`;
     // A save from before the week of the last offer was kept counts from the listing.
     const since = s.weeks - (s.lastOfferWeek ?? 0);
-    if (s.offers && since > 0 && since % 13 === 0) return `${since === 13 ? 'Thirteen' : since} weeks since the last offer. ${range}`;
+    if (s.offers && since > 0 && (since === 6 || since % 13 === 0)) return `${since === 6 ? 'Six' : since === 13 ? 'Thirteen' : since} weeks since the last offer. ${range}`;
   }
   // A lease that ended this week: the house is back, ready to list.
   if (d.phase === 'ready' && d.rental?.end === G.week) return d.log[d.log.length - 1]?.text || 'The lease is up.';
@@ -479,12 +479,12 @@ const actions = {
     ui.preview = null;
     commit();
   },
-  // The plan buyers here expect, filled in (sim.js expectedPlan), every tile still adjustable.
+  // The plan that pays best, filled in (sim.js advisedPlan), every tile still adjustable.
   'plan-expected': () => {
     const t = V.planTarget(G, ui);
     if (!t) return;
     if (t.listing) t.listing.draft ||= t.obj;
-    const plan = S.expectedPlan(t.house, t.levels, t.deal);
+    const plan = S.advisedPlan(G, t.house, t.levels, t.deal, t.contractor);
     for (const a of AREA_IDS) S.setTier(G, { plan: t.plan, levels: t.levels, house: t.house }, a, plan[a]);
     commit();
   },
@@ -550,6 +550,7 @@ const actions = {
   lp: el => { const d = G.deal; const base = ui.listPrice ?? (d.sale?.price || S.agentRange(G, d).mid); ui.listPrice = Math.max(10000, base + num(el.dataset.d)); ui.open.price = true; render(); },
   'lp-set': el => { ui.listPrice = num(el.dataset.v); ui.open.price = true; render(); },
   list: () => { typed(); const d = G.deal; S.listHouse(G, ui.listPrice ?? S.agentRange(G, d).mid, ui.stage); ui.listPrice = null; ui.tab = 'outside'; if (commit()) toast(`Listed at ${S.money(d.sale.price)}.`); },
+  'drop-to': () => { const d = G.deal, to = d && S.dropTo(G, d); if (!to) return; S.listHouse(G, to, false); ui.listPrice = null; if (commit()) toast(`Dropped the price to ${S.money(to)}.`); },
   reprice: () => {
     typed();
     const s = G.deal.sale, was = s.price;

@@ -753,7 +753,8 @@ test('the agent\'s range comes down as a listing sits, and stops where buyers st
     assert.equal(a.mid, M.round(v * k, 1000), `week ${w}`);
     assert.equal(a.lo, M.round(v * k * 0.96, 5000), `week ${w}`);
     const html = screen();
-    assert.ok(html.includes(`The agent's range today: ${S.money(a.lo)}–${S.money(a.hi)}.`), `week ${w}: the listed screen's range`);
+    const to = S.dropTo(G, d);
+    assert.ok(html.includes(to ? `The agent would drop it to ${S.money(to)}.` : `The agent's range today: ${S.money(a.lo)}–${S.money(a.hi)}.`), `week ${w}: what the listed screen says the agent thinks`);
     assert.ok(html.includes(`data-v="${M.round(a.mid, 1000) - 100}"`), `week ${w}: the Agent's number chip`);
   }
   assert.equal(d.sale.agentMid, listedMid, 'the ledger\'s agent number moved');
@@ -1685,8 +1686,8 @@ test('the top crew\'s updated and high-end finishes count half a level better, s
       for (const a of AREA_IDS) if (plan[a] && !M.tierUseful(l.house.levels, a, plan[a])) plan[a] = 0;
       if (!AREA_IDS.some(a => plan[a])) continue;
       const [gc, top] = ['gc', 'premium'].map(c => S.projections(G, l.house, l.house.levels, plan, c, l.asking, 'hard'));
-      if (l.house.hood === 'ridgeline' && gc.cost > 100000) big.push(top.profit > gc.profit);
-      if (l.house.sqft < 1300) small.push(top.profit > gc.profit);
+      if (l.house.hood === 'ridgeline' && gc.cost > 100000) big.push(top.clean > gc.clean);
+      if (l.house.sqft < 1300) small.push(top.clean > gc.clean);
     }
   }
   assert.ok(big.length > 40 && big.filter(Boolean).length > 0.6 * big.length, `Halvorsen ahead on ${big.filter(Boolean).length} of ${big.length} big Ridgeline jobs`);
@@ -1921,9 +1922,9 @@ test('the listings come before the neighborhoods, with a first line until the fi
   assert.ok(!V.town(G, {}).map(p => p[1]).join('').includes('class="first-run"'));
 });
 
-// The plan's 'You'd make' is honest only when nothing goes wrong. Under it, on the plan, the listing, your own house's
-// plan and the offer sheet: what to set aside for surprises, from the game's own odds of hidden problems for a house of
-// that age and shape (never the house's own list) and 3% of the work, and what's left after a typical surprise. The
+// The plan's 'You'd make' already takes off what usually goes wrong. Under it, on the plan, the listing, your own house's
+// plan and the offer sheet: how much of that is for surprises, from the game's own odds of hidden problems for a house of
+// that age and shape (never the house's own list) and 3% of the work, how much for haggling at the sale, and what it makes if nothing goes wrong. The
 // odds match how problems are dealt; it reads nothing it shouldn't and draws no random numbers.
 test('the plan says what to set aside for surprises, from the odds, not the house\'s own problems', () => {
   const G = S.newGame(14), rng = G.rng;
@@ -1954,15 +1955,16 @@ test('the plan says what to set aside for surprises, from the odds, not the hous
   // On the plan and the listing, and the offer sheet, under You'd make; nothing drew a random number.
   l.draft = { plan, contractor: 'gc' };
   const k = n => S.money(Math.round(n / 1000) * 1000).replace('−', ''), set = S.money(Math.max(500, Math.round(p.aside / 500) * 500));
-  const after = Math.round((p.profit - p.aside) / 1000) * 1000;
-  const want2 = `Set aside about <b>${set}</b> for surprises. You'd ${p.profit < 0 ? 'lose' : 'make'} ${k(p.profit)}, or ${p.profit < 0 || after > 0 ? `about ${k(after)}` : `lose about ${k(after)}`} after a typical surprise.`;
+  const off = S.money(Math.round(p.haggle / 500) * 500), best = Math.round(p.clean / 1000) * 1000;
+  assert.ok(Math.abs(p.clean - p.aside - p.haggle - p.profit) < 1e-6, 'You\'d make doesn\'t take off the surprises and the haggling');
+  const want2 = `That counts about <b>${set}</b> for surprises and <b>${off}</b> for haggling at the sale. If nothing goes wrong: ${best > 0 ? `about ${k(best)}` : `a loss of about ${k(best)}`}.`;
   for (const html of [V.plan(G, { listing: l.id, screen: 'plan', tab: 'inside', view: 'after' }).map(x => x[1]).join(''), V.listing(G, { listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('')]) {
-    assert.ok(html.includes(want2), html.match(/Set aside[^<]*<b>[^<]*<\/b>[^<]*/)?.[0] || 'no set-aside line');
+    assert.ok(html.includes(want2), html.match(/That counts[^]*?<\/p>/)?.[0] || 'no set-aside line');
     assert.ok(html.indexOf('set-aside') > html.indexOf('You\'d '), 'not under You\'d make');
   }
   const o = { amount: l.asking, financing: 'hard', inspection: 'general', result: null };
   const q = S.projections(G, l.house, l.house.levels, plan, 'gc', o.amount, 'hard');
-  assert.ok(V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: o })).includes(`Set aside about <b>${S.money(Math.max(500, Math.round(q.aside / 500) * 500))}</b> for surprises.`));
+  assert.ok(V.sheetHTML(V.offerSheet(G, { listing: l.id, offer: o })).includes(`That counts about <b>${S.money(Math.max(500, Math.round(q.aside / 500) * 500))}</b> for surprises and `));
   assert.equal(G.rng, rng, 'working it out drew a random number');
   // Your own house: problems already found aren't in it, so with every one found it's only the 3%.
   const J = S.newGame(14), jl = J.listings.find(x => x.house.hood === 'railside');
@@ -1973,7 +1975,7 @@ test('the plan says what to set aside for surprises, from the odds, not the hous
   for (const iid of Object.keys(M.hiddenOdds(d.house))) d.issues[iid] = { state: 'known' };
   const allKnown = S.projections(J, d.house, d.levels, d.plan, d.contractor, d.price, d.financing);
   assert.ok(Math.abs(allKnown.aside - 0.03 * allKnown.cost) < 1 && own.aside > allKnown.aside, `own house ${own.aside}, all found ${allKnown.aside}`);
-  assert.ok(V.plan(J, { screen: 'deal', tab: 'inside', view: 'after' }).map(x => x[1]).join('').includes('for surprises.'), 'no set-aside on your own house\'s plan');
+  assert.ok(V.plan(J, { screen: 'deal', tab: 'inside', view: 'after' }).map(x => x[1]).join('').includes('</b> for surprises and '), 'no set-aside on your own house\'s plan');
 });
 
 // You found out what you could afford only by opening each house and stepping into the offer sheet. Each card says
@@ -3598,7 +3600,7 @@ test('a sale takes about as long as the estimate says', () => {
       S.makeOffer(G, l.id, Math.round(l.asking * 1.2 / 1000) * 1000, 'cash', 'none');
       const d = G.deal;
       if (!d) continue;
-      d.levels = M.levelsAfter(d.levels, S.expectedPlan(d.house));
+      d.levels = M.levelsAfter(d.levels, S.advisedPlan(G, d.house));
       d.phase = 'ready'; d.workDone = G.week; d.ownedWeek = G.week - 13;
       said += S.saleWeeksNow(G, d).weeks;
       S.listHouse(G, S.agentRange(G, d).mid, false);
@@ -4335,6 +4337,123 @@ test('each mode keeps its own numbers, and a run from before modes plays as it d
   assert.equal(S.lenderLimit(A).cap, 225000);
 });
 
+// A player's report: they kept losing money in Easier while following the game's own advice. The advice took each finish to the
+// first tier buyers expect, which in Maple Heights cost about $33,000 more than the best plan and made $12,000 less.
+test('the one-tap plan is the plan that pays best, not the first that meets expectations', () => {
+  let n = 0;
+  for (const mode of ['easy', 'standard']) for (let s = 1; s <= 25; s++) {
+    const G = S.newGame(s * 7919, { mode });
+    for (const l of G.listings) {
+      const h = l.house, plan = S.advisedPlan(G, h), at = p => S.projections(G, h, h.levels, p, 'gc', l.asking, 'hard').clean, best = at(plan);
+      for (const a of ['kitchen', 'baths', 'floors', 'paint', 'curb']) for (const t of [0, 1, 2, 3]) {
+        if (t === plan[a] || !M.tierUseful(h.levels, a, t)) continue;
+        assert.ok(at({ ...plan, [a]: t }) < best + 2500, `${mode}, ${h.address}: ${a} at ${t} makes more than the plan's ${plan[a]}`);
+        n++;
+      }
+      for (const a of ['roof', 'hvac', 'electric', 'plumbing', 'foundation']) assert.ok(h.levels[a] > 1 || plan[a] > 0, `${h.address}: the failing ${a} is left alone`);
+    }
+  }
+  assert.ok(n > 1500, `only ${n} choices checked`);
+});
+
+// The agent's estimate under a part's tiles gave only what a choice adds ('+$41,000'), so a kitchen that cost $62,000
+// read as money made. It says what's left after the cost now, and what the tile that pays best would leave instead.
+test('a part\'s sheet says what a choice is worth after its cost, and when another pays better', () => {
+  let lost = 0, better = 0;
+  for (let s = 1; s <= 20; s++) {
+    const G = S.newGame(s * 7919, { mode: 'easy' });
+    for (const l of G.listings.filter(x => x.house.hood === 'maple')) {
+      l.draft = { plan: S.advisedPlan(G, l.house), contractor: 'gc' };
+      const advised = l.draft.plan.kitchen;
+      if (!M.tierUseful(l.house.levels, 'kitchen', 3)) continue;
+      l.draft.plan.kitchen = 3;
+      const ui = { screen: 'plan', listing: l.id, area: 'kitchen', tab: 'inside', open: {} }, html = V.sheetHTML(V.areaSheet(G, ui));
+      const t = V.planTarget(G, ui), m = V.tileWorth(G, t, 'kitchen', 3), b = V.tileWorth(G, t, 'kitchen', advised);
+      assert.equal(m.net, m.worth - m.cost);
+      assert.ok(html.includes(`for ${S.money(m.cost)} of work`), 'no cost beside what it adds');
+      assert.ok(!html.includes('against leaving it'), 'still says what it adds without its cost');
+      if (m.net < -1000) { lost++; assert.match(html, /you'd lose about <b class="down">/); }
+      if (b.net - m.net >= 2000) { better++; assert.match(html, /You'd do about <b>\$[\d,]+<\/b> better/); }
+    }
+  }
+  assert.ok(lost > 5 && better > 20, `${lost} at a loss, ${better} with a better tile`);
+});
+
+// Easier's buyers: work past what they expect gets at least 60 cents on the dollar back and never pays for itself on a
+// kitchen or bath, a listing goes stale half as fast, and offers come in nearer the price. The other modes play as they
+// did: nothing on their houses says otherwise.
+test('Easier\'s buyers forgive more, and the other modes are as they were', () => {
+  const E = S.newGame(5, { mode: 'easy' }), A = S.newGame(5, { mode: 'standard' }), H = S.newGame(5, { mode: 'hard' }), O = S.newGame(5);
+  assert.ok(E.listings.every(l => l.house.ease), 'an Easier house without its buyers');
+  for (const G of [A, H, O]) assert.ok(G.listings.every(l => !('ease' in l.house)), 'another mode\'s house has Easier\'s buyers');
+  const r = new M.Rng(3), m = M.newMarket();
+  for (let i = 0; i < 400; i++) {
+    const hood = ['railside', 'maple', 'brookfield'][i % 3], h = M.makeHouse(r, hood, i, m, null, 0.6, 0, MODES.easy.ease);
+    const meets = { railside: 1, maple: 2, brookfield: 2 }[hood], lv = { ...h.levels, kitchen: M.clamp(meets + 2, 3, 5), baths: meets + 2 };
+    for (const a of ['kitchen', 'baths']) {
+      const up = meets + 1, more = M.value(h, { ...lv, [a]: up + 2 }, m, { hidden: false }) - M.value(h, lv, m, { hidden: false });
+      const cost = M.tierCost(h, a, up, 2) - M.tierCost(h, a, meets, 2);
+      assert.ok(more > 0.45 * cost && more < 0.95 * cost, `${hood} ${a}: ${Math.round(more)} back on ${cost}`);
+    }
+  }
+  const e = E.listings[0].house;
+  assert.equal(S.staleShare(8, e), 1);
+  assert.ok(Math.abs(S.staleShare(18, e) - 0.98) < 1e-9 && Math.abs(S.staleShare(18) - 0.948) < 1e-9);
+});
+
+// A player's report: a house fixed up by the plan sometimes never sold. The agent's number didn't learn from a listing,
+// so a house buyers liked less than its comps sat at a price they wouldn't pay, with the agent still quoting it.
+test('the agent\'s number comes down to what buyers will pay when a house sits, and says when to drop it', () => {
+  let n = 0;
+  for (const mode of ['standard', 'hard']) for (let seed = 1; n < 24 && seed < 200; seed++) {
+    const G = S.newGame(seed * 7919, { mode });
+    G.cash = 5e6;
+    const l = G.listings.find(x => ['railside', 'maple'].includes(x.house.hood) && x.house.factor < 0.96);
+    if (!l || S.makeOffer(G, l.id, Math.round(l.asking * 1.2 / 1000) * 1000, 'cash', 'none').status !== 'accepted') continue;
+    const d = G.deal;
+    d.levels = M.levelsAfter(d.levels, S.advisedPlan(G, d.house)); d.issues = {}; d.phase = 'ready'; d.workDone = G.week;
+    const first = S.agentRange(G, d).mid;
+    S.listHouse(G, first, false);
+    assert.equal(S.dropTo(G, d), null, 'told to drop it the week it was listed');
+    // Six weeks with nobody biting (as the player sees it: only the weeks matter to the agent).
+    d.sale.weeks = 6;
+    const now = S.agentRange(G, d).mid;
+    assert.ok(Math.abs(now - S.listedValue(G, d)) < 1000 && now < 0.97 * first, `after six weeks ${now}, buyers pay ${S.listedValue(G, d)}`);
+    assert.equal(S.dropTo(G, d), now);
+    const html = V.deal(G, { screen: 'deal', tab: 'outside', open: {} }).map(x => x[1]).join('');
+    assert.ok(html.includes(`The agent would drop it to ${S.money(now)}.`) && html.includes('data-act="drop-to"'), 'the listing doesn\'t say to drop it');
+    S.listHouse(G, S.dropTo(G, d), false);
+    assert.equal(S.dropTo(G, d), null, 'still says to drop it after the drop');
+    assert.equal(d.sale.agentMid, first, 'the ledger lost the number it was listed at');
+    n++;
+  }
+  assert.ok(n >= 12, `only ${n} houses checked`);
+  // Players who list at the agent's number and drop when told don't end up with a house nobody buys.
+  for (const mode of ['easy', 'standard']) {
+    let sold = 0, long = 0;
+    for (let s = 1; s <= 25; s++) {
+      const G = playRun(s * 6101, { style: 'newcomer', mode, maxWeeks: 200, stop: g => g.flips.length >= 4 });
+      for (const f of G.flips) { sold++; if (f.weeks > 75) long++; }
+    }
+    assert.ok(sold > 60 && long === 0, `${mode}: ${long} of ${sold} flips took over a year and a half`);
+  }
+});
+
+// One mistake shouldn't sink a flip in Easier, and a pile of them should cost money. These are starts the settings
+// weren't tuned on (test/players.mjs plays the rest).
+test('in Easier, one habit off the advice rarely loses money, and going all out still does', async () => {
+  const { load, measure } = await import('./players.mjs');
+  const Eng = await load(), at = (opt, n = 40) => measure(Eng, 'easy', opt, n, 20000);
+  const advice = at({}), kitchen = at({ nice: ['kitchen'] }), high = at({ list: 1.06 }), messy = at({ messy: 0.33 }), all = at({ plan: 'max' }, 10);
+  assert.ok(advice.lossRate < 10, `following the advice loses ${advice.lossRate}%`);
+  assert.ok(kitchen.lossRate < 20, `a nicer kitchen loses ${kitchen.lossRate}%`);
+  assert.ok(high.lossRate < 15, `listing 6% high loses ${high.lossRate}%`);
+  assert.ok(messy.lossRate < 20, `a messy player loses ${messy.lossRate}%`);
+  assert.ok(all.lossRate > 90, `everything high-end loses only ${all.lossRate}%`);
+  // And the plan's number is about what flips make.
+  assert.ok(Math.abs(advice.said - advice.middle) < 12000, `said ${advice.said}, made ${advice.middle}`);
+});
+
 // In Easier most starter houses are in Maple Heights, whose newer ranches hide less than Railside's old houses; in the
 // other modes it's half and half, as it was.
 test('Easier deals most of the cheap houses in Maple Heights', () => {
@@ -4394,8 +4513,8 @@ test('the guided first flip says what to do next until the first sale', () => {
   assert.match(html(E, town), /<b>2 of 7<\/b> Open a house you can afford\./);
   const l = E.listings.slice().sort((a, b) => a.asking - b.asking)[0];
   const at = { screen: 'listing', listing: l.id, tab: 'inside', open: {} };
-  assert.match(html(E, at), /<b>3 of 7<\/b> Tap Plan the work, then Plan it the way buyers here expect\./);
-  assert.match(html(E, { ...at, screen: 'plan' }), /<b>3 of 7<\/b> Tap Plan it the way buyers here expect, then look it over\./);
+  assert.match(html(E, at), /<b>3 of 7<\/b> Tap Plan the work, then Plan it the way that pays best\./);
+  assert.match(html(E, { ...at, screen: 'plan' }), /<b>3 of 7<\/b> Tap Plan it the way that pays best, then look it over\./);
   l.draft = { plan: { ...Object.fromEntries(AREA_IDS.map(a => [a, 0])), kitchen: 1, paint: 1 }, contractor: 'gc' };
   const line = V.ruleLine(S.projections(E, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(E, l.asking)));
   assert.ok(line < l.asking, 'setup: the 70% rule over asking');
@@ -4767,7 +4886,7 @@ test('an offer at the 70% rule\'s number on screen reads green, on the same numb
   for (let s = 1; s <= 25; s++) for (const mode of ['easy', 'standard']) {
     const G = S.newGame(s * 7919, { mode });
     for (const l of G.listings) {
-      l.draft = { plan: newcomerPlan(l.house), contractor: 'gc' };
+      l.draft = { plan: newcomerPlan(G, l.house), contractor: 'gc' };
       const p = S.projections(G, l.house, l.house.levels, l.draft.plan, 'gc', l.asking, S.payWith(G, l.asking)), line = V.ruleLine(p);
       if (line < 20000 || p.profit < 0) continue;
       assert.equal(line % 1000, 0);
@@ -4862,7 +4981,7 @@ test('the seller\'s counter and the inspection report say what the plan makes', 
         T.cash = 1e6;
         const r = S.makeOffer(T, l.id, Math.round(l.asking * 1.02 / 500) * 500, 'cash', 'full');
         const d = T.deal;
-        if (r.status === 'accepted' && d.pending?.found.some(f => S.estimateFix(d, f.iid) > f.cost) && S.projections(T, d.house, d.levels, d.plan, d.contractor, d.price, d.financing).profit > 5000) report = T;
+        if (r.status === 'accepted' && d.pending?.found.some(f => S.estimateFix(d, f.iid) > f.cost) && (x => x > 5000 && Math.abs(x - d.pending.found.reduce((t, f) => t + S.estimateFix(d, f.iid), 0)) > 1000)(S.projections(T, d.house, d.levels, d.plan, d.contractor, d.price, d.financing).profit)) report = T;
       }
     }
   }
@@ -4955,9 +5074,9 @@ test('a failing system marks the tile that passes inspection, and a problem foun
   // A system that isn't failing marks nothing.
   const fine = AREA_IDS.find(a => ['hvac', 'electric', 'plumbing', 'foundation'].includes(a) && l.house.levels[a] >= 2);
   if (fine) assert.deepEqual(tags(V.sheetHTML(V.areaSheet(G, { ...ui, area: fine }))), []);
-  // A finish still marks Expected.
+  // A finish marks what pays best (Expected in Hard).
   const fin = ['kitchen', 'baths', 'floors', 'paint'].find(a => l.house.levels[a] < HOODS[l.house.hood].expect - 0.5);
-  if (fin) assert.equal(tags(V.sheetHTML(V.areaSheet(G, { ...ui, area: fin })))[0][1], 'Expected');
+  if (fin) assert.equal(tags(V.sheetHTML(V.areaSheet(G, { ...ui, area: fin })))[0][1], 'Pays best');
   // Your own house with a cracked heat exchanger found: Replace fixes it, and a Repair planned says it won't.
   let D = null;
   for (let seed = 1; seed < 800 && !D; seed++) {
@@ -4973,7 +5092,7 @@ test('a failing system marks the tile that passes inspection, and a problem foun
   assert.ok(D, 'setup: no house with a cracked heat exchanger found');
   const deal = { screen: 'deal', area: 'hvac', tab: 'inside', open: {} };
   const hv = V.sheetHTML(V.areaSheet(D, deal));
-  assert.deepEqual(tags(hv).filter(([, t]) => t !== 'Expected'), [[2, 'Fixes it']], 'Replace isn\'t marked as what fixes the heat exchanger');
+  assert.deepEqual(tags(hv).filter(([, t]) => t !== 'Pays best'), [[2, 'Fixes it']], 'Replace isn\'t marked as what fixes the heat exchanger');
   assert.ok(hv.includes('Fixing the cracked heat exchanger takes the tile marked Fixes it.'));
   const rows = () => V.plan(D, { screen: 'deal', tab: 'inside', open: {} }).map(x => x[1]).join('');
   D.deal.plan.hvac = 1;
@@ -4983,10 +5102,10 @@ test('a failing system marks the tile that passes inspection, and a problem foun
 });
 
 // In Easier and As-Is, and during the guided first flip in Hard, the plan screen has one button that fills in the plan
-// buyers here expect: each finish to the tile marked Expected, Repair on anything Failing or Failed, and on your own
+// that pays best: each finish to the tile marked Pays best, Repair on anything Failing or Failed, and on your own
 // house the tile a problem found needs. It's the plan the newcomer bot plays (one function for both), and every tile
 // stays adjustable. Hard, and a run from before modes, which plays as Hard, plan room by room.
-test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easier, As-Is and Hard\'s guided first flip', async () => {
+test('Plan it the way that pays best fills in the newcomer\'s plan, in Easier, As-Is and Hard\'s guided first flip', async () => {
   const { newcomerPlan } = await import('./bot.mjs');
   const E = S.newGame(20261206, { mode: 'easy' }), A = S.newGame(20261206, { mode: 'standard' }), H = S.newGame(20261206, { mode: 'hard' }), O = S.newGame(20261206);
   const button = (G, l) => V.plan(G, { screen: 'plan', listing: l.id, tab: 'inside', open: {} }).map(x => x[1]).join('').includes('data-act="plan-expected"');
@@ -5004,17 +5123,17 @@ test('Plan it the way buyers here expect fills in the newcomer\'s plan, in Easie
   const own = playRun(4242, { mode: 'standard', stop: G => G.deal?.phase === 'plan' });
   assert.equal(own.deal?.phase, 'plan', 'setup: no house to plan');
   assert.ok(V.plan(own, { screen: 'deal', tab: 'inside', open: {} }).map(x => x[1]).join('').includes('data-act="plan-expected"'), 'no button on your own house in As-Is');
-  // The plan: what the tiles marked Expected and Passes inspection say, for every listing of a few runs, and the bot's.
+  // The plan: what the tiles marked Pays best and Passes inspection say, for every listing of a few runs, and the bot's.
   for (let seed = 1; seed <= 10; seed++) {
     const G = S.newGame(seed * 101, { mode: 'easy' });
     for (const l of G.listings) {
-      const plan = S.expectedPlan(l.house), lv = l.house.levels;
-      assert.deepEqual(newcomerPlan(l.house), plan, 'the bot plans another way');
+      const plan = S.advisedPlan(G, l.house), lv = l.house.levels;
+      assert.deepEqual(newcomerPlan(G, l.house), plan, 'the bot plans another way');
       for (const a of AREA_IDS) {
         const html = V.sheetHTML(V.areaSheet(G, { screen: 'plan', listing: l.id, area: a, tab: 'inside', open: {} }));
-        const tagged = html.match(/data-t="(\d)"[^>]*>\s*<i class="exp[^"]*">(Expected|Passes inspection)<\/i>/);
+        const tagged = html.match(/data-t="(\d)"[^>]*>\s*<i class="exp[^"]*">(Pays best|Passes inspection)<\/i>/);
         const want = tagged ? +tagged[1] : 0;
-        // (A finish already where buyers expect it, its Expected on Leave it, is left.)
+        // (A finish best left as it is has its Pays best on Leave it.)
         assert.equal(plan[a], want, `${l.house.address}, ${a}: planned ${plan[a]}, the tile marked is ${want}`);
       }
       assert.ok(Object.values(plan).every((t, i) => !t || M.tierUseful(lv, AREA_IDS[i], t)));
